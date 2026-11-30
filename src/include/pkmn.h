@@ -40,12 +40,22 @@ static_assert(sizeof(double) * CHAR_BIT == 64, "libpkmn requires IEEE 754 64-bit
 #endif
 typedef double float64_t;
 
+#if defined(__cplusplus) && __cplusplus >= 201103L
+#define PKMN_ALIGN(a) alignas(a)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define PKMN_ALIGN(a) _Alignas(a)
+#elif defined(_MSC_VER)
+#define PKMN_ALIGN(a) __declspec(align(a))
+#else
+#define PKMN_ALIGN(a) __attribute__((aligned(a)))
+#endif
+
 /**
- * Defines an opaque pkmn type. These are given a size so that they may be
- * statically allocated but must either be initialized with an init() function
- * or manually depending on the type in question.
+ * Defines an opaque pkmn type. These are given a size and alignment so that
+ * they may be statically allocated but must either be initialized with an
+ * init() function or manually depending on the type in question.
  */
-#define PKMN_OPAQUE(n) typedef struct { uint8_t bytes[n]; }
+#define PKMN_OPAQUE(n, a) typedef struct { PKMN_ALIGN(a) uint8_t bytes[n]; }
 
 /** Compile time options acknowledged by libpkmn. */
 typedef struct {
@@ -125,7 +135,7 @@ bool pkmn_error(pkmn_result result);
 #define PKMN_RATIONAL_SIZE 16
 
 /** Pokémon Showdown's RNG (backed by a Generation V & VI RNG). */
-PKMN_OPAQUE(PKMN_PSRNG_SIZE) pkmn_psrng;
+PKMN_OPAQUE(PKMN_PSRNG_SIZE, 8) pkmn_psrng;
 /** Initialize the Pokémon Showdown RNG with the given seed. */
 void pkmn_psrng_init(pkmn_psrng *psrng, uint64_t seed);
 /** Returns the next number produced by the Pokémon Showdown RNG and advances the seed. */
@@ -136,7 +146,7 @@ uint32_t pkmn_psrng_next(pkmn_psrng *psrng);
  * For performance reasons the rational is only reduced lazily and thus reduce
  * must be invoked explicitly before reading.
  */
-PKMN_OPAQUE(PKMN_RATIONAL_SIZE) pkmn_rational;
+PKMN_OPAQUE(PKMN_RATIONAL_SIZE, 8) pkmn_rational;
 /** Initializes (or resets) the rational to 1. */
 void pkmn_rational_init(pkmn_rational *rational);
 /** Normalize the rational by reducing by the greatest common divisor. */
@@ -176,17 +186,17 @@ extern const size_t PKMN_GEN1_MAX_LOGS;
 extern const size_t PKMN_GEN1_LOGS_SIZE;
 
 /** Generation I Pokémon Battle (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_BATTLE_SIZE) pkmn_gen1_battle;
+PKMN_OPAQUE(PKMN_GEN1_BATTLE_SIZE, 8) pkmn_gen1_battle;
 /** Generation I Pokémon Battle options (fully opaque - uses getters to access). */
-PKMN_OPAQUE(PKMN_GEN1_BATTLE_OPTIONS_SIZE) pkmn_gen1_battle_options;
+PKMN_OPAQUE(PKMN_GEN1_BATTLE_OPTIONS_SIZE, 8) pkmn_gen1_battle_options;
 /** Generation I Pokémon chance actions (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CHANCE_ACTIONS_SIZE) pkmn_gen1_chance_actions;
+PKMN_OPAQUE(PKMN_GEN1_CHANCE_ACTIONS_SIZE, 8) pkmn_gen1_chance_actions;
 /** Generation I Pokémon chance durations (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CHANCE_DURATIONS_SIZE) pkmn_gen1_chance_durations;
+PKMN_OPAQUE(PKMN_GEN1_CHANCE_DURATIONS_SIZE, 4) pkmn_gen1_chance_durations;
 /** Generation I Pokémon calc overrides (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CALC_OVERRIDES_SIZE) pkmn_gen1_calc_overrides;
+PKMN_OPAQUE(PKMN_GEN1_CALC_OVERRIDES_SIZE, 8) pkmn_gen1_calc_overrides;
 /** Generation I Pokémon calc summaries (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CALC_SUMMARIES_SIZE) pkmn_gen1_calc_summaries;
+PKMN_OPAQUE(PKMN_GEN1_CALC_SUMMARIES_SIZE, 2) pkmn_gen1_calc_summaries;
 
 /**
  * Provides a buffer buf of length len to store protocol message logs if
@@ -288,6 +298,7 @@ uint8_t pkmn_gen1_battle_choices(
   size_t len);
 
 #undef PKMN_OPAQUE
+#undef PKMN_ALIGN
 
 #ifdef __cplusplus
 }
