@@ -233,27 +233,27 @@ void pkmn_gen1_battle_options_set(
  * I battle update.
  */
 pkmn_rational* pkmn_gen1_battle_options_chance_probability(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to the actions taken by a hypothetical "chance player"
  * that convey information about which RNG events were observed during a
  * Generation I battle update.
  */
 pkmn_gen1_chance_actions* pkmn_gen1_battle_options_chance_actions(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to the duration counters tracking the information required
  * to compute the observed probabilities of "chance player" actions during a
  * Generation I battle update.
  */
 pkmn_gen1_chance_durations* pkmn_gen1_battle_options_chance_durations(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to information relevant to damage calculation that occured
  * during a Generation I battle update.
  */
 pkmn_gen1_calc_summaries* pkmn_gen1_battle_options_calc_summaries(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 
 /**
  * Returns the result of applying Player 1's choice c1 and Player 2's choice c2
