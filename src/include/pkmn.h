@@ -73,7 +73,7 @@ extern const size_t PKMN_MAX_LOGS;
 extern const size_t PKMN_LOGS_SIZE;
 
 /** Identifier for a single player. */
-typedef enum pkmn_player {
+typedef enum __attribute__((packed)) pkmn_player {
   PKMN_PLAYER_P1 = 0,
   PKMN_PLAYER_P2 = 1,
 } pkmn_player;
