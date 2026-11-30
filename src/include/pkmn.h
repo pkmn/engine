@@ -278,7 +278,7 @@ pkmn_result pkmn_gen1_battle_update(
  * for the player to make (i.e. on the cartridge a soft-lock occurs).
  *
  * This function will always return a number of choices > 0 if
- * PKMN_CHOICES.showdown is true.
+ * PKMN_OPTIONS.showdown is true.
  */
 uint8_t pkmn_gen1_battle_choices(
   const pkmn_gen1_battle *battle,
