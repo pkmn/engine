@@ -703,10 +703,9 @@ the correct control flow):
   Mimic (and the moved mimicked by Mimic called via Metronome / Mirror Move erroneously overrides
   the Mimic move slot instead of the Metronome / Mirror Move move slot). Furthermore, because
   Pokémon Showdown deducts PP based on a move's name instead of slot, if Mimic copies a move the
-  Pokémon already knows, PP deduction for using either the original move of the mimicked move
-  instead deducts PP for whichever appears at the lower move slot index and underflows PP to 63
-  (effectively allowing for infinite PP use). Pokémon Showdown also doesn't deduct PP from using
-  Transform if it was copied by Mimic.
+  Pokémon already knows, PP deduction for using either the original move or the mimicked move
+  instead deducts PP from the first matching slot with PP remaining. Pokémon Showdown also doesn't
+  deduct PP from using Transform if it was copied by Mimic.
 - **Mirror Move**: As covered earlier, both Substitute and Binding moves misbehave when used via
   Mirror Move (though Pokémon Showdown has its own weird behavior and doesn't implement the [partial
   trapping move Mirror Move

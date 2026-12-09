@@ -17,7 +17,7 @@ const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE, DRAG} = ROLLS.basic({
   dmg: 'data/mods/gen2/scripts.ts:704:27',
 });
 
-const QKC = {key: 'sim/battle.ts:1770:49', value: MAX};
+const QKC = {key: 'sim/battle.ts:1802:49', value: MAX};
 const QKCs = (n: number) => Array(n).fill(QKC);
 const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:459:66', value});
 const PROC_SEC = SECONDARY(MIN);

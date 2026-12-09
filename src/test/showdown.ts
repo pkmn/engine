@@ -30,7 +30,7 @@ export const ROLLS = {
       MAX_DMG: {key: keys.dmg, value: MAX},
       TIE: (n: 1 | 2) => ({key: tie, value: ranged(n, 2) - 1}),
       DRAG: (m: number, n = 5) =>
-        ({key: 'sim/battle.ts:1545:36', value: ranged(m - 1, n)}),
+        ({key: 'sim/battle.ts:1577:36', value: ranged(m - 1, n)}),
     };
   },
   metronome(gen: Generation, exclude: string[]) {
@@ -41,7 +41,10 @@ export const ROLLS = {
     return (move: string, skip: string[] = []) => {
       const moves = all.filter(m => !skip.includes(m));
       const value = ranged(moves.indexOf(move) + 1, moves.length) - 1;
-      return {key: 'data/mods/gen4/moves.ts:1099:23', value};
+      const key = gen.num === 1
+        ? 'data/mods/gen1/moves.ts:470:23'
+        : 'data/mods/gen4/moves.ts:1098:23';
+      return {key, value};
     };
   },
 };

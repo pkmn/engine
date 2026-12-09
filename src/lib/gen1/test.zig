@@ -6884,24 +6884,17 @@ test "Mimic infinite PP bug" {
         try expectEqual(8, battle.side(.P2).active.move(2).pp);
         try expectEqual(8, battle.side(.P2).get(1).move(2).pp);
 
-        for (0..(if (showdown) 18 else 15)) |_| {
+        for (0..15) |_| {
             try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
         }
-        if (showdown) {
-            try expectEqual(61, battle.side(.P2).active.move(1).pp);
-            // BUG: not implementing Pokémon Showdown's Mimic rollover issues
-            // try expectEqual(15, battle.side(.P2).get(1).move(1).pp);
-            try expectEqual(61, battle.side(.P2).get(1).move(1).pp);
-        } else {
-            try expectEqual(0, battle.side(.P2).active.move(1).pp);
-            try expectEqual(0, battle.side(.P2).get(1).move(1).pp);
-        }
+        try expectEqual(0, battle.side(.P2).active.move(1).pp);
+        try expectEqual(0, battle.side(.P2).get(1).move(1).pp);
         try expectEqual(8, battle.side(.P2).active.move(2).pp);
         try expectEqual(8, battle.side(.P2).get(1).move(2).pp);
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
-        try expectEqual(if (showdown) 61 else 0, battle.side(.P2).get(2).move(1).pp);
+        try expectEqual(0, battle.side(.P2).get(2).move(1).pp);
         try expectEqual(8, battle.side(.P2).get(2).move(2).pp);
 
         try expect(battle.rng.exhausted());
@@ -6927,32 +6920,19 @@ test "Mimic infinite PP bug" {
         try expectEqual(15, battle.side(.P2).active.move(2).pp);
         try expectEqual(15, battle.side(.P2).get(1).move(2).pp);
 
-        for (0..(if (showdown) 18 else 15)) |_| {
+        for (0..15) |_| {
             try expectEqual(Result.Default, try battle.update(move(1), move(2), &NULL));
         }
-        // BUG: Pokémon Showdown decrements the wrong slot here
-        if (showdown) {
-            // try expectEqual(54, battle.side(.P2).active.move(1).pp);
-            // try expectEqual(54, battle.side(.P2).get(1).move(1).pp);
-            // try expectEqual(15, battle.side(.P2).active.move(2).pp);
-            // try expectEqual(15, battle.side(.P2).get(1).move(2).pp);
-            try expectEqual(8, battle.side(.P2).active.move(1).pp);
-            try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
-            try expectEqual(61, battle.side(.P2).active.move(2).pp);
-            try expectEqual(61, battle.side(.P2).get(1).move(2).pp);
-        } else {
-            try expectEqual(8, battle.side(.P2).active.move(1).pp);
-            try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
-            try expectEqual(0, battle.side(.P2).active.move(2).pp);
-            try expectEqual(0, battle.side(.P2).get(1).move(2).pp);
-        }
+        // BUG: Pokémon Showdown decrements the first slot with PP left instead of the selected slot
+        try expectEqual(8, battle.side(.P2).active.move(1).pp);
+        try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
+        try expectEqual(0, battle.side(.P2).active.move(2).pp);
+        try expectEqual(0, battle.side(.P2).get(1).move(2).pp);
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
-        // try expectEqual(54, battle.side(.P2).get(2).move(1).pp);
-        // try expectEqual(15, battle.side(.P2).get(2).move(2).pp);
         try expectEqual(8, battle.side(.P2).get(2).move(1).pp);
-        try expectEqual(if (showdown) 61 else 0, battle.side(.P2).get(2).move(2).pp);
+        try expectEqual(0, battle.side(.P2).get(2).move(2).pp);
 
         try expect(battle.rng.exhausted());
     }

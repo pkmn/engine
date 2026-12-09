@@ -12,12 +12,12 @@ const choices = Choices.get(gen);
 const startBattle = createStartBattle(gen);
 
 const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE} = ROLLS.basic({
-  hit: 'data/mods/gen1/scripts.ts:391:42',
-  crit: 'data/mods/gen1/scripts.ts:773:27',
-  dmg: 'data/mods/gen1/scripts.ts:894:27',
+  hit: 'data/mods/gen1/scripts.ts:410:42',
+  crit: 'data/mods/gen1/scripts.ts:792:27',
+  dmg: 'data/mods/gen1/scripts.ts:913:27',
 });
 
-const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:664:25', value});
+const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:683:25', value});
 const SLP = (n: number) =>
   ({key: 'data/mods/gen1/conditions.ts:63:38', value: ranged(n, 8 - 1)});
 const DISABLE_MOVE = (m: number, n = 4) =>
@@ -25,7 +25,7 @@ const DISABLE_MOVE = (m: number, n = 4) =>
 const DISABLE_DURATION = (n: number) =>
   ({key: 'data/mods/gen1/moves.ts:236:34', value: ranged(n, 9 - 1) - 1});
 const MIMIC = (m: number, n = 4) =>
-  ({key: 'data/mods/gen1/moves.ts:468:24', value: ranged(m, n) - 1});
+  ({key: 'data/mods/gen1/moves.ts:484:24', value: ranged(m, n) - 1});
 const BIDE = (n: 2 | 3) =>
   ({key: 'data/mods/gen1/moves.ts:40:34', value: ranged(n - 2, 4 - 2)});
 const NO_PAR = SECONDARY(MAX);
@@ -903,7 +903,7 @@ describe('Gen 1', () => {
   });
 
   test('MultiHit effect', () => {
-    const hit3 = {key: 'data/mods/gen1/scripts.ts:406:27', value: 0x60000000};
+    const hit3 = {key: 'data/mods/gen1/scripts.ts:425:27', value: 0x60000000};
     const hit5 = {...hit3, value: MAX};
     const battle = startBattle([HIT, hit3, NO_CRIT, MAX_DMG, HIT, hit5, NO_CRIT, MAX_DMG], [
       {species: 'Kangaskhan', evs, moves: ['Comet Punch']},
@@ -1680,7 +1680,7 @@ describe('Gen 1', () => {
   });
 
   test('ConfusionChance effect', () => {
-    const sub_proc = {key: 'data/mods/gen1/moves.ts:845:50', value: ranged(25, 256) - 1};
+    const sub_proc = {key: 'data/mods/gen1/moves.ts:861:50', value: ranged(25, 256) - 1};
     const no_proc = SECONDARY(sub_proc.value + 1);
     const battle = startBattle([
       HIT, NO_CRIT, MAX_DMG, sub_proc, CFZ(2), CFZ_CAN,
@@ -2718,7 +2718,7 @@ describe('Gen 1', () => {
   });
 
   test('Psywave effect', () => {
-    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:549:32', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:565:32', value: MAX};
     const PSY_MIN = {...PSY_MAX, value: MIN};
     const battle = startBattle([HIT, PSY_MAX, HIT, PSY_MIN], [
       {species: 'Gengar', evs, level: 59, moves: ['Psywave']},
@@ -3021,7 +3021,7 @@ describe('Gen 1', () => {
   });
 
   test('Counter effect', () => {
-    const hit2 = {key: 'data/mods/gen1/scripts.ts:406:27', value: MIN};
+    const hit2 = {key: 'data/mods/gen1/scripts.ts:425:27', value: MIN};
     const battle = startBattle([
       HIT, NO_CRIT, MIN_DMG, NO_PAR, HIT,
       HIT, hit2, NO_CRIT, MIN_DMG, HIT,
@@ -5168,16 +5168,16 @@ describe('Gen 1', () => {
       for (let i = 0; i < 18; i++) {
         battle.makeChoices('move 1', 'move 1');
       }
-      expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(61);
+      expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(0);
       expect(battle.p2.pokemon[0].baseMoveSlots[0].pp).toBe(15);
-      expect(battle.p2.pokemon[0].moveSlots[1].pp).toBe(8);
-      expect(battle.p2.pokemon[0].baseMoveSlots[1].pp).toBe(8);
+      expect(battle.p2.pokemon[0].moveSlots[1].pp).toBe(5);
+      expect(battle.p2.pokemon[0].baseMoveSlots[1].pp).toBe(5);
 
       battle.makeChoices('move 1', 'switch 2');
-      expect(battle.p2.pokemon[1].moveSlots[0].pp).toBe(61);
-      expect(battle.p2.pokemon[1].baseMoveSlots[0].pp).toBe(61);
-      expect(battle.p2.pokemon[1].moveSlots[1].pp).toBe(8);
-      expect(battle.p2.pokemon[1].baseMoveSlots[1].pp).toBe(8);
+      expect(battle.p2.pokemon[1].moveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[1].baseMoveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[1].moveSlots[1].pp).toBe(5);
+      expect(battle.p2.pokemon[1].baseMoveSlots[1].pp).toBe(5);
 
       expect((battle.prng as FixedRNG).exhausted()).toBe(true);
     }
@@ -5199,16 +5199,16 @@ describe('Gen 1', () => {
       for (let i = 0; i < 18; i++) {
         battle.makeChoices('move 1', 'move 2');
       }
-      expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(54);
-      expect(battle.p2.pokemon[0].baseMoveSlots[0].pp).toBe(54);
-      expect(battle.p2.pokemon[0].moveSlots[1].pp).toBe(15);
+      expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[0].baseMoveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[0].moveSlots[1].pp).toBe(5);
       expect(battle.p2.pokemon[0].baseMoveSlots[1].pp).toBe(15);
 
       battle.makeChoices('move 1', 'switch 2');
-      expect(battle.p2.pokemon[1].moveSlots[0].pp).toBe(54);
-      expect(battle.p2.pokemon[1].baseMoveSlots[0].pp).toBe(54);
-      expect(battle.p2.pokemon[1].moveSlots[1].pp).toBe(15);
-      expect(battle.p2.pokemon[1].baseMoveSlots[1].pp).toBe(15);
+      expect(battle.p2.pokemon[1].moveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[1].baseMoveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[1].moveSlots[1].pp).toBe(5);
+      expect(battle.p2.pokemon[1].baseMoveSlots[1].pp).toBe(5);
 
       expect((battle.prng as FixedRNG).exhausted()).toBe(true);
     }
@@ -7291,7 +7291,7 @@ describe('Gen 1', () => {
   });
 
   test('Psywave infinite loop', () => {
-    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:549:32', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:565:32', value: MAX};
     const battle = startBattle([HIT, HIT, PSY_MAX], [
       {species: 'Charmander', evs, level: 1, moves: ['Psywave']},
     ], [
