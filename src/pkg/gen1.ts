@@ -141,10 +141,14 @@ export class Battle implements Gen1.Battle {
       Side.encode(gen, !!options.showdown, lookup, battle, side, data, offset);
       offset += SIZES.Side;
       if (options.showdown) {
-        lastMoves.push(+!!side.lastMoveCounterable);
         lastMoves.push((side.lastMoveIndex ?? 0));
+        lastMoves.push((+!!side.lastMoveCounter << 1) | +!!side.lastMoveCounterable);
       } else {
-        lastMoves.push((+!!side.lastMoveCounterable << 4) | (side.lastMoveIndex ?? 0));
+        lastMoves.push(
+          (+!!side.lastMoveCounter << 5) |
+          (+!!side.lastMoveCounterable << 4) |
+          (side.lastMoveIndex ?? 0),
+        );
       }
     }
     data.setUint16(OFFSETS.Battle.turn, battle.turn, LE);
@@ -247,6 +251,18 @@ export class Side implements Gen1.Side {
     return m !== 0;
   }
 
+  get lastMoveCounter(): boolean {
+    let m: number;
+    if (this.battle.config.showdown) {
+      const off = this.id === 'p1' ? 1 : 3;
+      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x02;
+    } else {
+      const off = this.id === 'p1' ? 0 : 1;
+      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x20;
+    }
+    return m !== 0;
+  }
+
   toJSON(): Data<Gen1.Side> {
     return {
       active: this.active?.toJSON(),
@@ -255,6 +271,7 @@ export class Side implements Gen1.Side {
       lastUsedMove: this.lastUsedMove,
       lastMoveIndex: this.lastMoveIndex,
       lastMoveCounterable: this.lastMoveCounterable,
+      lastMoveCounter: this.lastMoveCounter,
     };
   }
 

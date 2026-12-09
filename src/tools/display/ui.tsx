@@ -119,7 +119,7 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
     const move = selected?.name ?? <em>None</em>;
     const counterable = !!selected && selected.basePower > 0 && selected.id !== 'counter' &&
       (selected.type === 'Normal' || selected.type === 'Fighting');
-    const mismatch = counterable !== side.lastMoveCounterable ? '*' : '';
+    const mismatch = counterable !== (side.lastMoveCounterable && !side.lastMoveCounter) ? '*' : '';
     const index = side.lastMoveIndex ? ` (${side.lastMoveIndex})` : '';
     header = <div className='details'>
       <div><strong>Last Used</strong><br />{used}</div>

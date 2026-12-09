@@ -109,6 +109,8 @@ export namespace Gen1 {
     lastMoveIndex: 1 | 2 | 3 | 4 | undefined;
     /** Whether the last move executed by the player was counterable. */
     lastMoveCounterable: boolean;
+    /** Whether the opponent perceives the last selected move as Counter. */
+    lastMoveCounter: boolean;
   }
 
   /**

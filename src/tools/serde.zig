@@ -238,7 +238,10 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
     } },
     .turn = 609,
     .last_damage = 84,
-    .last_moves = .{ .{ .index = 2, .counterable = 1 }, .{ .index = 1, .counterable = 0 } },
+    .last_moves = .{
+        .{ .index = 2, .counterable = 1, .counter = 0 },
+        .{ .index = 1, .counterable = 0, .counter = 1 },
+    },
     .rng = .{ .src = if (pkmn.options.showdown) .{ .seed = 0x31415926 } else .{
         .seed = .{ 114, 155, 42, 78, 253, 19, 117, 37, 253 },
         .index = 7,
