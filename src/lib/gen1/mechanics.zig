@@ -50,9 +50,10 @@ const BOOSTS = &[_][2]u8{
 const MAX_STAT_VALUE = 999;
 
 // Glitch Move 0x00 (wPlayerSelectedMove == 0 after thawing before ever selecting a move):
-// pokered reads Moves + 255 * 6 inside base_stats.asm (102 BP, NO_ADDITIONAL_EFFECT, glitch type
-// 0x20 -> Special with no STAB and 1x effectiveness, 81/256 accuracy). Pokémon Showdown clones
-// Fissure with accuracy = 100 * 81 / 256 -> floor(31.640625 * 255 / 100) = 80.
+// pokered reads Moves + 255 * 6 inside base_stats/raticate.asm (anim 90 = Fissure, glitch effect
+// 0x74 omitted here, 102 BP, glitch type >= SPECIAL with no STAB and 1x effectiveness, 81/256
+// accuracy). Pokémon Showdown clones Fissure with accuracy = 100 * 81 / 256 ->
+// floor(31.640625 * 255 / 100) = 80.
 const GLITCH_MOVE: Move.Data = .{
     .effect = .None,
     .bp = 102,

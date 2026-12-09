@@ -41,6 +41,7 @@ The following information is required to simulate a Generation I Pokémon battle
 | `side.last_selected_move`            | `PlayerSelectedMove`               | `side.lastSelectedMove`                |
 | `battle.last_moves.index`            | `PlayerMoveListIndex`              | -                                      |
 | `battle.last_moves.counterable`      | -                                  | `side.lastMove`                        |
+| `battle.last_moves.counter`          | -                                  | `side.lastSelectedMove`                |
 | `side.order`                         | -                                  | `pokemon.position`                     |
 | `{pokemon,active}.moves`             | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
 | `pokemon.hp`                         | `{party,battle}_struct.HP`         | `pokemon.hp`                           |
@@ -410,11 +411,11 @@ data in the browser for ease of debugging.
 | 10    | 11  | `species`                          | The active Pokémon's species                               |
 | 11    | 12  | `type1`/`type2`                    | The active Pokémon's types                                 |
 | 12    | 13  | `boosts.atk`/`boosts.def`          | The active Pokémon's Attack and Defense boosts             |
-| 13    | 14  | `boosts.spe`/`boosts.spd`          | The active Pokémon's Speed and Special boosts              |
+| 13    | 14  | `boosts.spe`/`boosts.spc`          | The active Pokémon's Speed and Special boosts              |
 | 14    | 15  | `boosts.accuracy`/`boosts.evasion` | The active Pokémon's Accuracy and Evasion boosts           |
 | 15    | 16  | `disabled`                         | The active Pokémon's disabled move                         |
 | 16    | 24  | [`volatiles`](#volatiles-1)        | The active Pokémon's volatile statuses and associated data |
-| 24    | 25  | `moves[0].id`                      | The active Pokémon's second move                           |
+| 24    | 25  | `moves[0].id`                      | The active Pokémon's first move                            |
 | 25    | 26  | `moves[0].pp`                      | The PP of the active Pokémon's first move                  |
 | 26    | 27  | `moves[1].id`                      | The active Pokémon's second move                           |
 | 27    | 28  | `moves[1].pp`                      | The PP of the active Pokémon's second move                 |
@@ -489,57 +490,59 @@ data in the browser for ease of debugging.
 
 > **NOTE:** The offsets in the following table represent *bits* and **not** bytes.
 
-| Start | End | Data                     | Description                                                                     |
-| ----- | --- | ------------------------ | ------------------------------------------------------------------------------- |
-| 0     | 8   | `damage`                 | The roll to be returned damage (217-255).                                       |
-| 8     | 10  | `hit`                    | The roll to be returned for accuracy (1 for miss, 2 for hit).                   |
-| 10    | 12  | `critical_hit`           | The roll to be returned for critical hits (1 for no, 2 for yes).                |
-| 12    | 14  | `secondary_chance`       | The roll to be returned for secondary chance rolls (1 for no-proc, 2 for proc). |
-| 14    | 16  | `speed_tie`              | The player to return for speed ties (1 for Player 1, 2 for Player 2).           |
-| 16    | 18  | `confused`               | The roll to be returned for confusion self-hits (1 for no-proc, 2 for proc).    |
-| 18    | 20  | `paralyzed`              | The roll to be returned for full paralysis (1 for no-proc, 2 for proc).         |
-| 20    | 24  | `duration`               | The roll to be returned for the duration (including for binding moves).         |
-| 24    | 40  | [`durations`](#duration) | Values of various durations.                                                    |
-| 40    | 44  | `move_slot`              | The roll to be returned for the move slot (1-4, invalid values ignored).        |
-| 44    | 48  | `move_slot`              | The roll to be returned for a multi-hit move distribution (2-5).                |
-| 48    | 56  | `psywave`                | One greater than the roll to be returned for Psywave damage.                    |
-| 56    | 64  | `metronome`              | The move to return for Metronome.                                               |
+| Start | End | Data               | Description                                                                        |
+| ----- | --- | ------------------ | ---------------------------------------------------------------------------------- |
+| 0     | 8   | `damage`           | The roll to be returned for damage (217-255).                                      |
+| 8     | 10  | `hit`              | The roll to be returned for accuracy (1 for miss, 2 for hit).                      |
+| 10    | 12  | `critical_hit`     | The roll to be returned for critical hits (1 for no, 2 for yes).                   |
+| 12    | 14  | `secondary_chance` | The roll to be returned for secondary chance rolls (1 for no-proc, 2 for proc).    |
+| 14    | 16  | `speed_tie`        | The player to return for speed ties (1 for Player 1, 2 for Player 2).              |
+| 16    | 18  | `confused`         | The roll to be returned for confusion self-hits (1 for no-proc, 2 for proc).       |
+| 18    | 20  | `paralyzed`        | The roll to be returned for full paralysis (1 for no-proc, 2 for proc).            |
+| 20    | 24  | `duration`         | The roll to be returned for the duration (including for binding moves).            |
+| 24    | 27  | `sleep`            | The observed or overridden sleep duration state.                                   |
+| 27    | 31  | `confusion`        | The observed or overridden confusion duration state.                               |
+| 31    | 34  | `disable`          | The observed or overridden Disable duration state.                                 |
+| 34    | 36  | `attacking`        | The observed or overridden attacking (Bide or Thrashing) duration state.           |
+| 36    | 38  | `binding`          | The observed or overridden binding duration state.                                 |
+| 38    | 41  | `move_slot`        | The roll to be returned for the move slot (1-4, invalid values ignored).           |
+| 41    | 44  | `multi_hit`        | The roll to be returned for a multi-hit move distribution (2-5).                   |
+| 44    | 48  | `pp`               | The amount of stored PP incremented when using Metronome while Transformed.        |
+| 48    | 56  | `psywave`          | One greater than the roll to be returned for Psywave damage.                       |
+| 56    | 64  | `metronome`        | The move to return for Metronome.                                                  |
 
 - for any field a value of 0 is considered to be unset
 - **both Player 1 and Player 2 must set the same value for `speed_tie`.**
-- `duration` determines the roll for any effect which lasts over multiple turns, whereas `durations` can either be used to
-  track how long these effects have lasted (for the purposes of computing probablities with `-Dchance`) or can be used to
-  [override](#overrides) (extend or end) the duration of specfic effects with `-Dcalc`.
+- `duration` determines the roll for any effect which lasts over multiple turns, whereas the
+  per-effect observation fields (`sleep`, `confusion`, `disable`, `attacking`, `binding`) record
+  observed duration transitions (with `-Dchance`) or override them (with `-Dcalc`).
+
+### `Durations`
+
+`Durations` consist of a `Duration` for Player 1 followed by a `Duration` for Player 2 (8 bytes
+total), tracking how many turns duration-based effects have been active across `update` calls.
 
 #### `Duration`
 
 > **NOTE:** The offsets in the following table represent *bits* and **not** bytes.
 
-| Start | End | Data        |
-| ----- | --- | ----------- |
-| 0     | 3   | `sleep`     |
-| 3     | 6   | `confusion` |
-| 4     | 10  | `disable`   |
-| 10    | 13  | `attacking` |
-| 13    | 16  | `binding`   |
+| Start | End | Data        | Description                                                                        |
+| ----- | --- | ----------- | ---------------------------------------------------------------------------------- |
+| 0     | 18  | `sleeps`    | Observed sleep turns per party slot (six 3-bit values; slot 0 is the active mon).  |
+| 18    | 21  | `confusion` | Observed turns of confusion.                                                       |
+| 21    | 25  | `disable`   | Observed turns of Disable.                                                         |
+| 25    | 28  | `attacking` | Observed turns of Bide or Thrashing (Thrash or Petal Dance).                       |
+| 28    | 31  | `binding`   | Observed turns of binding moves.                                                   |
+| 31    | 32  | -           | *Zero padding*                                                                     |
 
-- the meaning of each field depends on the context in which `Duration` appears:
-  - within `Chance` `actions`, the durations tracked refer to the number of turns a Pokémon has been
-    observed to be under an effect
-  - within `Overrides` `actions`, the durations refer to the value the next `Chance` `actions`
-    should be made to take on
-  - within `Overrides` `durations`, the durations serve as a mask to determine to whether or not the
-    durations in `Overrides` `actions` should be considered to be set or not
-◊
 ### `Overrides`
 
-| Start | End | Data                        | Description                                                                           |
-| ----- | --- | --------------------------- | ------------------------------------------------------------------------------------- |
-| 0     | 8   | [`action.p1`](#action)      | Rolls to force Player 1's RNG to return for specific events.                          |
-| 8     | 16  | [`action.p2`](#action)      | Rolls to force Player 2's RNG to return for specific events.                          |
-| 16    | 18  | [`durations.p1`](#duration) | Whether or not to modify Player 1's effect durations to match `actions.p1.durations`. |
-| 18    | 20  | [`durations.p2`](#duration) | Whether or not to modify Player 2's effect durations to match `actions.p1.durations`. |
-| 20    | 24  | -                           | *Zero padding*                                                                        |
+`Overrides` has the same 16-byte layout as `Actions`:
+
+| Start | End | Data               | Description                                                  |
+| ----- | --- | ------------------ | ------------------------------------------------------------ |
+| 0     | 8   | [`p1`](#action)    | Rolls to force Player 1's RNG to return for specific events. |
+| 8     | 16  | [`p2`](#action)    | Rolls to force Player 2's RNG to return for specific events. |
 
 ### `Summaries`
 
@@ -639,7 +642,8 @@ called out in the `|rule|` section at the beginning of a battle's log):
   Pokémon at a time (usage of the move fails).
 - **Desync Clause Mod**: When an action would cause a link-battle desync, the battle instead follows
   the perspective of the acting player (`smogon/pokemon-showdown#12159`: Psywave rolls `[1, max)`
-  and fails on level 0/1/171 softlocks, Bide preserves accumulated damage when a foe faints, Counter
+  and fails on level 0/1/171 softlocks, Bide preserves the low byte of accumulated damage when a
+  foe faints (Pokémon Showdown preserves all of it), Counter
   uses the Counter user's `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial
   trapping restarts the trapping move on target switch, and thawing before selecting a move executes
   `lastSelectedMove` or Glitch Move `0x00`). However, for [**division by
@@ -763,7 +767,7 @@ All of places in the link battle code where randomness is required are outlined 
 
 | Type                     | Location                 | Description                                                                                                                                                                                               |
 | ------------------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Speed Tie**            | `turnOrder`              | Player 1 if $X < 127$, otherwise Player 2                                                                                                                                                                 |
+| **Speed Tie**            | `turnOrder`              | Player 1 if $X < 128$, otherwise Player 2                                                                                                                                                                 |
 | **Critical Hit**         | `checkCriticalHit`       | <dl><dt>Pokémon Red</dt><dd>Inflict a critical hit if $X' < chance$ where $X'$ is $X$ with its bits rotated left three times</dd><dt>Pokémon Showdown</dt><dd>Critical hit if $X < chance$</dd></dl>      |
 | **Damage** (range)       | `randomizeDamage`        | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X' \geq  217$ where $X'$ is $X$ with its bits rotated right once</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[217, 256\right)$</dd></dl> |
 | **Hit / Miss**           | `checkHit`               | Hit if $X < scaledAccuracy$                                                                                                                                                                               |
@@ -782,7 +786,7 @@ All of places in the link battle code where randomness is required are outlined 
 | **Disable** (duration)   | `Effects.disable`        | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 7\right) + 1$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[1, 9\right)$ turns</dd></dl>                                               |
 | **Metronome** (move)     | `metronome`              | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X$ matches the index of a move which isn't Struggle or Metronome</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|validMoves\|\right)$, where $validMoves$ is ordered set of moves with  Struggle and Metronome removed <i>(indexes of moves > Metronome are shifted down)</i></dd></dl> |
 | **Mimic** (move)         | `Effects.mimic`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X \land 3$ is the index of a non-empty move slot</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|movesSlots\|\right)$</dd></dl>        |
-| **Psywave** (power)      | `specialDamage`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X < {3\over2} \cdot level$</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, {3\over2} \cdot level\right)$</dd></dl>                       |
+| **Psywave** (power)      | `specialDamage`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X < {3\over2} \cdot level$</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[1, {3\over2} \cdot level\right)$</dd></dl>                       |
 | **Thrash** (rampage)     | `Effects.thrash`         | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 1\right) + 2$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[2, 4\right)$ turns</dd></dl>                                               |
 | **Thrash** (confusion)   | `beforeMove`             | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 3\right) + 2$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[2, 6\right)$ turns</dd></dl>                                               |
 | **Binding** (duration)   | `Effects.binding`        | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 3\right) + 1$ further turns if $\left(X \land 3\right) < 2$<br /> otherwise last for $\left(Y \land 3\right) + 1$ further turns (reroll)</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \{2, 2, 2, 3, 3, 3, 4, 5\} - 1$ further turns</dd></dl> |
