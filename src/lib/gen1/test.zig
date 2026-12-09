@@ -5774,6 +5774,7 @@ test "Transform effect" {
 
     // Transform should copy species, types, stats, and boosts but not level or HP
     try expectEqual(pp - 1, t.actual.p1.get(1).move(2).pp);
+    try expectEqual(1, t.battle.actual.lastMove(.P1).index);
 
     try expectEqual(Species.Articuno, t.actual.p1.active.species);
     try expectEqual(t.actual.p2.active.types, t.actual.p1.active.types);
@@ -5879,6 +5880,60 @@ test "Transform effect" {
     try t.expectProbability(1, 1);
     try expectEqual(stats, t.actual.p1.get(2).stats);
     try t.verify();
+
+    // Transform resets last selected move slot (smogon/pokemon-showdown#12447)
+    {
+        const FRZ = comptime ranged(26, 256) - 1;
+        const NO_BRN = FRZ + 1;
+
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, FRZ,
+                TIE_2, HIT, ~CRIT, MIN_DMG, NO_BRN,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, FRZ,
+                TIE_2, ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Rest, .Tackle, .Transform } }},
+            &.{.{ .species = .Poliwag, .moves = &.{ .IceBeam, .FireBlast } }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        try s.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+        try s.log.expected.move(.{ P2.ident(1), Move.IceBeam, P1.ident(1) });
+        try s.log.expected.resisted(.{P1.ident(1)});
+        s.expected.p1.get(1).hp -= 34;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        s.expected.p1.get(1).status = Status.init(.FRZ);
+        try s.log.expected.status(.{ P1.ident(1), s.expected.p1.get(1).status, .None });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(4), move(1)));
+        try s.expectProbability(17935, 8388608); // (255/256) * (211/256) * (1/39) * (26/256)
+        try expectEqual(1, s.battle.actual.lastMove(.P1).index);
+
+        try s.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(1) });
+        try s.log.expected.resisted(.{P1.ident(1)});
+        s.expected.p1.get(1).hp -= 43;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.curestatus(.{ P1.ident(1), s.expected.p1.get(1).status, .Message });
+        s.expected.p1.get(1).status = 0;
+        if (pkmn.options.mod) {
+            try s.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+            try s.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+            try s.log.expected.turn(.{3});
+        }
+
+        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        try expectEqual(result, try s.update(forced, move(2)));
+        try s.expectProbability(1899, 212992); // (1/2) * (216/256) * (211/256) * (1/39)
+        try expectEqual(0, s.actual.p1.active.moves[3].pp);
+        try s.verify();
+    }
 }
 
 // Move.Conversion

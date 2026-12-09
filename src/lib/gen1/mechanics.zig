@@ -2392,6 +2392,7 @@ pub const Effects = struct {
         side.active.species = foe.active.species;
         side.active.types = foe.active.types;
         side.active.boosts = foe.active.boosts;
+        battle.lastMove(player).index = 1;
         for (foe.active.moves, 0..) |m, i| {
             side.active.moves[i].id = m.id;
             side.active.moves[i].pp = if (m.id != .None) 5 else 0;

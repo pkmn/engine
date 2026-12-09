@@ -12,12 +12,12 @@ const choices = Choices.get(gen);
 const startBattle = createStartBattle(gen);
 
 const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE} = ROLLS.basic({
-  hit: 'data/mods/gen1/scripts.ts:459:42',
-  crit: 'data/mods/gen1/scripts.ts:843:27',
-  dmg: 'data/mods/gen1/scripts.ts:965:27',
+  hit: 'data/mods/gen1/scripts.ts:460:42',
+  crit: 'data/mods/gen1/scripts.ts:844:27',
+  dmg: 'data/mods/gen1/scripts.ts:966:27',
 });
 
-const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:733:25', value});
+const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:734:25', value});
 const SLP = (n: number) =>
   ({key: 'data/mods/gen1/conditions.ts:63:38', value: ranged(n, 8 - 1)});
 const DISABLE_MOVE = (m: number, n = 4) =>
@@ -902,7 +902,7 @@ describe('Gen 1', () => {
   });
 
   test('MultiHit effect', () => {
-    const hit3 = {key: 'data/mods/gen1/scripts.ts:474:27', value: 0x60000000};
+    const hit3 = {key: 'data/mods/gen1/scripts.ts:475:27', value: 0x60000000};
     const hit5 = {...hit3, value: MAX};
     const battle = startBattle([HIT, hit3, NO_CRIT, MAX_DMG, HIT, hit5, NO_CRIT, MAX_DMG], [
       {species: 'Kangaskhan', evs, moves: ['Comet Punch']},
@@ -3015,7 +3015,7 @@ describe('Gen 1', () => {
   });
 
   test('Counter effect', () => {
-    const hit2 = {key: 'data/mods/gen1/scripts.ts:474:27', value: MIN};
+    const hit2 = {key: 'data/mods/gen1/scripts.ts:475:27', value: MIN};
     const battle = startBattle([
       HIT, NO_CRIT, MIN_DMG, NO_PAR, HIT,
       HIT, hit2, NO_CRIT, MIN_DMG, HIT,
@@ -4320,6 +4320,7 @@ describe('Gen 1', () => {
     // Transform can hit an invulnerable target
     battle.makeChoices('move 2', 'move 2');
     expect(battle.p1.pokemon[0].baseMoveSlots[1].pp).toBe(pp - 1);
+    expect(battle.p1.lastSelectedMoveSlot).toBe(0);
 
     // Transform should copy species, types, stats, and boosts but not level or HP
     expect(battle.p1.pokemon[0].species.name).toBe('Articuno');
@@ -4398,6 +4399,47 @@ describe('Gen 1', () => {
       '|-fail|p2a: Articuno',
       '|turn|9',
     ]);
+
+    // Transform resets last selected move slot (smogon/pokemon-showdown#12447)
+    {
+      const NO_BRN = {...FRZ, value: FRZ.value + 1};
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG, FRZ,
+        TIE(2), HIT, NO_CRIT, MIN_DMG, NO_BRN,
+      ], [
+        {species: 'Mew', evs, moves: ['Splash', 'Rest', 'Tackle', 'Transform']},
+      ], [
+        {species: 'Poliwag', evs, moves: ['Ice Beam', 'Fire Blast']},
+      ]);
+
+      let hp = b.p1.pokemon[0].hp;
+
+      b.makeChoices('move 4', 'move 1');
+      expect(b.p1.pokemon[0].hp).toBe(hp -= 34);
+      expect(b.p1.pokemon[0].status).toBe('frz');
+      expect(b.p1.lastSelectedMoveSlot).toBe(0);
+
+      b.makeChoices('move 1', 'move 2');
+      expect(b.p1.pokemon[0].hp).toBe(hp -= 43);
+      expect(b.p1.pokemon[0].status).toBe('');
+
+      verify(b, [
+        '|move|p1a: Mew|Transform|p2a: Poliwag',
+        '|-transform|p1a: Mew|p2a: Poliwag',
+        '|move|p2a: Poliwag|Ice Beam|p1a: Mew',
+        '|-resisted|p1a: Mew',
+        '|-damage|p1a: Mew|369/403',
+        '|-status|p1a: Mew|frz',
+        '|turn|2',
+        '|move|p2a: Poliwag|Fire Blast|p1a: Mew',
+        '|-resisted|p1a: Mew',
+        '|-damage|p1a: Mew|326/403 frz',
+        '|-curestatus|p1a: Mew|frz|[msg]',
+        '|move|p1a: Mew|Transform|p2a: Poliwag',
+        '|-transform|p1a: Mew|p2a: Poliwag',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('Conversion effect', () => {
