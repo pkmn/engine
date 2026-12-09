@@ -510,10 +510,6 @@ type Writeable<T> = {-readonly [P in keyof T]: T[P]};
 // Compare Pokémon Showdown vs. @pkmn/engine output, after parsing the protocol
 // and filtering out redundant messages / smoothing over any differences
 //
-//   - The engine only adds `[from]` on `|move|` for Metronome/Mirror Move and
-//     so we also need to remove it from Pokémon Showdown's (we can't just
-//     always indiscriminately remove it because we want to ensure that it
-//     matches when present)
 //   - Pokémon Showdown includes `[of]` on `|-damage|` and `|heal|` messages for
 //     status damage but the engine doesn't keep track of this as its redundant
 //     information that requires additional state to support
@@ -528,14 +524,6 @@ function compare(chunk: string, actual: engine.ParsedLine[]) {
     const a = args.slice() as Writeable<Protocol.ArgType>;
     const kw = {...kwArgs};
     switch (args[0]) {
-      case 'move': {
-        const keys = kwArgs as Protocol.KWArgs['|move|'];
-        if (keys.from && !(actual[i].kwArgs as Protocol.KWArgs['|move|']).from &&
-        !['Metronome', 'Mirror Move'].includes(args[2])) {
-          delete (kw as any).from;
-        }
-        break;
-      }
       case '-heal':
       case '-damage': {
         const keys = kwArgs as Protocol.KWArgs['|-heal|' | '|-damage|'];

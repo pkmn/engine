@@ -643,7 +643,12 @@ fn beforeMove(
     }
 
     if (volatiles.Thrashing) {
-        try log.move(.{ ident, side.last_selected_move, battle.active(player.foe()) });
+        try log.move(.{
+            ident,
+            side.last_selected_move,
+            battle.active(player.foe()),
+            side.last_selected_move,
+        });
 
         volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
         try options.chance.attacking(player, if (volatiles.attacks == 0) .ended else .continuing);
@@ -678,7 +683,12 @@ fn beforeMove(
         volatiles.attacks = decrement(.binding, player, options, volatiles.attacks);
         try options.chance.binding(player, if (volatiles.attacks == 0) .ended else .continuing);
 
-        try log.move(.{ ident, side.last_selected_move, battle.active(player.foe()) });
+        try log.move(.{
+            ident,
+            side.last_selected_move,
+            battle.active(player.foe()),
+            side.last_selected_move,
+        });
         if (showdown or battle.last_damage != 0) {
             const sub = showdown and foe.active.volatiles.Substitute;
             _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
@@ -707,9 +717,12 @@ fn canMove(
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
+    var reason = from;
     if (side.active.volatiles.Charging) {
+        assert(from == .None);
         side.active.volatiles.Charging = false;
         side.active.volatiles.Invulnerable = false;
+        reason = side.last_selected_move;
     } else if (move.effect == .Charge) {
         try options.log.move(.{ player_ident, side.last_selected_move, ID{}, from });
         setCounterable(battle, player, move, false);
@@ -719,10 +732,15 @@ fn canMove(
 
     const id = if (glitch) .Fissure else side.last_selected_move;
     side.last_used_move = if (glitch and !showdown) .None else id;
-    if (!skip_pp) decrementPP(side, mslot, auto);
+    if (skip_pp) {
+        assert(from == .None and side.active.volatiles.Rage and id == .Rage);
+        reason = id;
+    } else {
+        decrementPP(side, mslot, auto);
+    }
 
     const target = if (move.target == .Self) player else player.foe();
-    try options.log.move(.{ player_ident, id, battle.active(target), from });
+    try options.log.move(.{ player_ident, id, battle.active(target), reason });
     setCounterable(battle, player, move, glitch);
 
     if (move.effect.onBegin()) {

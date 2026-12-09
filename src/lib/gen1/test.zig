@@ -501,10 +501,10 @@ test "turn order (complex speed tie)" {
         try expectEqual(Result.Default, try t.update(move(1), move(1)));
         try t.expectProbability(1, 53138); // (1/2) * (1/163) * (1/163)
 
-        try t.log.expected.move(.{ P1.ident(1), Move.Dig, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Dig, P2.ident(1), Move.Dig });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P1.ident(1)});
-        try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1), Move.Fly });
         t.expected.p1.get(1).hp -= 50;
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         try t.log.expected.turn(.{3});
@@ -1780,7 +1780,7 @@ test "FreezeChance effect" {
     try t.expectProbability(18601, 1277952); // (178/256) * (209/256) * (1/39)x
     try expectEqual(t.expected.p1.get(2).status, t.actual.p1.get(1).status);
 
-    try t.log.expected.move(.{ P2.ident(1), Move.FireSpin, P1.ident(2) });
+    try t.log.expected.move(.{ P2.ident(1), Move.FireSpin, P1.ident(2), Move.FireSpin });
     t.expected.p1.get(2).hp -= 5;
     try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
     try t.log.expected.cant(.{ P1.ident(2), .Freeze });
@@ -2747,7 +2747,7 @@ test "Charge effect" {
     n = t.battle.actual.choices(.P2, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2), move(3) }, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.SkullBash, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.SkullBash, P2.ident(1), Move.SkullBash });
     t.expected.p2.get(1).hp -= 83;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.move(.{ P2.ident(1), Move.Scratch, P1.ident(1) });
@@ -2837,7 +2837,7 @@ test "Fly/Dig effect" {
         n = t.battle.actual.choices(.P2, .Move, &choices);
         try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2) }, choices[0..n]);
 
-        try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
         t.expected.p2.get(1).hp -= 79;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
         try t.log.expected.move(.{ P2.ident(1), Move.Strength, P1.ident(1) });
@@ -2913,7 +2913,7 @@ test "Fly/Dig effect" {
         try expectEqual(Result.Default, try t.update(.{}, swtch(2)));
         try t.expectProbability(1, 1);
 
-        try t.log.expected.move(.{ P1.ident(2), Move.Dig, P2.ident(2) });
+        try t.log.expected.move(.{ P1.ident(2), Move.Dig, P2.ident(2), Move.Dig });
         try t.log.expected.supereffective(.{P2.ident(2)});
         t.expected.p2.get(2).hp -= 141;
         try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
@@ -3074,7 +3074,7 @@ test "Binding effect" {
     n = t.battle.actual.choices(.P2, .Move, &choices);
     try expectEqualSlices(Choice, p2_choices, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(2) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(2), Move.Wrap });
     t.expected.p2.get(2).hp -= 15;
     try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
     if (!showdown) try t.log.expected.cant(.{ P2.ident(2), .Bound });
@@ -3122,7 +3122,7 @@ test "Binding effect" {
     try expectEqualSlices(Choice, p2_choices, choices[0..n]);
 
     if (!showdown) try t.log.expected.cant(.{ P2.ident(3), .Bound });
-    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(3) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(3), Move.Wrap });
     if (showdown) try t.log.expected.damage(.{ P2.ident(3), t.expected.p2.get(3), .None });
     try t.log.expected.turn(.{7});
 
@@ -3438,7 +3438,7 @@ test "Thrashing effect" {
         try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2) }, choices[0..n]);
 
         try t.log.expected.activate(.{ P1.ident(1), .Confusion });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P1.ident(1)});
         try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1) });
@@ -3459,11 +3459,11 @@ test "Thrashing effect" {
         try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
         try t.log.expected.activate(.{ P1.ident(1), .Confusion });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
         try t.log.expected.start(.{ P1.ident(1), .ConfusionSilent });
         t.expected.p2.get(1).hp -= 68;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-        try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1), Move.PetalDance });
         t.expected.p1.get(1).hp -= 91;
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         try t.log.expected.turn(.{4});
@@ -3543,7 +3543,7 @@ test "Thrashing effect" {
         try t.expectProbability(1445, 65536); // (255/256) * (221/256) * (1/39)
 
         try t.log.expected.switched(.{ P2.ident(3), t.expected.p2.get(3) });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(3) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(3), Move.Thrash });
         try t.log.expected.immune(.{ P2.ident(3), .None });
         try t.log.expected.turn(.{3});
 
@@ -3552,7 +3552,7 @@ test "Thrashing effect" {
 
         try t.log.expected.move(.{ P2.ident(3), Move.Splash, P2.ident(3) });
         try t.log.expected.activate(.{ P2.ident(3), .Splash });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(3) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(3), Move.Thrash });
         try t.log.expected.start(.{ P1.ident(1), .ConfusionSilent });
         try t.log.expected.immune(.{ P2.ident(3), .None });
         try t.log.expected.turn(.{4});
@@ -4765,7 +4765,7 @@ test "Rage effect" {
     var n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
     t.expected.p2.get(1).hp -= 25;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
@@ -4782,7 +4782,7 @@ test "Rage effect" {
     n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
     t.expected.p2.get(1).hp -= 34;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
@@ -5255,7 +5255,7 @@ test "Bide effect" {
         n = t.battle.actual.choices(.P1, .Move, &choices);
         try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2) }, choices[0..n]);
 
-        try t.log.expected.move(.{ P2.ident(2), Move.Dig, P1.ident(1) });
+        try t.log.expected.move(.{ P2.ident(2), Move.Dig, P1.ident(1), Move.Dig });
         t.expected.p1.get(1).hp -= 256;
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         try t.log.expected.move(.{ P1.ident(1), Move.Bide, P1.ident(1) });
@@ -5388,7 +5388,7 @@ test "Metronome effect" {
     var n = t.battle.actual.choices(.P2, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1), Move.Wrap });
     t.expected.p1.get(1).hp -= 14;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     if (!showdown) try t.log.expected.cant(.{ P1.ident(1), .Bound });
@@ -5411,7 +5411,7 @@ test "Metronome effect" {
     n = t.battle.actual.choices(.P2, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1), Move.PetalDance });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P2.ident(1)});
     try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
@@ -5421,7 +5421,7 @@ test "Metronome effect" {
     try expectEqual(Result.Default, try t.update(move(2), forced));
     try t.expectProbability(1, 256);
 
-    try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.PetalDance, P1.ident(1), Move.PetalDance });
     try t.log.expected.start(.{ P2.ident(1), .ConfusionSilent });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P2.ident(1)});
@@ -5583,7 +5583,7 @@ test "MirrorMove effect" {
     try expectEqual(29, t.actual.p1.get(1).move(1).pp);
     try expectEqual(28, t.actual.p2.get(1).move(1).pp);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P1.ident(1)});
     try t.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
@@ -5602,7 +5602,7 @@ test "MirrorMove effect" {
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1) });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P1.ident(1)});
-    try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1), Move.Fly });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P2.ident(1)});
     try t.log.expected.turn(.{8});
@@ -5837,7 +5837,7 @@ test "Transform effect" {
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1) });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P1.ident(1)});
-    try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.Fly, P1.ident(1), Move.Fly });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P2.ident(1)});
     try t.log.expected.turn(.{4});
@@ -6456,7 +6456,7 @@ test "Charge + Sleep bug" {
     n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.SolarBeam, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.SolarBeam, P2.ident(1), Move.SolarBeam });
     t.expected.p2.get(1).hp -= 168;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
@@ -6811,10 +6811,10 @@ test "Infinite Metronome" {
         try expectEqual(16, t.actual.p1.active.move(1).pp);
         try expectEqual(16, t.actual.p1.active.move(1).pp);
 
-        try t.log.expected.move(.{ P2.ident(1), Move.SkullBash, P1.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.SkullBash, P1.ident(1), Move.SkullBash });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P2.ident(1)});
-        try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P1.ident(1)});
         try t.log.expected.turn(.{3});
@@ -7051,7 +7051,7 @@ test "Mirror Move + Wrap bug" {
     try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
     if (!showdown) try t.log.expected.cant(.{ P1.ident(1), .Bound });
-    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1), Move.Wrap });
     t.expected.p1.get(1).hp -= 20;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     try t.log.expected.turn(.{3});
@@ -7262,7 +7262,7 @@ test "Thrashing + Substitute bugs" {
 
         try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
         try t.log.expected.activate(.{ P2.ident(1), .Splash });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
         try t.log.expected.activate(.{ P2.ident(1), .Substitute });
         subhp -= 18;
         try t.log.expected.turn(.{3});
@@ -7301,7 +7301,7 @@ test "Thrashing + Substitute bugs" {
 
         try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
         try t.log.expected.activate(.{ P2.ident(1), .Splash });
-        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
         t.expected.p2.get(1).hp -= 142;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
         try t.log.expected.turn(.{3});
@@ -7337,7 +7337,7 @@ test "Thrashing speed tie bug" {
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(19635, 1703936); // (1/2) * (255/256) * (231/256) * (1/39)
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
     t.expected.p2.get(1).hp -= 55;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
@@ -9044,7 +9044,7 @@ test "Invulnerability glitch" {
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
     try t.expectProbability(3, 4);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
     try t.log.expected.resisted(.{P2.ident(1)});
     t.expected.p2.get(1).hp -= 130;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
@@ -9528,7 +9528,7 @@ test "Trapping sleep glitch" {
     n = t.battle.actual.choices(.P2, .Move, &choices);
     try expectEqualSlices(Choice, forced_choices, choices[0..n]);
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1), Move.Wrap });
     t.expected.p2.get(1).hp -= 11;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     if (!showdown) try t.log.expected.cant(.{ P2.ident(1), .Bound });
@@ -9671,7 +9671,7 @@ test "Rage + Substitute bug" {
     try t.expectProbability(21505935, 45365592064);
     try expectEqual(if (showdown) 0 else 1, t.actual.p2.active.boosts.atk());
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+    try t.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1), Move.Rage });
     t.expected.p1.get(1).hp -= if (showdown) 28 else 42;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     try t.log.expected.move(.{ P1.ident(1), Move.Tackle, P2.ident(1) });
@@ -9770,7 +9770,7 @@ test "Rage and Thrash / Petal Dance accuracy bug" {
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(9095, 425984); // (255/256) * (214/256) * (1/39)
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
     try t.log.expected.resisted(.{P2.ident(1)});
     t.expected.p2.get(1).hp -= 22;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
@@ -9782,7 +9782,7 @@ test "Rage and Thrash / Petal Dance accuracy bug" {
     try expectEqual(Result.Default, try t.update(forced, move(1)));
     try t.expectProbability(749, 53248); // (168/256) * (214/256) * (1/39)
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1), Move.Thrash });
     try t.log.expected.lastmiss(.{});
     try t.log.expected.miss(.{P1.ident(1)});
     try t.log.expected.move(.{ P2.ident(1), Move.DoubleTeam, P2.ident(1) });
