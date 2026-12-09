@@ -17,7 +17,7 @@ const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE, DRAG} = ROLLS.basic({
   dmg: 'data/mods/gen2/scripts.ts:704:27',
 });
 
-const QKC = {key: 'sim/battle.ts:1833:49', value: MAX};
+const QKC = {key: 'sim/battle.ts:1850:49', value: MAX};
 const QKCs = (n: number) => Array(n).fill(QKC);
 const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:458:66', value});
 const PROC_SEC = SECONDARY(MIN);
@@ -353,10 +353,10 @@ describe('Gen 2', () => {
 
       verify(battle, [
         '|move|p2a: Clefable|Metronome|p2a: Clefable',
-        '|move|p2a: Clefable|Fly||[from] Metronome|[still]',
+        '|move|p2a: Clefable|Fly||[from] move: Metronome|[still]',
         '|-prepare|p2a: Clefable|Fly',
         '|move|p1a: Clefable|Metronome|p1a: Clefable',
-        '|move|p1a: Clefable|Dig||[from] Metronome|[still]',
+        '|move|p1a: Clefable|Dig||[from] move: Metronome|[still]',
         '|-prepare|p1a: Clefable|Dig',
         '|turn|2',
         '|move|p1a: Clefable|Dig|p2a: Clefable|[miss]',
@@ -367,12 +367,12 @@ describe('Gen 2', () => {
         '|move|p1a: Clefable|Quick Attack|p2a: Clefable',
         '|-damage|p2a: Clefable|350/393',
         '|move|p2a: Clefable|Metronome|p2a: Clefable',
-        '|move|p2a: Clefable|Swift|p1a: Clefable|[from] Metronome',
+        '|move|p2a: Clefable|Swift|p1a: Clefable|[from] move: Metronome',
         '|-damage|p1a: Clefable|279/393',
         '|turn|4',
         '|switch|p2a: Farfetch’d|Farfetch’d, M|307/307',
         '|move|p1a: Clefable|Metronome|p1a: Clefable',
-        '|move|p1a: Clefable|Petal Dance|p2a: Farfetch’d|[from] Metronome',
+        '|move|p1a: Clefable|Petal Dance|p2a: Farfetch’d|[from] move: Metronome',
         '|-resisted|p2a: Farfetch’d',
         '|-damage|p2a: Farfetch’d|277/307',
         '|turn|5',
@@ -4388,7 +4388,7 @@ describe('Gen 2', () => {
       '|-status|p2a: Porygon2|slp|[from] move: Hypnosis',
       '|cant|p2a: Porygon2|slp',
       '|move|p2a: Porygon2|Sleep Talk|p2a: Porygon2',
-      '|move|p2a: Porygon2|Splash|p2a: Porygon2|[from] Sleep Talk',
+      '|move|p2a: Porygon2|Splash|p2a: Porygon2|[from] move: Sleep Talk',
       '|-nothing',
       '|-fail|p2a: Porygon2',
       '|-end|p2a: Porygon2|Disable',
@@ -5056,7 +5056,7 @@ describe('Gen 2', () => {
       '|turn|4',
       '|cant|p2a: Dewgong|slp',
       '|move|p2a: Dewgong|Sleep Talk|p2a: Dewgong',
-      '|move|p2a: Dewgong|Rest|p2a: Dewgong|[from] Sleep Talk',
+      '|move|p2a: Dewgong|Rest|p2a: Dewgong|[from] move: Sleep Talk',
       '|-status|p2a: Dewgong|slp|[from] move: Rest',
       '|-heal|p2a: Dewgong|383/383 slp|[silent]',
       '|move|p1a: Sunflora|Splash|p1a: Sunflora',
@@ -6040,11 +6040,11 @@ describe('Gen 2', () => {
 
     verify(battle, [
       '|move|p2a: Primeape|Metronome|p2a: Primeape',
-      '|move|p2a: Primeape|Wrap|p1a: Clefable|[from] Metronome',
+      '|move|p2a: Primeape|Wrap|p1a: Clefable|[from] move: Metronome',
       '|-damage|p1a: Clefable|379/393',
       '|-activate|p1a: Clefable|move: Wrap|[of] p2a: Primeape',
       '|move|p1a: Clefable|Metronome|p1a: Clefable',
-      '|move|p1a: Clefable|Petal Dance|p2a: Primeape|[from] Metronome',
+      '|move|p1a: Clefable|Petal Dance|p2a: Primeape|[from] move: Metronome',
       '|-damage|p2a: Primeape|276/333',
       '|-damage|p1a: Clefable|355/393|[from] move: Wrap|[partiallytrapped]',
       '|turn|2',
@@ -6056,11 +6056,11 @@ describe('Gen 2', () => {
       '|-start|p1a: Clefable|confusion|[silent]',
       '|turn|3',
       '|move|p2a: Primeape|Metronome|p2a: Primeape',
-      '|move|p2a: Primeape|Disable|p1a: Clefable|[from] Metronome',
+      '|move|p2a: Primeape|Disable|p1a: Clefable|[from] move: Metronome',
       '|-fail|p1a: Clefable',
       '|-activate|p1a: Clefable|confusion',
       '|move|p1a: Clefable|Metronome|p1a: Clefable',
-      '|move|p1a: Clefable|Quick Attack|p2a: Primeape|[from] Metronome',
+      '|move|p1a: Clefable|Quick Attack|p2a: Primeape|[from] move: Metronome',
       '|-damage|p2a: Primeape|171/333',
       '|-end|p1a: Clefable|Wrap|[partiallytrapped]',
       '|turn|4',
@@ -6155,7 +6155,7 @@ describe('Gen 2', () => {
       '|move|p1a: Fearow|Peck|p2a: Pidgeot',
       '|-damage|p2a: Pidgeot|326/369',
       '|move|p2a: Pidgeot|Mirror Move|p2a: Pidgeot',
-      '|move|p2a: Pidgeot|Peck|p1a: Fearow|[from] Mirror Move',
+      '|move|p2a: Pidgeot|Peck|p1a: Fearow|[from] move: Mirror Move',
       '|-damage|p1a: Fearow|289/333',
       '|turn|3',
       '|move|p1a: Fearow|Mirror Move|p1a: Fearow',
@@ -6164,7 +6164,7 @@ describe('Gen 2', () => {
       '|-damage|p1a: Fearow|215/333',
       '|turn|4',
       '|move|p1a: Fearow|Mirror Move|p1a: Fearow',
-      '|move|p1a: Fearow|Swift|p2a: Pidgeot|[from] Mirror Move',
+      '|move|p1a: Fearow|Swift|p2a: Pidgeot|[from] move: Mirror Move',
       '|-damage|p2a: Pidgeot|252/369',
       '|move|p2a: Pidgeot|Mirror Move|p2a: Pidgeot',
       '|-fail|p2a: Pidgeot',
@@ -6172,7 +6172,7 @@ describe('Gen 2', () => {
       '|move|p1a: Fearow|Fly||[still]',
       '|-prepare|p1a: Fearow|Fly',
       '|move|p2a: Pidgeot|Mirror Move|p2a: Pidgeot',
-      '|move|p2a: Pidgeot|Fly||[from] Mirror Move|[still]',
+      '|move|p2a: Pidgeot|Fly||[from] move: Mirror Move|[still]',
       '|-prepare|p2a: Pidgeot|Fly',
       '|turn|6',
       '|move|p1a: Fearow|Fly|p2a: Pidgeot|[miss]',
@@ -6183,7 +6183,7 @@ describe('Gen 2', () => {
       '|move|p1a: Fearow|Peck|p2a: Pidgeot',
       '|-damage|p2a: Pidgeot|209/369',
       '|move|p2a: Pidgeot|Mirror Move|p2a: Pidgeot',
-      '|move|p2a: Pidgeot|Peck|p1a: Fearow|[from] Mirror Move',
+      '|move|p2a: Pidgeot|Peck|p1a: Fearow|[from] move: Mirror Move',
       '|-damage|p1a: Fearow|171/333',
       '|turn|8',
       '|switch|p2a: Pidgeotto|Pidgeotto, M|329/329',
@@ -7615,7 +7615,7 @@ describe('Gen 2', () => {
       '|-heal|p2a: Blissey|554/713',
       '|cant|p1a: Shuckle|slp',
       '|move|p1a: Shuckle|Sleep Talk|p1a: Shuckle',
-      '|move|p1a: Shuckle|Rollout|p2a: Blissey|[from] Sleep Talk',
+      '|move|p1a: Shuckle|Rollout|p2a: Blissey|[from] move: Sleep Talk',
       '|-damage|p2a: Blissey|520/713',
       '|turn|10',
       '|move|p2a: Blissey|Soft-Boiled|p2a: Blissey',
@@ -7820,7 +7820,7 @@ describe('Gen 2', () => {
       '|-heal|p2a: Blissey|713/713',
       '|cant|p1a: Shuckle|slp',
       '|move|p1a: Shuckle|Sleep Talk|p1a: Shuckle',
-      '|move|p1a: Shuckle|Fury Cutter|p2a: Blissey|[from] Sleep Talk',
+      '|move|p1a: Shuckle|Fury Cutter|p2a: Blissey|[from] move: Sleep Talk',
       '|-damage|p2a: Blissey|701/713',
       '|turn|10',
       '|move|p2a: Blissey|Soft-Boiled|p2a: Blissey',
@@ -7977,14 +7977,14 @@ describe('Gen 2', () => {
       '|turn|2',
       '|cant|p1a: Togetic|slp',
       '|move|p1a: Togetic|Sleep Talk|p1a: Togetic',
-      '|move|p1a: Togetic|Rest|p1a: Togetic|[from] Sleep Talk',
+      '|move|p1a: Togetic|Rest|p1a: Togetic|[from] move: Sleep Talk',
       '|-fail|p1a: Togetic',
       '|move|p2a: Parasect|Spore|p1a: Togetic',
       '|-fail|p1a: Togetic|slp',
       '|turn|3',
       '|cant|p1a: Togetic|slp',
       '|move|p1a: Togetic|Sleep Talk|p1a: Togetic',
-      '|move|p1a: Togetic|Splash|p1a: Togetic|[from] Sleep Talk',
+      '|move|p1a: Togetic|Splash|p1a: Togetic|[from] move: Sleep Talk',
       '|-nothing',
       '|-fail|p1a: Togetic',
       '|move|p2a: Parasect|Seismic Toss|p1a: Togetic',
@@ -7992,7 +7992,7 @@ describe('Gen 2', () => {
       '|turn|4',
       '|cant|p1a: Togetic|slp',
       '|move|p1a: Togetic|Sleep Talk|p1a: Togetic',
-      '|move|p1a: Togetic|Rest|p1a: Togetic|[from] Sleep Talk',
+      '|move|p1a: Togetic|Rest|p1a: Togetic|[from] move: Sleep Talk',
       '|-status|p1a: Togetic|slp|[from] move: Rest',
       '|-heal|p1a: Togetic|313/313 slp|[silent]',
       '|move|p2a: Parasect|Spore|p1a: Togetic',
@@ -8004,7 +8004,7 @@ describe('Gen 2', () => {
       '|turn|6',
       '|cant|p1a: Marill|slp',
       '|move|p1a: Marill|Sleep Talk|p1a: Marill',
-      '|move|p1a: Marill|Vital Throw|p2a: Parasect|[from] Sleep Talk',
+      '|move|p1a: Marill|Vital Throw|p2a: Parasect|[from] move: Sleep Talk',
       '|-resisted|p2a: Parasect',
       '|-damage|p2a: Parasect|310/323',
       '|move|p2a: Parasect|Spore|p1a: Marill',
@@ -8013,8 +8013,8 @@ describe('Gen 2', () => {
       '|switch|p2a: Magcargo|Magcargo, M|303/303',
       '|cant|p1a: Marill|slp',
       '|move|p1a: Marill|Sleep Talk|p1a: Marill',
-      '|move|p1a: Marill|Metronome|p1a: Marill|[from] Sleep Talk',
-      '|move|p1a: Marill|Fly||[from] Metronome|[still]',
+      '|move|p1a: Marill|Metronome|p1a: Marill|[from] move: Sleep Talk',
+      '|move|p1a: Marill|Fly||[from] move: Metronome|[still]',
       '|-prepare|p1a: Marill|Fly',
       '|turn|8',
       '|cant|p1a: Marill|slp',
@@ -8022,8 +8022,8 @@ describe('Gen 2', () => {
       '|turn|9',
       '|cant|p1a: Marill|slp',
       '|move|p1a: Marill|Sleep Talk|p1a: Marill',
-      '|move|p1a: Marill|Metronome|p1a: Marill|[from] Sleep Talk',
-      '|move|p1a: Marill|Spore|p2a: Magcargo|[from] Metronome',
+      '|move|p1a: Marill|Metronome|p1a: Marill|[from] move: Sleep Talk',
+      '|move|p1a: Marill|Spore|p2a: Magcargo|[from] move: Metronome',
       '|-status|p2a: Magcargo|slp|[from] move: Spore',
       '|cant|p2a: Magcargo|slp',
       '|move|p2a: Magcargo|Sleep Talk|p2a: Magcargo',
@@ -8143,7 +8143,7 @@ describe('Gen 2', () => {
   });
 
   test('Present effect', () => {
-    const present = {key: 'data/moves.ts:13926:22', value: ranged(1, 10) - 1};
+    const present = {key: 'data/moves.ts:13934:22', value: ranged(1, 10) - 1};
     const present40 = {...present, value: ranged(6, 10) - 1};
     const present120 = {...present, value: ranged(10, 10) - 1};
     const battle = startBattle([
@@ -8350,7 +8350,7 @@ describe('Gen 2', () => {
   });
 
   test('Magnitude effect', () => {
-    const mag8 = {key: 'data/moves.ts:10903:19', value: ranged(85, 100) - 1};
+    const mag8 = {key: 'data/moves.ts:10908:19', value: ranged(85, 100) - 1};
     const mag5 = {...mag8, value: ranged(15, 100) - 1};
     const battle = startBattle([
       QKC, mag8, NO_CRIT, MIN_DMG, QKC, mag5, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG, QKC,

@@ -41,7 +41,7 @@ for (const gen of new Generations(Dex as any)) {
       )))).toEqual(parse('|move|p2a: Nasshii|Thunderbolt|p1a: Koratta'));
       expect(Array.from(log.parse(Data.view(
         [ArgType.Move, 0b1100, move('Pound'), 0b0101, PROTOCOL.Move.From, move('Metronome')]
-      )))).toEqual(parse('|move|p2a: Nasshii|Pound|p1a: Koratta|[from]Metronome'));
+      )))).toEqual(parse('|move|p2a: Nasshii|Pound|p1a: Koratta|[from] move: Metronome'));
       expect(Array.from(log.parse(Data.view(
         [ArgType.Move, 0b1100, move('Skull Bash'), 0, PROTOCOL.Move.None, ArgType.LastStill]
       )))).toEqual(parse('|move|p2a: Nasshii|Skull Bash||[still]'));

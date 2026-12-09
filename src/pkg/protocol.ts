@@ -255,8 +255,11 @@ DECODERS[ArgType.Move] = function (offset, data) {
   const move = reason === PROTOCOL.Move.Recharge
     ? 'recharge' : this.gen.moves.get(this.lookup.moveByNum(m))!.name;
   const args = ['move', source, move, target] as Protocol.Args['|move|'];
-  const kwArgs = reason === PROTOCOL.Move.From
-    ? {from: this.gen.moves.get(this.lookup.moveByNum(data.getUint8(offset++)))!.name} : {};
+  const kwArgs: Writeable<Protocol.BattleArgsKWArgs['|move|']> = {};
+  if (reason === PROTOCOL.Move.From) {
+    const from = this.gen.moves.get(this.lookup.moveByNum(data.getUint8(offset++)))!.name;
+    kwArgs.from = (from === 'Pursuit' ? from : `move: ${from}`) as Protocol.EffectName;
+  }
   return {offset, line: {args, kwArgs}};
 };
 DECODERS[ArgType.Switch] = function (offset, data) {

@@ -681,7 +681,7 @@ function problematic(battle: Battle, replay: boolean) {
     if (args[0] === 'move') {
       // Metronome calling any move that contains issues is a problem because it
       // bypasses the validation logic above which would otherwise disallow it
-      const from = toID((kwArgs as Protocol.KWArgs['|move|']).from);
+      const from = toID(Protocol.parseEffect((kwArgs as Protocol.KWArgs['|move|']).from).name);
       const move = toID(args[2]);
       if (from === 'metronome' && METRONOME.includes(move)) return true;
       // If we're replaying, any multi-turn move proc-ed via Metronome or Mirror Move
