@@ -803,8 +803,8 @@ pub const Rolls = struct {
 
     const PSYWAVE_NONE = [_]u8{0};
     const PSYWAVE = init: {
-        var rolls: [150]u8 = undefined;
-        for (0..150) |i| rolls[i] = i + 1;
+        var rolls: [255]u8 = undefined;
+        for (0..255) |i| rolls[i] = @intCast(i + 1);
         break :init rolls;
     };
 
@@ -815,12 +815,11 @@ pub const Rolls = struct {
         side: *data.Side,
         parent: Optional(bool),
     ) []const u8 {
-        if (parent == .false) return &PSYWAVE_NONE;
+        if (parent == .false or action.psywave == 0) return &PSYWAVE_NONE;
+        const max: u8 = @truncate(@as(u16, side.stored().level) * 3 / 2);
+        if (max <= 1) return &PSYWAVE_NONE;
         const min: usize = @intFromBool(pkmn.options.mod);
-        return if (action.psywave == 0)
-            &PSYWAVE_NONE
-        else
-            PSYWAVE[min .. @as(u16, side.stored().level) * 3 / 2];
+        return PSYWAVE[min..max];
     }
 
     const MOVE_NONE = [_]data.Move{.None};
@@ -1148,9 +1147,18 @@ test "Rolls.psywave" {
 
     try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p1, &side, .None));
     var rolls = Rolls.psywave(actions.p2, &side, .None);
+    try expectEqual(if (pkmn.options.showdown) 2 else 1, rolls[0]);
     try expectEqual(150, rolls[rolls.len - 1]);
     side.stored().level = 81;
     rolls = Rolls.psywave(actions.p2, &side, .None);
     try expectEqual(121, rolls[rolls.len - 1]);
+    side.stored().level = 170;
+    rolls = Rolls.psywave(actions.p2, &side, .None);
+    try expectEqual(255, rolls[rolls.len - 1]);
+    side.stored().level = 171;
+    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, &side, .None));
+    side.stored().level = 172;
+    rolls = Rolls.psywave(actions.p2, &side, .None);
+    try expectEqual(2, rolls[rolls.len - 1]);
     try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, &side, .false));
 }
