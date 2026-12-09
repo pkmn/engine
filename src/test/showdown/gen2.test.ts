@@ -2417,7 +2417,7 @@ describe('Gen 2', () => {
   test('TriAttack effect', () => {
     const proc = SECONDARY(ranged(51, 256) - 1);
     const no_proc = {...proc, value: proc.value + 1};
-    const par = {key: 'data/mods/gen2/moves.ts:760:27', value: ranged(1, 3)};
+    const par = {key: 'data/mods/gen2/moves.ts:785:27', value: ranged(1, 3)};
     const frz = {...par, value: ranged(2, 3)};
     const brn = {...par, value: ranged(3, 3)};
     const battle = startBattle([
@@ -4277,7 +4277,7 @@ describe('Gen 2', () => {
   });
 
   test('Psywave effect', () => {
-    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:457:16', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:482:16', value: MAX};
     const PSY_MIN = {...PSY_MAX, value: MIN};
     const battle = startBattle([QKC, HIT, PSY_MAX, HIT, PSY_MIN, QKC], [
       {species: 'Gengar', evs, level: 59, moves: ['Psywave']},
@@ -4338,17 +4338,17 @@ describe('Gen 2', () => {
   });
 
   test('Disable effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, HIT, DISABLE_DURATION(3), QKC, HIT,
-      SLP(2), proc, QKC, HIT, DISABLE_DURATION(3), QKC,
+      SLP(2), proc, QKC, HIT, QKC, HIT, QKC, HIT, DISABLE_DURATION(3), QKC,
     ], [
       {species: 'Hypno', evs, moves: ['Disable', 'Hypnosis']},
     ], [
       {species: 'Porygon2', evs, moves: ['Splash', 'Sleep Talk']},
     ]);
 
-    battle.p2.pokemon[0].moveSlots[1].pp = 1;
+    battle.p2.pokemon[0].moveSlots[0].pp = 2;
 
     // Fails if no last used move
     battle.makeChoices('move 1', 'move 1');
@@ -4364,8 +4364,14 @@ describe('Gen 2', () => {
     battle.makeChoices('move 2', 'move 2');
     expect(battle.p2.pokemon[0].volatiles['disable']).toBeUndefined();
 
-    // Can call move after duration elapsed, can't disable 0 PP moves
+    // Can call move after duration elapsed; Sleep Talk cleared lastMove
     battle.makeChoices('move 1', 'move 1');
+    expect(battle.p2.pokemon[0].volatiles['disable']).toBeUndefined();
+
+    // Wakes up and exhausts Splash PP; can't disable 0 PP moves
+    battle.makeChoices('move 1', 'move 1');
+    expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(0);
+    battle.makeChoices('move 1', 'move 2');
     expect(battle.p2.pokemon[0].volatiles['disable']).toBeUndefined();
 
     verify(battle, [
@@ -4392,6 +4398,17 @@ describe('Gen 2', () => {
       '|-fail|p2a: Porygon2',
       '|cant|p2a: Porygon2|slp',
       '|turn|5',
+      '|move|p1a: Hypno|Disable|p2a: Porygon2',
+      '|-fail|p2a: Porygon2',
+      '|-curestatus|p2a: Porygon2|slp|[msg]',
+      '|move|p2a: Porygon2|Splash|p2a: Porygon2',
+      '|-nothing',
+      '|-fail|p2a: Porygon2',
+      '|turn|6',
+      '|move|p1a: Hypno|Disable|p2a: Porygon2',
+      '|-fail|p2a: Porygon2',
+      '|move|p2a: Porygon2|Sleep Talk|p2a: Porygon2',
+      '|turn|7',
     ]);
   });
 
@@ -4984,7 +5001,7 @@ describe('Gen 2', () => {
   });
 
   test('Rest effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, QKC, SLP(8), NO_CRIT, MIN_DMG, QKC, proc, QKC, QKC, QKC, QKC,
     ], [
@@ -6069,8 +6086,8 @@ describe('Gen 2', () => {
 
     // Can't Mirror Move if no move has been used or if Mirror Move is last used
     battle.makeChoices('move 1', 'move 1');
-    expect(battle.p1.pokemon[0].lastMove!.id).toBe('mirrormove');
-    expect(battle.p2.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p1.pokemon[0].lastMove).toBeNull();
+    expect(battle.p2.pokemon[0].lastMove).toBeNull();
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(31);
     expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(31);
 
@@ -6079,14 +6096,14 @@ describe('Gen 2', () => {
     expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 44);
     expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 43);
     expect(battle.p1.pokemon[0].lastMove!.id).toBe('peck');
-    expect(battle.p2.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p2.pokemon[0].lastMove).toBeNull();
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(31);
     expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(30);
 
     battle.makeChoices('move 1', 'move 2');
     expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 74);
     expect(battle.p2.pokemon[0].hp).toBe(p2hp);
-    expect(battle.p1.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p1.pokemon[0].lastMove).toBeNull();
     expect(battle.p2.pokemon[0].lastMove!.id).toBe('swift');
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(30);
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(30);
@@ -6094,14 +6111,14 @@ describe('Gen 2', () => {
     battle.makeChoices('move 1', 'move 1');
     expect(battle.p1.pokemon[0].hp).toBe(p1hp);
     expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 74);
-    expect(battle.p1.pokemon[0].lastMove!.id).toBe('mirrormove');
-    expect(battle.p2.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p1.pokemon[0].lastMove).toBeNull();
+    expect(battle.p2.pokemon[0].lastMove).toBeNull();
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(29);
     expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(29);
 
     battle.makeChoices('move 3', 'move 1');
     expect(battle.p1.pokemon[0].lastMove!.id).toBe('fly');
-    expect(battle.p2.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p2.pokemon[0].lastMove).toBeNull();
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(29);
     expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(28);
 
@@ -6119,7 +6136,7 @@ describe('Gen 2', () => {
 
     // Switching resets last used moves
     battle.makeChoices('move 1', 'switch 2');
-    expect(battle.p1.pokemon[0].lastMove!.id).toBe('mirrormove');
+    expect(battle.p1.pokemon[0].lastMove).toBeNull();
     expect(battle.p2.pokemon[0].lastMove).toBeNull();
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(28);
 
@@ -6395,7 +6412,7 @@ describe('Gen 2', () => {
   });
 
   test('Conversion2 effect', () => {
-    const proc = {key: 'data/mods/gen3/moves.ts:157:28', value: MAX};
+    const proc = {key: 'data/mods/gen2/moves.ts:80:28', value: MAX};
     const battle = startBattle([QKC, proc, QKC], [
       {species: 'Porygon2', evs, moves: ['Conversion2']},
     ], [
@@ -7506,7 +7523,7 @@ describe('Gen 2', () => {
   });
 
   test('Rollout effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7718,7 +7735,7 @@ describe('Gen 2', () => {
   });
 
   test('FuryCutter effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7897,7 +7914,7 @@ describe('Gen 2', () => {
   });
 
   test('SleepTalk effect', () => {
-    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:619:40', value});
+    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:644:40', value});
     const moves = ['Sleep Talk', 'Vital Throw', 'Razor Wind', 'Metronome'];
     const battle = startBattle([
       QKC, SLP(5), QKC, SLP_TLK(MAX), QKC, SLP_TLK(MIN), QKC, SLP_TLK(MAX),
@@ -8127,7 +8144,7 @@ describe('Gen 2', () => {
   });
 
   test('Present effect', () => {
-    const present = {key: 'data/moves.ts:13931:22', value: ranged(1, 10) - 1};
+    const present = {key: 'data/moves.ts:13935:22', value: ranged(1, 10) - 1};
     const present40 = {...present, value: ranged(6, 10) - 1};
     const present120 = {...present, value: ranged(10, 10) - 1};
     const battle = startBattle([
@@ -8334,7 +8351,7 @@ describe('Gen 2', () => {
   });
 
   test('Magnitude effect', () => {
-    const mag8 = {key: 'data/moves.ts:10898:19', value: ranged(85, 100) - 1};
+    const mag8 = {key: 'data/moves.ts:10902:19', value: ranged(85, 100) - 1};
     const mag5 = {...mag8, value: ranged(15, 100) - 1};
     const battle = startBattle([
       QKC, mag8, NO_CRIT, MIN_DMG, QKC, mag5, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG, QKC,
