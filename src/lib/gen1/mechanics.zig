@@ -1530,10 +1530,10 @@ fn faint(battle: anytype, player: Player, done: bool, cap: bool, options: anytyp
 
     var foe_volatiles = &foe.active.volatiles;
     assert(!foe_volatiles.MultiHit);
-    if (!pkmn.options.mod and foe_volatiles.Bide) {
+    if (!showdown and foe_volatiles.Bide) {
         assert(!foe_volatiles.Thrashing and !foe_volatiles.Rage);
         foe_volatiles.state = foe_volatiles.state & 255;
-        if (foe_volatiles.state != 0) return .Error;
+        if (!pkmn.options.mod and foe_volatiles.state != 0) return .Error;
     }
 
     // Clearing these is not strictly necessary as provided the battle hasn't ended the side that
