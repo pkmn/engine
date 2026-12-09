@@ -37,9 +37,12 @@ export class Battle implements Gen1.Battle {
 
     this.data = data;
     this.lookup = lookup;
-    this.out =
-      new Uint8Array(new ArrayBuffer('inert' in config ? 0 : addon.size(0, 'choices')));
-    this.log = config.log ? new DataView(new ArrayBuffer(addon.size(0, 'log'))) : undefined;
+    this.out = new Uint8Array(new ArrayBuffer(
+      'inert' in config ? 0 : addon.size(0, !!config.showdown, 'choices')
+    ));
+    this.log = config.log
+      ? new DataView(new ArrayBuffer(addon.size(0, !!config.showdown, 'log')))
+      : undefined;
 
     this.cache = [undefined, undefined];
   }

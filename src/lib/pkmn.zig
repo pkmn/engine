@@ -8,10 +8,12 @@ pub const MAX_CHOICES = gen1.MAX_CHOICES;
 /// The optimal size in bytes required to hold all choice options.
 /// At least as large as `MAX_CHOICES`.
 pub const CHOICES_SIZE = gen1.CHOICES_SIZE;
-/// The maximum number of bytes possibly logged by a single update.
+/// The maximum number of bytes possibly logged by a single update (depends on `options.showdown`;
+/// see `docs/PROTOCOL.md#size` for details).
 pub const MAX_LOGS = gen1.MAX_LOGS;
-/// The optimal size in bytes required to hold the largest amount of log data
-/// possible from a single update. At least as large as `MAX_LOGS`.
+/// The optimal size in bytes required to hold the largest amount of log data possible from a
+/// single update. At least as large as `MAX_LOGS` (512 bytes; 256 bytes is recommended in practice
+/// — see `docs/PROTOCOL.md#size`).
 pub const LOGS_SIZE = gen1.LOGS_SIZE;
 
 /// Representation of one of the battle's participants.
@@ -59,13 +61,15 @@ pub const gen1 = struct {
     const data = @import("gen1/data.zig");
     /// The minimum size in bytes required to hold all Generation I choice options.
     pub const MAX_CHOICES = data.MAX_CHOICES;
-    /// The maximum number of bytes possibly logged by a single Generation I update.
+    /// The maximum number of bytes possibly logged by a single Generation I update (271 on
+    /// cartridge, 289 in `-Dshowdown` mode; see `docs/PROTOCOL.md#generation-i`).
     pub const MAX_LOGS = data.MAX_LOGS;
     /// The optimal size in bytes required to hold all Generation I choice options.
     /// At least as large as MAX_CHOICES.
     pub const CHOICES_SIZE = data.CHOICES_SIZE;
     /// The optimal size in bytes required to hold the largest amount of log data possible from a
-    /// single Generation I update. At least as large as MAX_LOGS.
+    /// single Generation I update. At least as large as `MAX_LOGS` (512 bytes; 256 bytes is
+    /// recommended in practice — see `docs/PROTOCOL.md#generation-i`).
     pub const LOGS_SIZE = data.LOGS_SIZE;
     ///  Null object pattern implementation of pkmn.battle.Options for Generation I.
     pub const NULL = data.NULL;

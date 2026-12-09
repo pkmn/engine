@@ -134,9 +134,10 @@ to `update` the battle's state based on both players' choices and a function tha
 `choices` are valid at that decision point (at the beginning of a battle both player's must "pass"
 as their first choice to switch in the first member of their party). If `-Dlog` protocol logging is
 enabled each update produces logs which can be decoded into a buffer (`LOGS_SIZE` constants are
-provided to make it easy to allocate a buffer of the correct size). Each `update` returns a result
-to indicate either that the battle has terminated or which types of choices are available for each
-player.
+provided to make it easy to allocate a safe worst-case buffer; see
+[`docs/PROTOCOL.md#size`](docs/PROTOCOL.md#size) for smaller practical buffer recommendations).
+Each `update` returns a result to indicate either that the battle has terminated or which types of
+choices are available for each player.
 
 Unlike [Pokémon Showdown's
 SIM-PROTOCOL](https://github.com/smogon/pokemon-showdown/blob/master/sim/SIM-PROTOCOL.md#choice-requests)

@@ -64,11 +64,15 @@ extern const size_t PKMN_MAX_CHOICES;
  * large as PKMN_MAX_CHOICES.
  */
 extern const size_t PKMN_CHOICES_SIZE;
-/** The maximum number of bytes possibly logged by a single update. */
+/**
+ * The maximum number of bytes possibly logged by a single update (depends on
+ * -Dshowdown; see docs/PROTOCOL.md#size).
+ */
 extern const size_t PKMN_MAX_LOGS;
 /**
  * The optimal size in bytes required to hold the largest amount of log data
- * possible from a single update. At least as large as PKMN_MAX_LOGS.
+ * possible from a single update. At least as large as PKMN_MAX_LOGS (512
+ * bytes; 256 bytes is recommended in practice - see docs/PROTOCOL.md#size).
  */
 extern const size_t PKMN_LOGS_SIZE;
 
@@ -115,7 +119,7 @@ pkmn_choice_kind pkmn_result_p2(pkmn_result result);
  * happen if libpkmn was built with protocol message logging enabled and the
  * buffer provided to the update function was not large enough to hold all of
  * the data (which is only possible if the buffer being used was smaller than
- * generation in question's MAX_LOGS bytes).
+ * the generation in question's MAX_LOGS bytes).
  */
 bool pkmn_error(pkmn_result result);
 
@@ -166,12 +170,17 @@ extern const size_t PKMN_GEN1_MAX_CHOICES;
  * options. At least as large as PKMN_GEN1_MAX_CHOICES.
  */
 extern const size_t PKMN_GEN1_CHOICES_SIZE;
-/** The maximum number of bytes possibly logged by a single Generation I update. */
+/**
+ * The maximum number of bytes possibly logged by a single Generation I update
+ * (271 on cartridge, 289 in -Dshowdown mode; see docs/PROTOCOL.md#generation-i).
+ */
 extern const size_t PKMN_GEN1_MAX_LOGS;
 /**
  * The optimal size in bytes required to hold the largest amount of log data
  * possible from a single Generation I update. At least as large as
- * PKMN_GEN1_MAX_LOGS.
+ * PKMN_GEN1_MAX_LOGS (512 bytes; 256 bytes is recommended in practice, covering
+ * 100% of hardware DIV-constrained cartridge battles and >99.99999999999% of
+ * -Dshowdown battles).
  */
 extern const size_t PKMN_GEN1_LOGS_SIZE;
 

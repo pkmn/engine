@@ -19,7 +19,12 @@ const expect = std.testing.expect;
 /// The minimum size in bytes required to hold all Generation I choice options.
 pub const MAX_CHOICES: usize = 9; // move 1..4, switch 2..6
 /// The maximum number of bytes possibly logged by a single Generation I update.
-pub const MAX_LOGS: usize = 180;
+///
+/// Accounts for worst-case Metronome ↔ Mirror Move mutual recursion: 271 bytes on cartridge (under
+/// unconstrained `[9]u8` seeds; hardware DIV-constrained link-battle seeds cap at 215 bytes) and
+/// ~289 bytes in Pokémon Showdown compatibility mode (`-Dshowdown`, 64-bit `PSRNG`). Custom RNG
+/// overrides (`FixedRNG`) are unbounded. See `docs/PROTOCOL.md#generation-i` for details.
+pub const MAX_LOGS: usize = if (pkmn.options.showdown) 289 else 271;
 
 /// The optimal size in bytes required to hold all Generation I choice options.
 /// At least as large as MAX_CHOICES.
@@ -28,7 +33,11 @@ pub const CHOICES_SIZE = if (builtin.mode == .small)
 else
     std.math.ceilPowerOfTwo(usize, MAX_CHOICES) catch unreachable;
 /// The optimal size in bytes required to hold the largest amount of log data possible from a
-/// single Generation I update. At least as large as MAX_LOGS.
+/// single Generation I update. At least as large as `MAX_LOGS` (512 bytes in non-small builds).
+///
+/// For most practical workloads, a 256-byte buffer is recommended: it covers 100% of hardware
+/// DIV-constrained cartridge link battles (max 215 bytes) and >99.99999999999% of `-Dshowdown`
+/// battles. See `docs/PROTOCOL.md#generation-i` for details.
 pub const LOGS_SIZE = if (builtin.mode == .small)
     MAX_LOGS
 else

@@ -104,8 +104,8 @@ export function choices(
   return options;
 }
 
-export function size(index: number, type: 'choices' | 'log') {
-  const bindings = (ADDONS[1] ?? ADDONS[0])!.bindings[index];
+export function size(index: number, showdown: boolean, type: 'choices' | 'log') {
+  const bindings = (ADDONS[+showdown] ?? ADDONS[+!showdown])!.bindings[index];
   return type[0] === 'c' ? bindings.CHOICES_SIZE : bindings.LOGS_SIZE;
 }
 

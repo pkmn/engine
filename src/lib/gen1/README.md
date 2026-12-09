@@ -698,7 +698,9 @@ the correct control flow):
   it shouldn't deduct PP but on Pokémon Showdown it does.
 - **Metronome**: In addition to the issues with binding moves and Substitute, Metronome and Mirror
   Move can't mutually call each other more than 3 times in a row without causing the Pokémon
-  Showdown simulator to crash due to defensive safety checks that don't exist on the cartridge.
+  Showdown simulator to crash due to defensive safety checks that don't exist on the cartridge (the
+  engine does not replicate this crash guard, which affects
+  [`MAX_LOGS`](../../../docs/PROTOCOL.md#generation-i) in `-Dshowdown` mode).
 - **Transform**: Transform has a bad interaction with Pokémon Showdown's buggy Haze implementation,
   as Haze on Pokémon Showdown doesn't copy unmodified stats, leaving the Transformed Pokémon with
   incorrect stats. Furthermore, when transforming and using Mirror Move / Metronome, Pokémon
