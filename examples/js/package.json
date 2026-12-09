@@ -1,9 +1,9 @@
 {
   "type": "module",
   "dependencies": {
-    "@pkmn/data": "0.10.3",
-    "@pkmn/dex": "0.10.3",
-    "@pkmn/dex-types": "0.10.3",
+    "@pkmn/data": "0.10.5",
+    "@pkmn/dex": "0.10.5",
+    "@pkmn/dex-types": "0.10.5",
     "@pkmn/engine": "file:../..",
     "@pkmn/sets": "^5.2.0"
   },

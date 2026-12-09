@@ -746,19 +746,19 @@ describe('Gen 1', () => {
       {species: 'Pikachu', evs, moves: ['Thunder Shock']},
     ]);
 
-    for (let i = 0; i < 998; i++) {
+    for (let i = 0; i < 999; i++) {
       battle.makeChoices('switch 2', 'switch 2');
     }
     expect(battle.ended).toBe(false);
-    expect(battle.turn).toBe(999);
+    expect(battle.turn).toBe(1000);
     (battle as any).log = [];
 
     battle.makeChoices('switch 2', 'switch 2');
     expect(battle.ended).toBe(true);
 
     verify(battle, [
-      '|switch|p1a: Charmander|Charmander|281/281',
-      '|switch|p2a: Pikachu|Pikachu|273/273',
+      '|switch|p2a: Squirtle|Squirtle|291/291',
+      '|switch|p1a: Bulbasaur|Bulbasaur|293/293',
       '|tie',
     ]);
   });

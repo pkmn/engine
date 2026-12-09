@@ -749,7 +749,7 @@ describe('Gen 2', () => {
   });
 
   test('end turn (turn limit)', () => {
-    const battle = startBattle(QKCs(999), [
+    const battle = startBattle(QKCs(1000), [
       {species: 'Bulbasaur', evs, moves: ['Tackle']},
       {species: 'Charmander', evs, moves: ['Scratch']},
     ], [
@@ -757,19 +757,19 @@ describe('Gen 2', () => {
       {species: 'Pikachu', evs, moves: ['Thunder Shock']},
     ]);
 
-    for (let i = 0; i < 998; i++) {
+    for (let i = 0; i < 999; i++) {
       battle.makeChoices('switch 2', 'switch 2');
     }
     expect(battle.ended).toBe(false);
-    expect(battle.turn).toBe(999);
+    expect(battle.turn).toBe(1000);
     (battle as any).log = [];
 
     battle.makeChoices('switch 2', 'switch 2');
     expect(battle.ended).toBe(true);
 
     verify(battle, [
-      '|switch|p1a: Charmander|Charmander, M|281/281',
-      '|switch|p2a: Pikachu|Pikachu, M|273/273',
+      '|switch|p2a: Squirtle|Squirtle, M|291/291',
+      '|switch|p1a: Bulbasaur|Bulbasaur, M|293/293',
       '|tie',
     ]);
   });

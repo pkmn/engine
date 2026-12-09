@@ -973,7 +973,7 @@ test "end turn (turn limit)" {
     );
     defer t.deinit();
 
-    const max: u16 = if (showdown) 1000 else 65535;
+    const max: u16 = if (showdown) 1001 else 65535;
     for (0..(max - 1)) |_| {
         try expectEqual(Result.Default, try t.battle.actual.update(swtch(2), swtch(2), &NULL));
     }
@@ -989,10 +989,14 @@ test "end turn (turn limit)" {
     const expected: FixedLog = .{ .writer = &expected_writer };
     const actual: FixedLog = .{ .writer = &actual_writer };
 
-    const slot = if (showdown) 2 else 1;
-    try expected.switched(.{ P1.ident(slot), t.expected.p1.get(slot) });
-    try expected.switched(.{ P2.ident(slot), t.expected.p2.get(slot) });
-    if (showdown) try expected.tie(.{});
+    if (showdown) {
+        try expected.switched(.{ P2.ident(1), t.expected.p2.get(1) });
+        try expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
+        try expected.tie(.{});
+    } else {
+        try expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
+        try expected.switched(.{ P2.ident(1), t.expected.p2.get(1) });
+    }
 
     const result = if (showdown) Result.Tie else Result.Error;
     var options = pkmn.battle.options(actual, chance.NULL, calc.NULL);
