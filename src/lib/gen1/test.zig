@@ -10281,7 +10281,7 @@ test "MAX_LOGS" {
         &.{.{ .species = .Aerodactyl, .status = BRN, .moves = moves }},
         &.{.{ .species = .Aerodactyl, .status = BRN, .stats = stats, .moves = moves }},
     );
-    battle.rng = data.PRNG{ .src = .{ .seed = .{ 180, 137, 181, 165, 16, 97, 148, 20, 25 } } };
+    battle.rng = data.PRNG{ .src = .{ .seed = .{ 133, 174, 138, 58, 81, 230, 229, 101, 126 } } };
     try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
     // P1 and P2 both use Leech Seed

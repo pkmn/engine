@@ -987,8 +987,8 @@ the first two turns of the battle the Aerodactyl both use Leech Seed followed by
 then in the turn where the maximum single update output is to be reached, the faster Aerodactyl uses
 Metronome to proc a critical hit Fury Swipes that hits 5 times and the slower Aerodactyl uses
 Metronome to proc Mirror Move which then also procs a critical hit Fury Swipes that hits 5 times.
-The initial battle seed required to achieve this is output is $\{180, 137, 181, 165, 16, 97, 148,
-20, 25\}$.
+The initial battle seed required to achieve this is output is $\{133, 174, 138, 58, 81, 230, 229,
+101, 126\}$.
 
 <details><summary>Details</summary>
 
@@ -1035,7 +1035,7 @@ move to use and the seed can be used to set up 9 arbitrary values. Define $X$, $
 that $X' = 5X+1 \bmod 256$ and $X'' = 5X'+1 \bmod 256$. $X'' = 119$ is required to cause Metronome
 to use Mirror Move, so $X' = 126$ and $X = 25$.
 
-Thus starting with a seed of $\{25, 126, 56, 25, 126, 56, 25, 126, 56\}$ achieves 9 levels of
+Thus starting with a seed of $\{126, 119, 25, 126, 119, 25, 126, 119, 25\}$ achieves 9 levels of
 recursive Metronome → Mirror Move calls from the output values. This is an **upper bound** (in
 reality it would be impossible to set up the rest of the battle, do 9 rounds of recursion, and still
 have optimal rolls on the other side to be able to obtain maximum log size) and only applies to a
@@ -1112,65 +1112,65 @@ for name, move, hit in [
             s.add(state[i + 9] == state[i] * 5 + 1)
 
           # NOTE: first 9 states must all be < 253
-          s.assert_and_track(ULE(state[0] * 5 + 1, 228), 'Turn 1: P1 Leech Seed hit')
-          s.assert_and_track(ULE(state[1] * 5 + 1, 228), 'Turn 1: P2 Leech Seed hit')
+          s.assert_and_track(ULE(state[0], 228), 'Turn 1: P1 Leech Seed hit')
+          s.assert_and_track(ULE(state[1], 228), 'Turn 1: P2 Leech Seed hit')
 
-          s.assert_and_track(ULT(state[2] * 5 + 1, 253), 'Turn 2: P1 Confuse Ray hit')
-          s.assert_and_track(And(ULT(state[3] * 5 + 1, 253), UGE(((state[3] * 5 + 1) & 3) + 2, 3)),
+          s.assert_and_track(ULT(state[2], 253), 'Turn 2: P1 Confuse Ray hit')
+          s.assert_and_track(And(ULT(state[3], 253), UGE((state[3] & 3) + 2, 3)),
                              'Turn 2: P2 confusion duration (any)')
-          s.assert_and_track(ULT(state[4] * 5 + 1, 128), 'Turn 2: P2 avoid confusion self-hit')
-          s.assert_and_track(ULT(state[5] * 5 + 1, 253), 'Turn 2: P2 Confuse Ray hit')
-          s.assert_and_track(ULT(state[6] * 5 + 1, 253), 'Turn 2: P1 confusion duration (any')
+          s.assert_and_track(ULT(state[4], 128), 'Turn 2: P2 avoid confusion self-hit')
+          s.assert_and_track(ULT(state[5], 253), 'Turn 2: P2 Confuse Ray hit')
+          s.assert_and_track(ULT(state[6], 253), 'Turn 2: P1 confusion duration (any)')
 
-          s.assert_and_track(ULT(state[7] * 5 + 1, 128), 'Turn 3: P1 avoid confusion self-hit')
-          s.assert_and_track(ULT(state[8] * 5 + 1, 253), 'Turn 3: P1 Metronome crit (any)')
+          s.assert_and_track(ULT(state[7], 128), 'Turn 3: P1 avoid confusion self-hit')
+          s.assert_and_track(ULT(state[8], 253), 'Turn 3: P1 Metronome crit (any)')
 
           i = 9
           for m in range(m1):
-            s.assert_and_track(UGE(state[i] * 5 + 1, 163), f'Turn 3: P1 Metronome no-op {m}')
+            s.assert_and_track(UGE(state[i], 163), f'Turn 3: P1 Metronome no-op {m}')
             i += 1
-          s.assert_and_track(state[i] * 5 + 1 == move, f'Turn 3: P1 Metronome proc {name}')
+          s.assert_and_track(state[i] == move, f'Turn 3: P1 Metronome proc {name}')
           i += 1
-          s.assert_and_track(ULT(RotateLeft(state[i] * 5 + 1, 3), 65), f'Turn 3: P1 {name} crits')
+          s.assert_and_track(ULT(RotateLeft(state[i], 3), 65), f'Turn 3: P1 {name} crits')
           i += 1
           for d in range(d1):
-            s.assert_and_track(ULT(RotateRight(state[i] * 5 + 1, 1), 217),
+            s.assert_and_track(ULT(RotateRight(state[i], 1), 217),
                                f'Turn 3: P1 {name} damage roll no-op {d}')
             i += 1
-          s.assert_and_track(UGE(RotateRight(state[i] * 5 + 1, 1), 217),
+          s.assert_and_track(UGE(RotateRight(state[i], 1), 217),
                              f'Turn 3: P1 {name} damage roll')
           i += 1
-          s.assert_and_track(ULE(state[i] * 5 + 1, hit), f'Turn 3: P1 {name} hit')
+          s.assert_and_track(ULE(state[i], hit), f'Turn 3: P1 {name} hit')
           i += 1
-          s.assert_and_track(UGE((state[i] * 5 + 1) & 3, 2), f'Turn 3: P1 {name} first hitcount')
+          s.assert_and_track(UGE(state[i] & 3, 2), f'Turn 3: P1 {name} first hitcount')
           i += 1
-          s.assert_and_track(((state[i] * 5 + 1) & 3) + 2 == 5, f'Turn 3: P1 {name} max hitcount')
+          s.assert_and_track((state[i] & 3) + 2 == 5, f'Turn 3: P1 {name} max hitcount')
           i += 1
-          s.assert_and_track(ULT(state[i] * 5 + 1, 128), 'Turn 3: P2 avoid confusion self-hit')
+          s.assert_and_track(ULT(state[i], 128), 'Turn 3: P2 avoid confusion self-hit')
           i += 1
-          s.assert_and_track(ULT(state[i] * 5 + 1, 255), 'Turn 3: P2 Metronome crit (any)')
+          s.assert_and_track(ULT(state[i], 255), 'Turn 3: P2 Metronome crit (any)')
           i += 1
           for m in range(m2):
-            s.assert_and_track(UGE(state[i] * 5 + 1, 163), f'Turn 3: P2 Metronome no-op {m}')
+            s.assert_and_track(UGE(state[i], 163), f'Turn 3: P2 Metronome no-op {m}')
             i += 1
-          s.assert_and_track(state[i] * 5 + 1 == 119, 'Turn 3: P2 Metronome proc MirrorMove')
+          s.assert_and_track(state[i] == 119, 'Turn 3: P2 Metronome proc MirrorMove')
           i += 1
-          s.assert_and_track(ULT(state[i] * 5 + 1, 255), 'Turn 3: P2 MirrorMove crit (any)')
+          s.assert_and_track(ULT(state[i], 255), 'Turn 3: P2 MirrorMove crit (any)')
           i += 1
-          s.assert_and_track(ULT(RotateLeft(state[i]  * 5 + 1, 3), 65), f'Turn 3: P2 {name} crits')
+          s.assert_and_track(ULT(RotateLeft(state[i], 3), 65), f'Turn 3: P2 {name} crits')
           i += 1
           for d in range(d2):
-            s.assert_and_track(ULT(RotateRight(state[i] * 5 + 1, 1), 217),
+            s.assert_and_track(ULT(RotateRight(state[i], 1), 217),
                                f'Turn 3: P2 {name} damage roll no-op {d}')
             i += 1
-          s.assert_and_track(UGE(RotateRight(state[i] * 5 + 1, 1), 217),
+          s.assert_and_track(UGE(RotateRight(state[i], 1), 217),
                              f'Turn 3: P2 {name} damage roll')
           i += 1
-          s.assert_and_track(ULE(state[i] * 5 + 1, hit), f'Turn 3: P2 {name} hit')
+          s.assert_and_track(ULE(state[i], hit), f'Turn 3: P2 {name} hit')
           i += 1
-          s.assert_and_track(UGE((state[i] * 5 + 1) & 3, 2), f'Turn 3: P2 {name} first hitcount')
+          s.assert_and_track(UGE(state[i] & 3, 2), f'Turn 3: P2 {name} first hitcount')
           i += 1
-          s.assert_and_track(((state[i] * 5 + 1) & 3) + 2 == 5, f'Turn 3: P2 {name} max hitcount')
+          s.assert_and_track((state[i] & 3) + 2 == 5, f'Turn 3: P2 {name} max hitcount')
 
           print(name, end = ': ')
           if (s.check() != unsat):

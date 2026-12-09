@@ -91,8 +91,8 @@ pub const Gen12 = extern struct {
     }
 
     pub fn next(self: *Gen12) u8 {
-        const val = 5 *% self.seed[self.index] +% 1;
-        self.seed[self.index] = val;
+        const val = self.seed[self.index];
+        self.seed[self.index] = 5 *% val +% 1;
         self.index = (self.index + 1) % 9;
         return val;
     }
@@ -103,7 +103,11 @@ pub const Gen12 = extern struct {
 };
 
 test Gen12 {
-    const expected = [_]u8{ 6, 11, 16, 21, 26, 31, 36, 41, 46, 31, 56, 81 };
+    const expected = [_]u8{
+        1,  2,  3,  4,  5,  6,  7,  8,  9,
+        6,  11, 16, 21, 26, 31, 36, 41, 46,
+        31, 56, 81,
+    };
     var rng: Gen12 = .{ .seed = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9 } };
     for (expected) |e| {
         try expectEqual(e, rng.next());
