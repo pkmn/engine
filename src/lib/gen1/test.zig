@@ -5959,13 +5959,13 @@ test "Transform effect" {
         try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
         try s.log.expected.curestatus(.{ P1.ident(1), s.expected.p1.get(1).status, .Message });
         s.expected.p1.get(1).status = 0;
-        if (pkmn.options.mod) {
+        if (showdown) {
             try s.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
             try s.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
             try s.log.expected.turn(.{3});
         }
 
-        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try s.update(forced, move(2)));
         try s.expectProbability(1899, 212992); // (1/2) * (216/256) * (211/256) * (1/39)
         try expectEqual(0, s.actual.p1.active.moves[3].pp);
@@ -7873,12 +7873,12 @@ test "Counter glitches" {
         // P1 chooses Fight while asleep -> opponent sees slot 1 (Counter) as wEnemySelectedMove
         try t.log.expected.cant(.{ P1.ident(2), .Sleep });
         try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
-        if (pkmn.options.mod) {
+        if (showdown) {
             try t.log.expected.fail(.{ P2.ident(1), .None });
             try t.log.expected.turn(.{4});
         }
 
-        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(3)));
         try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
         try t.verify();
@@ -7897,8 +7897,6 @@ test "Freeze top move selection glitch" {
             if (showdown) .{
                 HIT, ~CRIT, MIN_DMG, FRZ, HIT, ~CRIT, MIN_DMG,
                 HIT, ~CRIT, MIN_DMG, NO_BRN,
-            } else if (pkmn.options.mod) .{
-                ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT,
             } else .{
                 ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
             }
@@ -7951,7 +7949,7 @@ test "Freeze top move selection glitch" {
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
         t.expected.p1.get(1).status = 0;
-        if (pkmn.options.mod) {
+        if (showdown) {
             try t.log.expected.move(.{ P1.ident(1), Move.Amnesia, P1.ident(1) });
             try t.log.expected.boost(.{ P1.ident(1), .SpecialAttack, 2 });
             try t.log.expected.boost(.{ P1.ident(1), .SpecialDefense, 2 });
@@ -7959,9 +7957,9 @@ test "Freeze top move selection glitch" {
         }
 
         // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
-        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(2)));
-        if (pkmn.options.mod) try expectEqual(63, t.actual.p1.get(1).move(1).pp);
+        if (showdown) try expectEqual(63, t.actual.p1.get(1).move(1).pp);
         try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
         try t.verify();
     }
@@ -7973,10 +7971,6 @@ test "Freeze top move selection glitch" {
                 HIT, ~CRIT, MIN_DMG, FRZ,
                 HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG,
                 ~HIT,
-            } else if (pkmn.options.mod) .{
-                ~CRIT, MIN_DMG, HIT, FRZ,
-                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-                ~CRIT,
             } else .{
                 ~CRIT, MIN_DMG, HIT, FRZ,
                 ~CRIT, MIN_DMG, HIT,
@@ -8004,54 +7998,47 @@ test "Freeze top move selection glitch" {
         try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
         try t.expectProbability(8755, 4194304); // (255/256) * (206/256) * (1/39) * (26/256)
 
-        // Turn 2: Mew thaws Slowbro before Slowbro acts -> Glitch Move 0x00 under -Dmod/-Dshowdown
+        // Turn 2: Mew thaws Slowbro before Slowbro acts -> Glitch Move 0x00 under -Dshowdown
         try t.log.expected.move(.{ P2.ident(1), Move.Flamethrower, P1.ident(2) });
         try t.log.expected.resisted(.{P1.ident(2)});
         t.expected.p1.get(2).hp -= 39;
         try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
         try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
         t.expected.p1.get(2).status = 0;
-        if (pkmn.options.mod) {
+        if (showdown) {
             try t.log.expected.move(.{ P1.ident(2), Move.Fissure, P2.ident(1) });
             t.expected.p2.get(1).hp -= 64;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
             try t.log.expected.turn(.{3});
         }
 
-        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(2)));
         if (showdown) {
             // (255/256) * (206/256) * (1/39) * (80/256) * (241/256) * (1/39)
             try t.expectProbability(10549775, 68048388096);
-        } else if (pkmn.options.mod) {
-            // (255/256) * (206/256) * (1/39) * (81/256) * (241/256) * (1/39)
-            try t.expectProbability(56968785, 362924736512);
         } else {
             try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
         }
 
-        if (pkmn.options.mod) {
-            // Slot 1 PP deducted (16 -> 15); last_used_move is Fissure in -Dshowdown vs None
+        if (showdown) {
+            // Slot 1 PP deducted (16 -> 15); last_used_move is Fissure in -Dshowdown
             try expectEqual(15, t.actual.p1.get(1).move(1).pp);
-            try expectEqual(if (showdown) Move.Fissure else Move.None, t.actual.p1.last_used_move);
+            try expectEqual(Move.Fissure, t.actual.p1.last_used_move);
 
-            // Turn 3: Mirror Move copies Fissure in -Dshowdown, fails under -Dmod -Dshowdown=false
+            // Turn 3: Mirror Move copies Fissure in -Dshowdown
             try t.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
-            if (showdown) {
-                try t.log.expected.move(.{
-                    P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,
-                });
-                try t.log.expected.lastmiss(.{});
-                try t.log.expected.miss(.{P2.ident(1)});
-            } else {
-                try t.log.expected.fail(.{ P2.ident(1), .None });
-            }
+            try t.log.expected.move(.{
+                P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,
+            });
+            try t.log.expected.lastmiss(.{});
+            try t.log.expected.miss(.{P2.ident(1)});
             try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
             try t.log.expected.activate(.{ P1.ident(2), .Splash });
             try t.log.expected.turn(.{4});
 
             try expectEqual(Result.Default, try t.update(move(2), move(3)));
-            try if (showdown) t.expectProbability(45, 64) else t.expectProbability(1, 1);
+            try t.expectProbability(45, 64);
         }
 
         try t.verify();
@@ -8066,9 +8053,6 @@ test "Freeze top move selection glitch" {
             if (showdown) .{
                 TIE_1, HIT, ~CRIT, MIN_DMG, FRZ,
                 TIE_2, HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG, NO_BRN,
-            } else if (pkmn.options.mod) .{
-                TIE_1, ~CRIT, ~CRIT, MIN_DMG, HIT, FRZ,
-                TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
             } else .{
                 TIE_1, ~CRIT, ~CRIT, MIN_DMG, HIT, FRZ,
                 TIE_2, ~CRIT, MIN_DMG, HIT,
@@ -8111,22 +8095,13 @@ test "Freeze top move selection glitch" {
             t.expected.p2.get(1).hp -= 51;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
             try t.log.expected.turn(.{3});
-        } else if (pkmn.options.mod) {
-            try t.log.expected.move(.{ P1.ident(1), Move.Fissure, P2.ident(1) });
-            t.expected.p2.get(1).hp -= 55;
-            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-            try t.log.expected.turn(.{3});
         }
 
-        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(2)));
         if (showdown) {
             // (1/2) * (255/256) ** 2 * (206/256) ** 2 * (1/39) ** 2 * (230/256)
             try t.expectProbability(8814752875, 46454366273536);
-            try expectEqual(30, t.actual.p1.get(1).move(1).pp);
-        } else if (pkmn.options.mod) {
-            // (1/2) * (255/256) * (206/256) ** 2 * (81/256) * (1/39) ** 2
-            try t.expectProbability(24347655, 362924736512);
             try expectEqual(30, t.actual.p1.get(1).move(1).pp);
         } else {
             try t.expectProbability(8755, 851968); // (1/2) * (255/256) * (206/256) * (1/39)

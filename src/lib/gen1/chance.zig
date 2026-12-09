@@ -1213,7 +1213,7 @@ test "Chance.psywave" {
     var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
 
     try chance.psywave(.P2, 100, 150);
-    try expectProbability(&chance.probability, 1, if (options.mod) 149 else 150);
+    try expectProbability(&chance.probability, 1, if (showdown) 149 else 150);
     try expectValue(101, chance.actions.p2.psywave);
 }
 
