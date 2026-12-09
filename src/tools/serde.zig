@@ -119,7 +119,8 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
             .stats = .{ .hp = 233, .atk = 98, .def = 108, .spe = 128, .spc = 76 },
             .species = .Caterpie,
             .types = .{ .type1 = .Bug, .type2 = .Bug },
-            .boosts = .{ .spc = -2 },
+            .boosts = .init(.{ .spc = -2 }),
+            .disabled = .Constrict,
             .volatiles = .{
                 .Thrashing = true,
                 .Confusion = true,

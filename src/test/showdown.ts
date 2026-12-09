@@ -17,7 +17,7 @@ export const MIN = 0;
 export const MAX = 0xFFFFFFFF;
 export const NOP = 42;
 
-const tie = 'sim/battle-queue.ts:422:15';
+const tie = 'sim/battle-queue.ts:417:15';
 
 export const ROLLS = {
   basic(keys: {hit: string; crit: string; dmg: string}) {
@@ -30,7 +30,7 @@ export const ROLLS = {
       MAX_DMG: {key: keys.dmg, value: MAX},
       TIE: (n: 1 | 2) => ({key: tie, value: ranged(n, 2) - 1}),
       DRAG: (m: number, n = 5) =>
-        ({key: 'sim/battle.ts:1577:36', value: ranged(m - 1, n)}),
+        ({key: 'sim/battle.ts:1588:36', value: ranged(m - 1, n)}),
     };
   },
   metronome(gen: Generation, exclude: string[]) {
@@ -42,8 +42,8 @@ export const ROLLS = {
       const moves = all.filter(m => !skip.includes(m));
       const value = ranged(moves.indexOf(move) + 1, moves.length) - 1;
       const key = gen.num === 1
-        ? 'data/mods/gen1/moves.ts:470:23'
-        : 'data/mods/gen4/moves.ts:1098:23';
+        ? 'data/mods/gen1/moves.ts:445:23'
+        : 'data/mods/gen4/moves.ts:847:23';
       return {key, value};
     };
   },
@@ -182,16 +182,13 @@ export const patch = {
 
     const conditions = {
       1: {
-        // Add priority to avoid speed ties with Bide's onDisableMove handler
-        'disable': {onDisableMovePriority: 7},
-        'partiallytrapped': {
-          // Avoid speed ties with rage/lockedmove/twoturnmove/mustrecharge and bide
-          onLockMovePriority: 1,
-          onDisableMovePriority: 1,
-        },
-        'partialtrappinglock': {onLockMovePriority: 2, onDisableMovePriority: 2},
-        // Suppress client hidden-info flag that erroneously un-traps hard locks (fixed in #11859)
+        // Suppress client hidden-info maybeLocked flags and their speed ties
+        'slp': {onDisableMove: undefined},
+        'frz': {onDisableMove: undefined},
+        'bide': {onDisableMove: undefined},
+        'partiallytrapped': {onDisableMove: undefined},
         'fakepartiallytrapped': {onDisableMove: undefined},
+        'partialtrappinglock': {onDisableMove: undefined, onSemiLockMovePriority: 1},
       },
       2: {
         // Type-boosting items need an onBasePowerPriority... for their nop handler
@@ -284,11 +281,7 @@ export const Choices = new class {
       const side = battle[id]!;
       const active = side.active[0];
 
-      // Being "forced" on Pokémon Showdown sets "trapped"
-      if (active.trapped) {
-        const forced = active.trapped && request.active[0].moves.length === 1;
-        if (forced) return ['move 1'];
-      } else {
+      if (!active.trapped) {
         for (let slot = 2; slot <= 6; slot++) {
           const pokemon = side.pokemon[slot - 1];
           if (!pokemon || pokemon.hp === 0) continue;
@@ -296,14 +289,16 @@ export const Choices = new class {
         }
       }
 
-      const binding = active.volatiles['partialtrappinglock'];
+      if (request.active[0].moves.length === 1 && request.active[0].moves[0].pp === undefined) {
+        options.push(request.active[0].moves[0].id === 'struggle' ? struggle : 'move 1');
+        return options;
+      }
+
       const before = options.length;
       let slot = 0;
       for (const move of active.moveSlots) {
         slot++;
-        // Pokémon Showdown expect us to select 0 PP moves when binding as it disables
-        // everything but the move we are to use (and forced trapping moves underflow)
-        if ((move.pp === 0 && !binding) || move.disabled) continue;
+        if (move.pp === 0 || move.disabled) continue;
         options.push(`move ${slot}`);
       }
       if (options.length === before) {
@@ -335,16 +330,17 @@ export const Choices = new class {
       const side = battle[id]!;
       const active = side.active[0];
 
-      // Being "forced" on Pokémon Showdown sets "trapped"
-      if (active.trapped) {
-        const forced = active.trapped && request.active[0].moves.length === 1;
-        if (forced) return ['move 1'];
-      } else {
+      if (!active.trapped) {
         for (let slot = 2; slot <= 6; slot++) {
           const pokemon = side.pokemon[slot - 1];
           if (!pokemon || pokemon.hp === 0) continue;
           options.push(`switch ${slot}`);
         }
+      }
+
+      if (request.active[0].moves.length === 1 && request.active[0].moves[0].pp === undefined) {
+        options.push(request.active[0].moves[0].id === 'struggle' ? struggle : 'move 1');
+        return options;
       }
 
       const before = options.length;

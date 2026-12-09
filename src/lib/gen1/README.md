@@ -59,7 +59,8 @@ The following information is required to simulate a Generation I Pokémon battle
 | `volatiles.confusion`                | `PlayerConfusedCounter`            | `volatiles.confusion.duration`         |
 | `volatiles.toxic`                    | `PlayerToxicCounter`               | `volatiles.residualdmg.counter`        |
 | `volatiles.substitute`               | `PlayerSubstituteHP`               | `volatiles.substitute.hp`              |
-| `volatiles.disabled_{move,duration}` | `PlayerDisabledMove{,Number}`      | `volatiles.disable.{move,time}`        |
+| `active.disabled`                    | `PlayerDisabledMoveNumber`         | `volatiles.disable.move`               |
+| `volatiles.disable_{move,duration}`  | `PlayerDisabledMove`               | `volatiles.disable.{slotIndex,time}`   |
 
 - Pokémon Showdown [doesn't implement the correct Generation I RNG](#rng) and as such its `seed` is
   different
@@ -287,7 +288,7 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
 - **`Pokemon`**: 5× stats (`50`) + 4× move slot (`60`) + HP (`10`) + status (`4`) + species (`8`) +
   types (`8`) + level (`7`)
 - **`ActivePokemon`**: 4× stats (`40`) + 4× move slot (`60`) + 6× boosts (`24`) + volatile data
-  (`35`) + volatiles (`17`) + species (`8`) + types (`8`) + disabled (`6`) + transform (`4`)
+  (`35`) + volatiles (`17`) + species (`8`) + types (`8`) + disabled (`14`) + transform (`4`)
   - the active Pokémon's stats/species/move slots/types may change in the case of Transform
   - the active Pokémon's types may change due to Conversion
   - the active Pokémon's level and current and max HP can always be referred to the `Pokemon`
@@ -305,9 +306,9 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
 | Data              | Actual bits | Minimum bits | Overhead |
 | ----------------- | ----------- | ------------ | -------- |
 | `Pokemon`         | 192         | 147          | 30.6%    |
-| `ActivePokemon`   | 256         | 202          | 26.7%    |
-| `Side`            | 1472        | 1107         | 33.0%    |
-| `Battle`          | 3088        | 2310         | 33.7%    |
+| `ActivePokemon`   | 256         | 210          | 21.9%    |
+| `Side`            | 1472        | 1115         | 32.0%    |
+| `Battle`          | 3088        | 2326         | 32.8%    |
 | `Type.CHART`      | 1800        | 450          | 300.0%   |
 | `Type.PRECEDENCE` | 232         | 232          | 0.0%     |
 | `Moves.DATA`      | 5280        | 3960         | 33.3%    |
@@ -409,7 +410,7 @@ data in the browser for ease of debugging.
 | 12    | 13  | `boosts.atk`/`boosts.def`          | The active Pokémon's Attack and Defense boosts             |
 | 13    | 14  | `boosts.spe`/`boosts.spd`          | The active Pokémon's Speed and Special boosts              |
 | 14    | 15  | `boosts.accuracy`/`boosts.evasion` | The active Pokémon's Accuracy and Evasion boosts           |
-| 15    | 16  | -                                  | *Zero padding*                                             |
+| 15    | 16  | `disabled`                         | The active Pokémon's disabled move                         |
 | 16    | 24  | [`volatiles`](#volatiles-1)        | The active Pokémon's volatile statuses and associated data |
 | 24    | 25  | `moves[0].id`                      | The active Pokémon's second move                           |
 | 25    | 26  | `moves[0].pp`                      | The PP of the active Pokémon's first move                  |
@@ -571,10 +572,8 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   the damage to 65535 - Pokémon Showdown doesn't implement this overflow and instead lets Bide's
   damage grow unbounded. Additionally, if the opponent faints after Bide inflicts damage on Pokémon
   Showdown residual damage incorrectly still gets applied to Bide's user.
-- **Counter**: On Pokémon Showdown choices made while sleeping (which shouldn't have been
-  registered) can erroneously cause Counter to trigger Desync Clause Mod behavior. Additionally,
-  because Pokémon Showdown neglects to zero the last battle damage if a move misses due to immunity
-  or invulnerability Counter occasionally works on Pokémon Showdown when it should fail.
+- **Counter**: Because Pokémon Showdown neglects to zero the last battle damage if a move misses due
+  to immunity or invulnerability Counter occasionally works on Pokémon Showdown when it should fail.
 - **Leech Seed**: Leech Seed fails to heal its source side if a seeded target faints due to the
   Substitute 1/4 HP glitch (since `target === pokemon` has 0 HP, skipping `AfterMoveSelf`) and
   erroneously heals its source side if a seeded target uses Self-Destruct or Explosion against a
@@ -596,20 +595,8 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   ties on Pokémon Showdown (due to the fact that if they win the speed tie their action then gets
   "changed" and inserted back into the queue after their opponent's action). Pokémon Showdown also
   implements accuracy incorrectly, as covered earlier.
-- **Freeze** / **Sleep**: Pokémon Showdown requires a move to be selected when a Pokémon is frozen
-  or sleeping and uses that in the event that the status is removed while on the cartridge no
-  selection is possible and no turn exists for the thawed/woken Pokémon to act except in the case of
-  a Fire-type move thawing a slower Pokémon (which should result in the [Freeze top move selection
-  glitch](https://glitchcity.wiki/Freeze_top_move_selection_glitch), which isn't implemented and
-  would also likely be incorrect if it were to be implemented due to how Pokémon Showdown
-  incorrectly saves arbitrary moves with its choice selection semantics). Furthermore, thrashing
-  volatiles shouldn't be cleared if the user misses a turn due to freeze / sleep.
-- **Hyper Beam**: due to improperly implemented selection mechanics, the [Hyper Beam
-  automatic-selection glitch](https://glitchcity.wiki/Hyper_Beam_automatic_selection_glitch) doesn't
-  correctly deduct PP when Hyper Beam is proced via Metronome / Mirror Move. Additionally, Hyper
-  Beam being able to cause [Freeze permanent
-  helplessness](https://pkmn.cc/bulba-glitch-1#Hyper_Beam_.2B_Freeze_permanent_helplessness) isn't
-  implemented by Pokémon Showdown.
+- **Freeze** / **Sleep**: Thrashing volatiles shouldn't be cleared if the user misses a turn due to
+  freeze / sleep.
 - **Roar** / **Whirlwind**: these moves can miss on Pokémon Showdown (and advance the RNG when
   checking) which is incorrect (these moves should always fail, but don't check accuracy or advance
   the RNG). More importantly, these moves should *not* cause the tracked last battle damage to be
@@ -690,43 +677,24 @@ the correct control flow):
 
 - **Wrap**: Binding moves like Wrap are implemented on Pokémon Showdown with an artificial
   `partialtrappinglock` volatile as opposed to how it works on the cartridge which simply relies on
-  the `Binding` volatile of the opponent. Binding moves also have several local implementation
-  issues - on Pokémon Showdown `maybeLocked` allows switching out of hard-locked moves (Rage,
-  Thrash, Charging, Recharging) while trapped, a bound Pokémon still gets a turn under the [trapping
-  sleep glitch](https://glitchcity.wiki/Trapping_move_and_sleep_glitch), Wrap does 0 damage against
-  Ghost-type Pokémon instead of properly respecting immunity, and binding effects are handled in the
-  wrong order in the code which results in either out of order messaging or, more consequentially,
-  Pokémon using Rage/Bide or Thrashing/Charging moves being incorrectly forced to skip a turn when
-  the Pokémon using the Binding move switches.
-- **Mimic**: Pokémon Showdown checks that the user of Mimic has Mimic in one of their move slots,
-  which means Mimic legally called via Metronome or Mirror Move only works if the user also has
-  Mimic (and the moved mimicked by Mimic called via Metronome / Mirror Move erroneously overrides
-  the Mimic move slot instead of the Metronome / Mirror Move move slot). Furthermore, because
-  Pokémon Showdown deducts PP based on a move's name instead of slot, if Mimic copies a move the
-  Pokémon already knows, PP deduction for using either the original move or the mimicked move
-  instead deducts PP from the first matching slot with PP remaining. Pokémon Showdown also doesn't
-  deduct PP from using Transform if it was copied by Mimic.
-- **Mirror Move**: As covered earlier, both Substitute and Binding moves misbehave when used via
-  Mirror Move (though Pokémon Showdown has its own weird behavior and doesn't implement the [partial
-  trapping move Mirror Move
-  glitch](https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch) that exists
-  on the cartridge). Additionally, Pokémon Showdown sets the last used move every turn a Pokémon is
-  Thrashing instead of just on the turn it's actually selected meaning Mirror Move sometimes
+  the `Binding` volatile of the opponent. Binding moves also have local implementation issues -
+  Wrap does 0 damage against Ghost-type Pokémon instead of properly respecting immunity, and binding
+  effects are handled in the wrong order in the code which results in either out of order messaging
+  or, more consequentially, Pokémon using Rage/Bide or Thrashing/Charging moves being incorrectly
+  forced to skip a turn when the Pokémon using the Binding move switches.
+- **Mirror Move**: As covered earlier, Substitute misbehaves when used via Mirror Move. Additionally,
+  Pokémon Showdown sets the last used move every turn a Pokémon is Thrashing instead of just on the
+  turn it's actually selected meaning Mirror Move sometimes
   successfully mirrors a Thrashing move when it should fail. Finally, if Mirror Move copies Struggle
   it shouldn't deduct PP but on Pokémon Showdown it does.
 - **Metronome**: In addition to the issues with binding moves and Substitute, Metronome and Mirror
   Move can't mutually call each other more than 3 times in a row without causing the Pokémon
   Showdown simulator to crash due to defensive safety checks that don't exist on the cartridge.
-- **Transform**: Transform screws up the effect of Disable, because on Pokémon Showdown, Disable
-  prevents moves of a given *name* from being used (e.g. "Water Gun") as opposed to moves in a
-  specific *slot* (e.g. the second move slot), and a Pokémon's moves can change after Transform
-  (this isn't an issue with Disable + Mimic because Mimic happens to replace the same slot).
-  Transform also has a bad interaction with Pokémon Showdown's buggy Haze implementation, as Haze on
-  Pokémon Showdown doesn't copy unmodified stats, leaving the Transformed Pokémon with incorrect
-  stats. Furthermore, transforming and then using Mirror Move / Metronome can result in [glitchy
-  behavior and
-  softlocks](https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error)
-  which Pokémon Showdown doesn't implement.
+- **Transform**: Transform has a bad interaction with Pokémon Showdown's buggy Haze implementation,
+  as Haze on Pokémon Showdown doesn't copy unmodified stats, leaving the Transformed Pokémon with
+  incorrect stats. Furthermore, when transforming and using Mirror Move / Metronome, Pokémon
+  Showdown skips incrementing PP for [slots that were empty before
+  Transform](https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error).
 
 Importantly, Pokémon Showdown's **speed tie RNG mechanics are unimplementable** in the pkmn engine
 as they rely on internal implementation decisions made by Pokémon Showdown that are impossible to

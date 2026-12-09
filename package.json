@@ -95,15 +95,15 @@
   },
   "publishConfig": {"access": "public"},
   "dependencies": {
-    "@pkmn/data": "0.10.7",
+    "@pkmn/data": "0.10.8",
     "@pkmn/protocol": "^0.7.3"
   },
   "devDependencies": {
-    "@pkmn/dex-types": "0.10.7",
+    "@pkmn/dex-types": "0.10.8",
     "@pkmn/eslint-config": "^10.0.0",
     "@pkmn/img": "^0.3.4",
     "@pkmn/sets": "^5.2.0",
-    "@pkmn/sim": "0.10.7",
+    "@pkmn/sim": "0.10.8",
     "@pkmn/smogon": "0.5.29",
     "@types/html-minifier": "^4.0.6",
     "@types/jest": "^30.0.0",

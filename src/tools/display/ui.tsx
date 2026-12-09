@@ -205,10 +205,15 @@ export const Pokemon = ({pokemon, battle, active, gen, showdown, last}: {
 
   const lis = [];
   const moves = active ? pokemon.moves : pokemon.stored.moves;
+  const disabledMove = active && 'disabled' in pokemon ? pokemon.disabled : undefined;
   for (const move of moves) {
     const {name, maxpp} = gen.moves.get(move.id)!;
-    const disabled = !move.pp || (move as any).disabled ? 'disabled' : '';
-    const title = (move as any).disabled ? `Disabled: ${(move as any).disabled as number}` : '';
+    const isDisabledMove = disabledMove && move.id === disabledMove;
+    const disabled = !move.pp || (move as any).disabled || isDisabledMove ? 'disabled' : '';
+    const title = (move as any).disabled
+      ? `Disabled: ${(move as any).disabled as number}` +
+        (disabledMove && disabledMove !== move.id ? ` (${gen.moves.get(disabledMove)!.name})` : '')
+      : isDisabledMove ? 'Disabled' : '';
     lis.push(<li className={disabled} title={title}>{name} <small>({move.pp}/{maxpp})</small></li>);
   }
 

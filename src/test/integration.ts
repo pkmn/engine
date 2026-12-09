@@ -197,6 +197,11 @@ function play(
   }
 
   let index = 0;
+  const locked = (id: 'p1' | 'p2') => {
+    const req = control[id].activeRequest;
+    return Boolean(req && 'active' in req && req.active?.[0].moves.length === 1 &&
+      req.active[0].moves[0].pp === undefined && req.active[0].moves[0].id !== 'struggle');
+  };
   const getChoices = (): [engine.Choice, engine.Choice] => {
     if (replay) {
       [chose.p1, chose.p2, index] = fromInputLog(replay, index, {
@@ -206,10 +211,8 @@ function play(
         p1: control.p1.active[0].moves.map(toID),
         p2: control.p2.active[0].moves.map(toID),
       }, {
-        p1: Boolean(control.p1.active[0].volatiles['partiallytrapped'] ||
-          control.p1.active[0].volatiles['partialtrappinglock']),
-        p2: Boolean(control.p2.active[0].volatiles['partiallytrapped'] ||
-          control.p2.active[0].volatiles['partialtrappinglock']),
+        p1: locked('p1'),
+        p2: locked('p2'),
       });
     } else {
       for (const id of ['p1', 'p2'] as const) {
@@ -580,12 +583,7 @@ function fixTeam(gen: Generation, options: sim.AIOptions, moves: Set<ID>) {
   for (const pokemon of options.team!) {
     const species = gen.species.get(pokemon.species)!;
     // The generator sometimes returns sets with duplicate moves... >_<
-    const deduped = [...new Set(pokemon.moves)];
-    // Pokémon Showdown's Gen 1 Mimic decrements PP from completely the wrong
-    // slot in edge cases if Mimic doesn't come first in the moveset
-    pokemon.moves = gen.num === 1 && deduped.includes('mimic')
-      ? ['mimic', ...deduped.filter(m => m !== 'mimic')]
-      : deduped;
+    pokemon.moves = [...new Set(pokemon.moves)];
     // how do you really not have an addAll by now? ffs
     for (const move of pokemon.moves) moves.add(toID(move));
     if (gen.num <= 1) {
@@ -629,21 +627,12 @@ function validate(prng: PRNG, moves: Set<ID>, used: RunnerOptions['usage']) {
   const transform = moves.has('transform' as ID);
   const substitute = moves.has('substitute' as ID);
   const disable = moves.has('disable' as ID);
-  // Transform + Disable and Transform + Haze cannot be used together, so if
-  // teams have been generated where both moves are present we simply choose one
-  // at random to consider having been "used" and return true to retry
-  if (transform) {
-    const haze = moves.has('haze' as ID);
-    if (disable && haze) {
-      used.move('transform' as ID);
-      return true;
-    } else if (disable) {
-      used.move(prng.sample(['transform', 'disable']) as ID);
-      return true;
-    } else if (haze) {
-      used.move(prng.sample(['transform', 'haze']) as ID);
-      return true;
-    }
+  // Transform + Haze cannot be used together, so if teams have been generated
+  // where both moves are present we simply choose one at random to consider
+  // having been "used" and return true to retry
+  if (transform && moves.has('haze' as ID)) {
+    used.move(prng.sample(['transform', 'haze']) as ID);
+    return true;
   }
   // Pokémon Showdown separately saves Binding move damage instead of using the
   // battle's last damage, which only matters because Leech Seed erroneously
@@ -692,21 +681,22 @@ const METRONOME = [
   ...BINDING, 'mirrormove', 'transform', 'disable', 'mimic', 'substitute', 'haze', 'bide',
 ];
 
-// Mimic is so borked that we need to both ensure that if it appears in a move
-// set it always is in the lowest index (above) *and* that if the infinite PP
-// glitch occurs we simply abort immediately. Metronome also need special
-// treatment because it can theoretically proc any other problematic move. Note
-// that unlike above we don't need to explicitly mark the moves as used because
-// at this point the internal accounting will have already taken care of that,
-// so after retrying the generator should not attempt to use either move again.
+// Metronome needs special treatment because it can theoretically proc any
+// other problematic move. Note that unlike above we don't need to explicitly
+// mark the moves as used because at this point the internal accounting will
+// have already taken care of that, so after retrying the generator should not
+// attempt to use the move again.
 //
 // (Technically we can do away with validate above and always attempt to detect
 // problems here, but we once again avoid doing that to minimize complexity)
 function problematic(battle: Battle, replay: boolean) {
-  // PP can go negative on Pokémon Showdown due to Mimic
-  for (const side of battle.sides) {
-    for (const pokemon of side.active) {
-      if (new Set(pokemon.moves).size !== pokemon.moves.length) return true;
+  // If we're replaying, duplicate moves (from Mimic) cannot be reliably
+  // reversed from the input log because PS logs move IDs rather than slots
+  if (replay) {
+    for (const side of battle.sides) {
+      for (const pokemon of side.active) {
+        if (new Set(pokemon.moves).size !== pokemon.moves.length) return true;
+      }
     }
   }
 
@@ -722,10 +712,6 @@ function problematic(battle: Battle, replay: boolean) {
       if (replay && (from === 'metronome' || from === 'mirrormove') && MULTI_TURN.includes(move)) {
         return true;
       }
-    } else if (args[0] === '-start') {
-      // Pokémon Showdown doesn't properly handle PP deduction if Transform was
-      // copied by Mimic
-      if (toID(args[2]) === 'mimic' && toID(args[3]) === 'transform') return true;
     }
   }
 
@@ -740,7 +726,7 @@ function fromInputLog(
   index: number,
   options: {p1: engine.Choice[]; p2: engine.Choice[]},
   moves: {p1: ID[]; p2: ID[]},
-  bound: {p1: boolean; p2: boolean},
+  locked: {p1: boolean; p2: boolean},
 ) {
   // Players don't usually send "pass" on wait requests (they just wait) so we
   // need to determine when the player would have been forced to pass and fill
@@ -778,9 +764,12 @@ function fromInputLog(
     const d = m[5] ?? m[8] ?? '0';
     const struggle = d === 'struggle';
 
-    const data = d === 'recharge' ? 1 : !isNaN(+d) ? +d : moves[player].indexOf(d as ID) + 1;
+    const data = (d === 'recharge' || d === 'fight') ? 1
+      : !isNaN(+d) ? +d : moves[player].indexOf(d as ID) + 1;
     // BUG: a move could be [from] Metronome or Mirror Move and wouldn't be possible to reverse
-    if (type === 'move' && !data && !struggle) throw new Error(`Invalid choice data: '${d}'`);
+    if (type === 'move' && !data && !struggle && !locked[player]) {
+      throw new Error(`Invalid choice data: '${d}'`);
+    }
 
     const choice = {type, data};
     if (choices[player]) {
@@ -806,10 +795,11 @@ function fromInputLog(
           break;
         }
       }
-      // Pokémon Showdown's Gen 1 partiallytrapped/partialtrappinglock onLockMove logs
-      // `move struggle` (or the trapping move even if disabled) in the input log even though
-      // any legal move choice is accepted and overridden
-      if (!choices[player] && bound[player] && type === 'move') {
+      // Semi-locked / Fight choices in Gen 1 & 2 (bide, partialtrappinglock,
+      // partiallytrapped, slp, frz) expose a single move option ('move 1')
+      // alongside switches, while input logs record the move ID (or legacy
+      // slot/move IDs in older regression logs)
+      if (!choices[player] && locked[player] && type === 'move') {
         choices[player] = options[player].find(o => o.type === 'move');
       }
     }

@@ -163,6 +163,8 @@ pub const ActivePokemon = extern struct {
     types: Types = .{},
     /// The active Pokémon's boosts.
     boosts: Boosts = .{},
+    /// The active Pokémon's currently disabled move.
+    disabled: Move = .None,
     /// The active Pokémon's volatile statuses and associated data.
     volatiles: Volatiles = .{},
     /// The active Pokémon's current move slots.
@@ -445,27 +447,98 @@ test Stats {
 }
 
 /// Representation of a Pokémon's boosts in Generation I.
-pub const Boosts = bitpack struct(u32) {
-    /// A Pokémon's Attack boosts.
-    atk: i4 = 0,
-    /// A Pokémon's Defense boosts.
-    def: i4 = 0,
-    /// A Pokémon's Speed boosts.
-    spe: i4 = 0,
-    /// A Pokémon's Special boosts.
-    spc: i4 = 0,
-    /// A Pokémon's Accuracy boosts.
-    accuracy: i4 = 0,
-    /// A Pokémon's Evasion boosts.
-    evasion: i4 = 0,
+pub const Boosts = extern struct {
+    data: [3]u8 = @splat(0),
 
-    _: u8 = 0,
+    comptime {
+        assert(@sizeOf(Boosts) == 3);
+    }
+
+    pub const Boost = enum(u3) {
+        atk = 0,
+        def = 1,
+        spe = 2,
+        spc = 3,
+        accuracy = 4,
+        evasion = 5,
+    };
+
+    pub inline fn init(b: struct {
+        atk: i4 = 0,
+        def: i4 = 0,
+        spe: i4 = 0,
+        spc: i4 = 0,
+        accuracy: i4 = 0,
+        evasion: i4 = 0,
+    }) Boosts {
+        return .{ .data = .{
+            pack(b.atk, b.def),
+            pack(b.spe, b.spc),
+            pack(b.accuracy, b.evasion),
+        } };
+    }
+
+    pub inline fn get(self: Boosts, comptime boost: Boost) i4 {
+        const i = @backingInt(boost);
+        const byte = self.data[i >> 1];
+        return @bitCast(@as(u4, @truncate(if (i & 1 == 0) byte else byte >> 4)));
+    }
+
+    pub inline fn set(self: *Boosts, comptime boost: Boost, val: i4) void {
+        assert(val >= -6 and val <= 6);
+        const i = @backingInt(boost);
+        const raw: u8 = @as(u4, @bitCast(val));
+        if (i & 1 == 0) {
+            self.data[i >> 1] = (self.data[i >> 1] & 0xF0) | raw;
+        } else {
+            self.data[i >> 1] = (self.data[i >> 1] & 0x0F) | (raw << 4);
+        }
+    }
+
+    pub inline fn atk(self: Boosts) i4 {
+        return self.get(.atk);
+    }
+
+    pub inline fn def(self: Boosts) i4 {
+        return self.get(.def);
+    }
+
+    pub inline fn spe(self: Boosts) i4 {
+        return self.get(.spe);
+    }
+
+    pub inline fn spc(self: Boosts) i4 {
+        return self.get(.spc);
+    }
+
+    pub inline fn accuracy(self: Boosts) i4 {
+        return self.get(.accuracy);
+    }
+
+    pub inline fn evasion(self: Boosts) i4 {
+        return self.get(.evasion);
+    }
+
+    fn pack(lo: i4, hi: i4) u8 {
+        assert(lo >= -6 and lo <= 6 and hi >= -6 and hi <= 6);
+        return @as(u8, @as(u4, @bitCast(lo))) | (@as(u8, @as(u4, @bitCast(hi))) << 4);
+    }
 };
 
 test Boosts {
-    const boosts: Boosts = .{ .spc = -6 };
-    try expectEqual(0, boosts.atk);
-    try expectEqual(-6, boosts.spc);
+    var boosts = Boosts.init(.{ .spc = -6 });
+    try expectEqual(0, boosts.atk());
+    try expectEqual(-6, boosts.spc());
+    boosts.set(.spe, 5);
+    try expectEqual(5, boosts.spe());
+    try expectEqual(-6, boosts.spc());
+    boosts.set(.accuracy, -3);
+    boosts.set(.evasion, 4);
+    try expectEqual(-3, boosts.accuracy());
+    try expectEqual(4, boosts.evasion());
+    boosts.set(.def, -1);
+    try expectEqual(0, boosts.atk());
+    try expectEqual(-1, boosts.def());
 }
 
 /// Representation of a Generation I Pokémon move.

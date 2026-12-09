@@ -12,19 +12,19 @@ const choices = Choices.get(gen);
 const startBattle = createStartBattle(gen);
 
 const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE, DRAG} = ROLLS.basic({
-  hit: 'data/mods/gen2/scripts.ts:250:62',
-  crit: 'data/mods/gen2/scripts.ts:545:27',
-  dmg: 'data/mods/gen2/scripts.ts:704:27',
+  hit: 'data/mods/gen2/scripts.ts:249:62',
+  crit: 'data/mods/gen2/scripts.ts:544:27',
+  dmg: 'data/mods/gen2/scripts.ts:703:27',
 });
 
-const QKC = {key: 'sim/battle.ts:1802:49', value: MAX};
+const QKC = {key: 'sim/battle.ts:1813:49', value: MAX};
 const QKCs = (n: number) => Array(n).fill(QKC);
-const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:459:66', value});
+const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:458:66', value});
 const PROC_SEC = SECONDARY(MIN);
 const SLP = (n: number) =>
   ({key: 'data/mods/gen2/conditions.ts:37:33', value: ranged(n, 8 - 2) - 1});
 const DISABLE_DURATION = (n: number) =>
-  ({key: 'data/mods/gen3/moves.ts:231:17', value: ranged(n - 2, 6) - 1});
+  ({key: 'data/mods/gen3/moves.ts:208:17', value: ranged(n - 2, 6) - 1});
 const PAR_CANT = {key: 'data/mods/gen2/conditions.ts:21:13', value: ranged(63, 256) - 1};
 const PAR_CAN = {...PAR_CANT, value: PAR_CANT.value + 1};
 const FRZ = SECONDARY(ranged(25, 256) - 1);
@@ -380,8 +380,7 @@ describe('Gen 2', () => {
     }
     // beforeTurnMove
     {
-      const NOP = TIE(2);
-      const battle = startBattle([QKC, NOP, TIE(1), QKC], [
+      const battle = startBattle([QKC, TIE(1), QKC], [
         {species: 'Chansey', evs, moves: ['Counter']},
       ], [
         {species: 'Chansey', evs, moves: ['Mirror Coat']},
@@ -1142,7 +1141,7 @@ describe('Gen 2', () => {
 
   test('Flinch effect', () => {
     const item = 'Kings Rock';
-    const hit3 = {key: 'data/mods/gen2/scripts.ts:262:26', value: 0x60000000};
+    const hit3 = {key: 'data/mods/gen2/scripts.ts:261:26', value: 0x60000000};
     const rock = SECONDARY(ranged(30, 256) - 1);
     const battle = startBattle([
       QKC, NO_CRIT, MIN_DMG, QKC, NO_CRIT, MAX_DMG, SLP(8),
@@ -1545,7 +1544,7 @@ describe('Gen 2', () => {
   });
 
   test('MultiHit effect', () => {
-    const hit3 = {key: 'data/mods/gen2/scripts.ts:262:26', value: 0x60000000};
+    const hit3 = {key: 'data/mods/gen2/scripts.ts:261:26', value: 0x60000000};
     const hit5 = {...hit3, value: MAX};
     const battle = startBattle([
       QKC, HIT, hit3, NO_CRIT, MIN_DMG, NO_CRIT, MAX_DMG, CRIT, MIN_DMG,
@@ -1637,7 +1636,7 @@ describe('Gen 2', () => {
   });
 
   test('TripleKick effect', () => {
-    const hit2 = {key: 'data/mods/gen2/scripts.ts:264:26', value: ranged(2, 3 + 1)};
+    const hit2 = {key: 'data/mods/gen2/scripts.ts:263:26', value: ranged(2, 3 + 1)};
     const hit3 = {...hit2, value: MAX};
     const battle = startBattle([
       QKC, HIT, hit2, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG,
@@ -2223,7 +2222,7 @@ describe('Gen 2', () => {
   });
 
   test('Paralyze effect', () => {
-    const curse = {key: 'data/mods/gen2/scripts.ts:436:59', value: 0};
+    const curse = {key: 'data/mods/gen2/scripts.ts:435:59', value: 0};
     const battle = startBattle([
       QKC, MISS, QKC, PAR_CAN, HIT, QKC, PAR_CANT,	QKC, HIT, PAR_CAN,
       QKC, QKC, HIT, QKC, QKC, HIT,	QKC, PAR_CAN, QKC, PAR_CAN, curse, QKC,
@@ -2418,7 +2417,7 @@ describe('Gen 2', () => {
   test('TriAttack effect', () => {
     const proc = SECONDARY(ranged(51, 256) - 1);
     const no_proc = {...proc, value: proc.value + 1};
-    const par = {key: 'data/mods/gen2/moves.ts:928:49', value: ranged(1, 3)};
+    const par = {key: 'data/mods/gen2/moves.ts:760:27', value: ranged(1, 3)};
     const frz = {...par, value: ranged(2, 3)};
     const brn = {...par, value: ranged(3, 3)};
     const battle = startBattle([
@@ -3904,6 +3903,7 @@ describe('Gen 2', () => {
       '|-activate|p2a: Cleffa|move: Clamp|[of] p1a: Scizor',
       '|move|p2a: Cleffa|Substitute|p2a: Cleffa',
       '|-start|p2a: Cleffa|Substitute',
+      '|-end|p2a: Cleffa|Clamp|[partiallytrapped]|[silent]',
       '|-damage|p2a: Cleffa|175/303',
       '|turn|8',
       '|move|p1a: Scizor|Clamp|p2a: Cleffa',
@@ -4277,7 +4277,7 @@ describe('Gen 2', () => {
   });
 
   test('Psywave effect', () => {
-    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:571:16', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:457:16', value: MAX};
     const PSY_MIN = {...PSY_MAX, value: MIN};
     const battle = startBattle([QKC, HIT, PSY_MAX, HIT, PSY_MIN, QKC], [
       {species: 'Gengar', evs, level: 59, moves: ['Psywave']},
@@ -4338,7 +4338,7 @@ describe('Gen 2', () => {
   });
 
   test('Disable effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:767:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, HIT, DISABLE_DURATION(3), QKC, HIT,
       SLP(2), proc, QKC, HIT, DISABLE_DURATION(3), QKC,
@@ -4386,7 +4386,7 @@ describe('Gen 2', () => {
       '|move|p2a: Porygon2|Splash|p2a: Porygon2|[from] Sleep Talk',
       '|-nothing',
       '|-fail|p2a: Porygon2',
-      '|-end|p2a: Porygon2|move: Disable',
+      '|-end|p2a: Porygon2|Disable',
       '|turn|4',
       '|move|p1a: Hypno|Disable|p2a: Porygon2',
       '|-fail|p2a: Porygon2',
@@ -4984,7 +4984,7 @@ describe('Gen 2', () => {
   });
 
   test('Rest effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:767:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, QKC, SLP(8), NO_CRIT, MIN_DMG, QKC, proc, QKC, QKC, QKC, QKC,
     ], [
@@ -5306,6 +5306,7 @@ describe('Gen 2', () => {
       '|-start|p1a: Donphan|move: Leech Seed',
       '|turn|4',
       '|move|p2a: Gengar|Leech Seed|p1a: Donphan',
+      '|-fail|p1a: Donphan',
       '|move|p1a: Donphan|Night Shade|p2a: Gengar',
       '|-end|p2a: Gengar|Substitute',
       '|-damage|p1a: Donphan|336/383|[from] Leech Seed|[of] p2a: Gengar',
@@ -5821,7 +5822,7 @@ describe('Gen 2', () => {
       battle.makeChoices('move 1', 'move 1');
       expect(battle.p1.pokemon[0].hp).toBe(chansey -= 20);
 
-      expect(choices(battle, 'p1')).toEqual(['move 1']);
+      expect(choices(battle, 'p1')).toEqual(['switch 2', 'move 1']);
 
       battle.makeChoices('move 1', 'move 1');
       expect(battle.p1.pokemon[0].hp).toBe(chansey -= 20);
@@ -6375,7 +6376,7 @@ describe('Gen 2', () => {
   });
 
   test('Conversion effect', () => {
-    const proc = {key: 'data/mods/gen3/moves.ts:151:22', value: ranged(0, 2)};
+    const proc = {key: 'data/mods/gen3/moves.ts:133:22', value: ranged(0, 2)};
     const battle = startBattle([QKC, proc, QKC], [
       {species: 'Porygon', evs, moves: ['Conversion', 'Sharpen']},
     ], [
@@ -6394,7 +6395,7 @@ describe('Gen 2', () => {
   });
 
   test('Conversion2 effect', () => {
-    const proc = {key: 'data/mods/gen3/moves.ts:175:28', value: MAX};
+    const proc = {key: 'data/mods/gen3/moves.ts:157:28', value: MAX};
     const battle = startBattle([QKC, proc, QKC], [
       {species: 'Porygon2', evs, moves: ['Conversion2']},
     ], [
@@ -6841,7 +6842,7 @@ describe('Gen 2', () => {
     }
     // Non-Ghost
     {
-      const curse = {key: 'data/mods/gen2/scripts.ts:436:59', value: 0};
+      const curse = {key: 'data/mods/gen2/scripts.ts:435:59', value: 0};
       const battle = startBattle([QKC, QKC, QKC, QKC, QKC, curse, QKC, curse, QKC, curse, QKC], [
         {species: 'Snorlax', evs, moves: ['Swords Dance', 'Iron Defense', 'Curse']},
       ], [
@@ -7006,7 +7007,7 @@ describe('Gen 2', () => {
   });
 
   test('Spite effect', () => {
-    const spite2 = {key: 'data/mods/gen3/moves.ts:655:22', value: ranged(0, 4)};
+    const spite2 = {key: 'data/mods/gen3/moves.ts:552:22', value: ranged(0, 4)};
     const spite3 = {...spite2, value: ranged(1, 4)};
     const battle = startBattle([
       QKC, spite2, MISS, QKC, spite2, MISS, QKC, spite3, MISS, QKC, spite2, QKC,
@@ -7505,7 +7506,7 @@ describe('Gen 2', () => {
   });
 
   test('Rollout effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:767:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7717,7 +7718,7 @@ describe('Gen 2', () => {
   });
 
   test('FuryCutter effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:767:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:619:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7814,7 +7815,7 @@ describe('Gen 2', () => {
   });
 
   test('Attract effect', () => {
-    const can = {key: 'data/moves.ts:771:14', value: MAX};
+    const can = {key: 'data/moves.ts:745:14', value: MAX};
     const cant = {...can, value: MIN};
     const battle = startBattle([QKC, QKC, QKC, QKC, QKC, cant, QKC, can, QKC, QKC], [
       {species: 'Smoochum', evs, moves: ['Attract', 'Splash']},
@@ -7896,7 +7897,7 @@ describe('Gen 2', () => {
   });
 
   test('SleepTalk effect', () => {
-    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:767:40', value});
+    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:619:40', value});
     const moves = ['Sleep Talk', 'Vital Throw', 'Razor Wind', 'Metronome'];
     const battle = startBattle([
       QKC, SLP(5), QKC, SLP_TLK(MAX), QKC, SLP_TLK(MIN), QKC, SLP_TLK(MAX),
@@ -8126,7 +8127,7 @@ describe('Gen 2', () => {
   });
 
   test('Present effect', () => {
-    const present = {key: 'data/moves.ts:14438:22', value: ranged(1, 10) - 1};
+    const present = {key: 'data/moves.ts:13931:22', value: ranged(1, 10) - 1};
     const present40 = {...present, value: ranged(6, 10) - 1};
     const present120 = {...present, value: ranged(10, 10) - 1};
     const battle = startBattle([
@@ -8333,7 +8334,7 @@ describe('Gen 2', () => {
   });
 
   test('Magnitude effect', () => {
-    const mag8 = {key: 'data/moves.ts:11305:19', value: ranged(85, 100) - 1};
+    const mag8 = {key: 'data/moves.ts:10898:19', value: ranged(85, 100) - 1};
     const mag5 = {...mag8, value: ranged(15, 100) - 1};
     const battle = startBattle([
       QKC, mag8, NO_CRIT, MIN_DMG, QKC, mag5, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG, QKC,
@@ -8465,7 +8466,7 @@ describe('Gen 2', () => {
 
   test('Encore effect', () => {
     const encore = (n: number) =>
-      ({key: 'data/mods/gen2/moves.ts:190:17', value: ranged(n - 3, 7 - 3) - 1});
+      ({key: 'data/mods/gen3/moves.ts:257:17', value: ranged(n - 3, 7 - 3) - 1});
 
     const battle = startBattle([
       QKC, encore(3), QKC, encore(3), encore(3), QKC, QKC, encore(3), QKC,
@@ -9030,7 +9031,7 @@ describe('Gen 2', () => {
   });
 
   test('FutureSight effect', () => {
-    const hit = {key: 'data/mods/gen4/scripts.ts:171:43', value: 0xE6666667 - 1};
+    const hit = {key: 'data/mods/gen4/scripts.ts:192:43', value: 0xE6666667 - 1};
     const miss = {...hit, value: hit.value + 1};
     const band = {key: 'data/mods/gen2/items.ts:60:13', value: ranged(30, 256) - 1};
     const battle = startBattle([

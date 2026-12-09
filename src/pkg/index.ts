@@ -152,6 +152,11 @@ export namespace Gen1 {
     /** Returns the value Pokémon's current `boost`. */
     boost(boost: BoostID): number;
     /**
+     * The identifier of the active Pokémon's currently disabled move, if any
+     * (tracked separately from the disabled move slot).
+     */
+    disabled?: ID;
+    /**
      * The Pokémon's move slots (which may differ from its original stored
      * moves).
      */

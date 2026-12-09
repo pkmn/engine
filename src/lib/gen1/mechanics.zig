@@ -111,13 +111,7 @@ fn selectMove(
     const stored = side.stored();
 
     assert(!isForced(side.active) or
-        (showdown and battle.foe(player).active.volatiles.Binding) or
         (choice.type == .Move and choice.data == @intFromBool(showdown)));
-
-    // Pokémon Showdown's maybeLocked suppresses hard locks while trapped, allowing switches
-    if (showdown and choice.type == .Switch and battle.foe(player).active.volatiles.Binding) {
-        return null;
-    }
 
     // pre-battle menu
     if (volatiles.Recharging) {
@@ -140,37 +134,30 @@ fn selectMove(
 
     // pre-move select
     if (Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP) or volatiles.Bide) {
-        assert(showdown or choice.data == 0);
-        if (showdown) {
-            if (volatiles.Bide and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-            saveMove(battle, player, choice);
+        assert(choice.data == @intFromBool(showdown));
+        if (showdown and volatiles.Bide and battle.foe(player).active.volatiles.Binding) {
+            skip_turn.* = true;
         }
         return null;
     }
     if (volatiles.Binding) {
-        if (!showdown) {
-            assert(choice.data == 0);
-            // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
-            if (foe_choice.type == .Switch) {
-                const last = side.active.move(battle.lastMove(player).index);
-                if (last.id == .Metronome) side.last_selected_move = last.id;
-                if (last.id == .MirrorMove) {
-                    if (!pkmn.options.mod) return .Error;
-                    side.last_selected_move = last.id;
-                }
+        assert(choice.data == @intFromBool(showdown));
+        // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
+        if (foe_choice.type == .Switch) {
+            const last = side.active.move(battle.lastMove(player).index);
+            if (last.id == .Metronome) side.last_selected_move = last.id;
+            if (!showdown and last.id == .MirrorMove) {
+                if (!pkmn.options.mod) return .Error;
+                side.last_selected_move = last.id;
             }
         }
         return null;
     }
 
     if (battle.foe(player).active.volatiles.Binding) {
+        assert(choice.data == @intFromBool(showdown));
         skip_turn.* = true;
-        if (showdown) {
-            saveMove(battle, player, choice);
-        } else {
-            assert(choice.data == 0);
-            side.last_selected_move = .SKIP_TURN;
-        }
+        side.last_selected_move = .SKIP_TURN;
         return null;
     }
 
@@ -230,6 +217,7 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
     active.species = incoming.species;
     active.types = incoming.types;
     active.boosts = .{};
+    active.disabled = .None;
     active.volatiles = .{};
     active.moves = incoming.moves;
 
@@ -277,11 +265,6 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
     const spe1 = battle.side(.P1).active.stats.spe;
     const spe2 = battle.side(.P2).active.stats.spe;
     if (spe1 == spe2) {
-        // Pokémon Showdown's beforeTurnCallback shenanigans
-        if (showdown and !double_switch and m1 == .Counter and m2 == .Counter) {
-            battle.rng.advance(1);
-        }
-
         const p1 = try Rolls.speedTie(battle, options);
         if (!showdown) return if (p1) .P1 else .P2;
 
@@ -377,12 +360,8 @@ fn executeMove(
         return null;
     }
 
-    // This is the correct place to check for SKIP_TURN and abort early, however since Pokémon
-    // Showdown overwrites the SKIP_TURN sentinel with its botched move select we need to add an
-    // additional skip boolean to accomplish the same thing in the Binding check of BeforeMove
     if (side.last_selected_move == .SKIP_TURN) {
-        assert(!showdown);
-        if (battle.foe(player).active.volatiles.Binding) {
+        if (!showdown and battle.foe(player).active.volatiles.Binding) {
             try options.log.cant(.{ battle.active(player), .Bound });
         }
         return null;
@@ -390,8 +369,6 @@ fn executeMove(
 
     assert(choice.type == .Move);
     var mslot: u4 = @intCast(choice.data);
-    // Sadly, we can't even check `Move.get(side.last_selected_move).effect == .Binding` here
-    // because Pokémon Showdown's Mirror Move implementation clobbers side.last_selected_move
     var auto = showdown and side.last_selected_move != .None;
 
     // GLITCH: Freeze top move selection desync & PP underflow shenanigans
@@ -419,8 +396,7 @@ fn executeMove(
             }
         }
     } else if (showdown and side.last_selected_move != .Struggle) {
-        // Incorrect mslot with Pokémon Showdown choice semantics (e.g. Charging or maybeLocked
-        // during Binding) so we need to recover from index
+        // Pokémon Showdown tracks the last selected move slot separately from the choice index
         mslot = @intCast(battle.lastMove(player).index);
     }
 
@@ -434,24 +410,19 @@ fn executeMove(
         .err => return .Error,
     }
 
-    // Pokémon Showdown incorrectly implements PP deduction when handling forced moves (Hyper Beam
-    // automatic selection glitch or partial trapping switch-out) - if the move was proced due to
-    // Metronome / Mirror Move it either subtracts from that move's slot if present or skips PP
-    // deduction entirely...
-    if (showdown and !skip_pp and (side.last_selected_move == .HyperBeam or
-        Move.get(side.last_selected_move).effect == .Binding) and
-        side.last_selected_move != side.active.move(mslot).id)
+    // Pokémon Showdown's Desync Clause Mod: if an unlocked move does not match the move in
+    // lastSelectedMoveSlot (e.g. thawed after switching, Mirror Move + Binding switch-out, or
+    // Metronome/Mirror Move + Hyper Beam auto-selection), deduct PP (unless two-turn) and abort
+    if (showdown and !skip_can and !skip_pp and side.last_selected_move != .Struggle and
+        !side.active.volatiles.Charging and !side.active.volatiles.Binding and
+        side.last_selected_move != side.active.moves[mslot - 1].id)
     {
-        const has_move = has_move: {
-            for (side.active.moves, 0..) |m, i| {
-                if (m.id == side.last_selected_move) {
-                    mslot = @intCast(i + 1);
-                    break :has_move true;
-                }
-            }
-            break :has_move false;
-        };
-        if (!has_move) skip_pp = true;
+        if (side.active.moves[mslot - 1].id != .None and
+            Move.get(side.last_selected_move).effect != .Charge)
+        {
+            decrementPP(side, mslot, true);
+        }
+        return null;
     }
 
     const can = skip_can or
@@ -542,6 +513,7 @@ fn beforeMove(
 
         if (volatiles.disable_duration == 0) {
             volatiles.disable_move = 0;
+            active.disabled = .None;
             try log.end(.{ ident, .Disable });
         }
     }
@@ -550,7 +522,7 @@ fn beforeMove(
 
     // This can only happen if a Pokémon started the battle frozen/sleeping and was thawed/woken
     // before the side had a selected a move - we simply need to assume this leads to a desync
-    if (side.last_selected_move == .None) {
+    if (!showdown and side.last_selected_move == .None) {
         assert(!pkmn.options.mod);
         return .err;
     }
@@ -818,7 +790,8 @@ fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
 
     active.move(mslot).pp = @as(u6, @intCast(active.move(mslot).pp)) +% 1;
     // GLITCH: No check for Transform means an empty/incorrect stored slot can get incremented
-    if (showdown and volatiles.Transform) return;
+    // (Pokémon Showdown skips incrementing stored PP if the slot was empty before Transform)
+    if (showdown and volatiles.Transform and side.stored().moves[mslot - 1].id == .None) return;
 
     const n = options.calc.overridden(player, .pp) orelse 1;
     if (volatiles.Transform and !options.chance.pp(player, n)) return;
@@ -1231,9 +1204,9 @@ fn specialDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
         .DragonRage => 40,
         // GLITCH: if power = 0 then a desync occurs (or a miss on Pokémon Showdown)
         .Psywave => power: {
-            const max: u8 = @intCast(@as(u16, side.stored().level) * 3 / 2);
+            const max: u8 = @truncate(@as(u16, side.stored().level) * 3 / 2);
             // GLITCH: Psywave infinite glitch loop
-            if (!pkmn.options.mod and max <= 1) return .Error;
+            if (max <= 1) return if (pkmn.options.mod) null else .Error;
             break :power try Rolls.psywave(battle, player, max, options);
         },
         else => unreachable,
@@ -1454,9 +1427,9 @@ fn moveHit(
         assert(!overwritten or (0 < state and state <= 255 and !side.active.volatiles.Bide));
 
         var accuracy: u16 = if (overwritten) state else move.accuracy;
-        var boost = BOOSTS[@as(u4, @intCast(@as(i8, side.active.boosts.accuracy) + 6))];
+        var boost = BOOSTS[@as(u4, @intCast(@as(i8, side.active.boosts.accuracy()) + 6))];
         accuracy = accuracy * boost[0] / boost[1];
-        boost = BOOSTS[@as(u4, @intCast(@as(i8, -foe.active.boosts.evasion) + 6))];
+        boost = BOOSTS[@as(u4, @intCast(@as(i8, -foe.active.boosts.evasion()) + 6))];
         accuracy = accuracy * boost[0] / boost[1];
         accuracy = @min(255, @max(1, accuracy));
 
@@ -1539,6 +1512,7 @@ fn faint(battle: anytype, player: Player, done: bool, cap: bool, options: anytyp
     // anyway. However, we would like to ensure the battle state presented to the players at each
     // decision point is consistent so we avoid "optimizing" this out
     // (we do always need to clear status though for Pokémon Showdown's Sleep/Freeze Clause Mod)
+    side.active.disabled = .None;
     side.active.volatiles = .{};
     side.last_used_move = .None;
     foe.last_used_move = .None;
@@ -1693,15 +1667,13 @@ fn checkEBC(battle: anytype) bool {
 }
 
 fn disabled(side: *Side, ident: ID, options: anytype) !bool {
-    if (side.active.volatiles.disable_move != 0) {
-        // A Pokémon that transforms after being disabled may end up with less move slots
-        const m = side.active.moves[side.active.volatiles.disable_move - 1].id;
-        // side.last_selected_move can be Struggle here on Pokemon Showdown we need an extra check
-        const last = if (showdown and m == .Bide and side.active.volatiles.Bide)
-            m
+    if (side.active.disabled != .None) {
+        assert(side.active.volatiles.disable_move != 0);
+        const last = if (showdown and side.active.volatiles.Bide)
+            .Bide
         else
             side.last_selected_move;
-        if (m != .None and m == last) {
+        if (side.active.disabled == last) {
             side.active.volatiles.Charging = false;
             try options.log.cant(.{ ident, .Disable, last });
             return true;
@@ -1712,7 +1684,7 @@ fn disabled(side: *Side, ident: ID, options: anytype) !bool {
 
 fn buildRage(battle: anytype, who: Player, options: anytype) !void {
     const side = battle.side(who);
-    if (side.active.volatiles.Rage and side.active.boosts.atk < 6) {
+    if (side.active.volatiles.Rage and side.active.boosts.atk() < 6) {
         try Effects.boost(battle, who, Move.get(.Rage), options);
     }
 }
@@ -1904,7 +1876,7 @@ pub const Effects = struct {
         // Pokémon Showdown handles hit/miss earlier in doMove
         if (!showdown and !try checkHit(battle, player, move, options)) return null;
 
-        if (volatiles.disable_move != 0) {
+        if (!showdown and volatiles.disable_move != 0) {
             try options.log.fail(.{ foe_ident, .None });
             return null;
         }
@@ -1927,6 +1899,8 @@ pub const Effects = struct {
             // GLITCH: Transform + Mirror Move / Metronome PP softlock
             return .Error;
         }
+        // Pokémon Showdown's addVolatile('disable') returns false without emitting |-fail|
+        if (showdown and volatiles.disable_move != 0) return null;
 
         volatiles.disable_move =
             @intCast(try Rolls.moveSlot(battle, player, &foe.active.moves, n, options));
@@ -1934,6 +1908,7 @@ pub const Effects = struct {
         options.chance.observe(.disable, player.foe(), .started);
 
         const id = foe.active.move(volatiles.disable_move).id;
+        foe.active.disabled = id;
         try options.log.start(.{ foe_ident, .Disable, id });
         return null;
     }
@@ -2037,8 +2012,10 @@ pub const Effects = struct {
         if (showdown) {
             for (&battle.sides, 0..) |*s, i| {
                 const p: Player = @fromBackingInt(@intCast(i));
-                // Pokémon Showdown incorrectly does not prevent sleep/freeze from moving
                 if (p != player and Status.any(s.stored().status)) {
+                    if (Status.is(s.stored().status, .FRZ) or Status.is(s.stored().status, .SLP)) {
+                        s.last_selected_move = .SKIP_TURN;
+                    }
                     try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                     s.stored().status = 0;
                     options.chance.haze(.sleep, p);
@@ -2128,36 +2105,15 @@ pub const Effects = struct {
         var side = battle.side(player);
         var foe = battle.foe(player);
 
-        // Pokémon Showdown incorrectly requires the user to have Mimic (but not necessarily at
-        // mslot). In reality, Mimic can also be called via Metronome or Mirror Move
-        assert(showdown or side.active.move(mslot).id == .Mimic or
+        assert(side.active.move(mslot).id == .Mimic or
             side.active.move(mslot).id == .Metronome or
             side.active.move(mslot).id == .MirrorMove);
-
-        // Pokémon Showdown incorrectly replaces the existing Mimic's slot instead of mslot
-        var oslot = mslot;
-        if (showdown) {
-            const has_mimic = has_mimic: {
-                for (side.active.moves, 0..) |m, i| {
-                    if (m.id == .Mimic) {
-                        oslot = @intCast(i + 1);
-                        break :has_mimic true;
-                    }
-                }
-                break :has_mimic false;
-            };
-            if (!has_mimic) {
-                // Invulnerable foes or 1/256 miss can trigger |-miss| instead of |-fail|
-                if (!try checkHit(battle, player, move, options)) return;
-                return options.log.fail(.{ battle.active(player.foe()), .None });
-            }
-        }
         if (!try checkHit(battle, player, move, options)) return;
 
         const rslot = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, options);
-        side.active.move(oslot).id = foe.active.move(rslot).id;
+        side.active.move(mslot).id = foe.active.move(rslot).id;
 
-        try options.log.start(.{ battle.active(player), .Mimic, side.active.move(oslot).id });
+        try options.log.start(.{ battle.active(player), .Mimic, side.active.move(mslot).id });
     }
 
     fn mist(battle: anytype, player: Player, options: anytype) !void {
@@ -2471,13 +2427,15 @@ pub const Effects = struct {
 
         switch (move.effect) {
             .AttackUp1, .AttackUp2, .Rage => {
-                assert(boosts.atk >= -6 and boosts.atk <= 6);
-                if (boosts.atk == 6) return log.fail(.{ ident, .None });
+                var val = boosts.atk();
+                assert(val >= -6 and val <= 6);
+                if (val == 6) return log.fail(.{ ident, .None });
                 const n: u2 = if (move.effect == .AttackUp2) 2 else 1;
-                boosts.atk = @as(i4, @intCast(@min(6, @as(i8, boosts.atk) + n)));
+                val = @intCast(@min(6, @as(i8, val) + n));
+                boosts.set(.atk, val);
                 const reason: Boost = if (move.effect == .Rage) .Rage else .Attack;
                 if (stats.atk == MAX_STAT_VALUE) {
-                    boosts.atk -= 1;
+                    boosts.set(.atk, val - 1);
                     if (showdown) {
                         try log.boost(.{ ident, reason, n });
                         try log.boost(.{ ident, .Attack, -1 });
@@ -2485,7 +2443,7 @@ pub const Effects = struct {
                     }
                     return log.fail(.{ ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.atk) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, side).atk;
                 stats.atk = @min(MAX_STAT_VALUE, stat * mod[0] / mod[1]);
                 try log.boost(.{ ident, reason, n });
@@ -2493,47 +2451,53 @@ pub const Effects = struct {
                 if (showdown and move.effect == .Rage) return;
             },
             .DefenseUp1, .DefenseUp2 => {
-                assert(boosts.def >= -6 and boosts.def <= 6);
-                if (boosts.def == 6) return log.fail(.{ ident, .None });
+                var val = boosts.def();
+                assert(val >= -6 and val <= 6);
+                if (val == 6) return log.fail(.{ ident, .None });
                 const n: u2 = if (move.effect == .DefenseUp2) 2 else 1;
-                boosts.def = @intCast(@min(6, @as(i8, boosts.def) + n));
+                val = @intCast(@min(6, @as(i8, val) + n));
+                boosts.set(.def, val);
                 if (stats.def == MAX_STAT_VALUE) {
-                    boosts.def -= 1;
+                    boosts.set(.def, val - 1);
                     if (showdown) {
                         try log.boost(.{ ident, .Defense, n });
                         try log.boost(.{ ident, .Defense, -1 });
                     }
                     return log.fail(.{ ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.def) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, side).def;
                 stats.def = @min(MAX_STAT_VALUE, stat * mod[0] / mod[1]);
                 try log.boost(.{ ident, .Defense, n });
             },
             .SpeedUp2 => {
-                assert(boosts.spe >= -6 and boosts.spe <= 6);
-                if (boosts.spe == 6) return log.fail(.{ ident, .None });
-                boosts.spe = @intCast(@min(6, @as(i8, boosts.spe) + 2));
+                var val = boosts.spe();
+                assert(val >= -6 and val <= 6);
+                if (val == 6) return log.fail(.{ ident, .None });
+                val = @intCast(@min(6, @as(i8, val) + 2));
+                boosts.set(.spe, val);
                 if (stats.spe == MAX_STAT_VALUE) {
-                    boosts.spe -= 1;
+                    boosts.set(.spe, val - 1);
                     if (showdown) {
                         try log.boost(.{ ident, .Speed, 2 });
                         try log.boost(.{ ident, .Speed, -1 });
                     }
                     return log.fail(.{ ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.spe) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, side).spe;
                 stats.spe = @min(MAX_STAT_VALUE, stat * mod[0] / mod[1]);
                 try log.boost(.{ ident, .Speed, 2 });
             },
             .SpecialUp1, .SpecialUp2 => {
-                assert(boosts.spc >= -6 and boosts.spc <= 6);
-                if (boosts.spc == 6) return log.fail(.{ ident, .None });
+                var val = boosts.spc();
+                assert(val >= -6 and val <= 6);
+                if (val == 6) return log.fail(.{ ident, .None });
                 const n: u2 = if (move.effect == .SpecialUp2) 2 else 1;
-                boosts.spc = @intCast(@min(6, @as(i8, boosts.spc) + n));
+                val = @intCast(@min(6, @as(i8, val) + n));
+                boosts.set(.spc, val);
                 if (stats.spc == MAX_STAT_VALUE) {
-                    boosts.spc -= 1;
+                    boosts.set(.spc, val - 1);
                     if (showdown) {
                         try log.boost(.{ ident, .SpecialAttack, n });
                         try log.boost(.{ ident, .SpecialAttack, -1 });
@@ -2542,16 +2506,17 @@ pub const Effects = struct {
                     }
                     return log.fail(.{ ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.spc) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, side).spc;
                 stats.spc = @min(MAX_STAT_VALUE, stat * mod[0] / mod[1]);
                 try log.boost(.{ ident, .SpecialAttack, n });
                 try log.boost(.{ ident, .SpecialDefense, n });
             },
             .EvasionUp1 => {
-                assert(boosts.evasion >= -6 and boosts.evasion <= 6);
-                if (boosts.evasion == 6) return log.fail(.{ ident, .None });
-                boosts.evasion = @intCast(@min(6, @as(i8, boosts.evasion) + 1));
+                const val = boosts.evasion();
+                assert(val >= -6 and val <= 6);
+                if (val == 6) return log.fail(.{ ident, .None });
+                boosts.set(.evasion, @intCast(@min(6, @as(i8, val) + 1)));
                 try log.boost(.{ ident, .Evasion, 1 });
             },
             else => unreachable,
@@ -2583,64 +2548,72 @@ pub const Effects = struct {
 
         switch (move.effect) {
             .AttackDown1, .AttackDownChance => {
-                assert(boosts.atk >= -6 and boosts.atk <= 6);
-                if (boosts.atk == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                boosts.atk = @intCast(@max(-6, @as(i8, boosts.atk) - 1));
+                var val = boosts.atk();
+                assert(val >= -6 and val <= 6);
+                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
+                val = @intCast(@max(-6, @as(i8, val) - 1));
+                boosts.set(.atk, val);
                 if (stats.atk == 1) {
-                    boosts.atk += 1;
+                    boosts.set(.atk, val + 1);
                     if (showdown) {
                         try log.boost(.{ foe_ident, .Attack, -1 });
                         try log.boost(.{ foe_ident, .Attack, 1 });
                     }
                     return log.fail(.{ foe_ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.atk) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, foe).atk;
                 stats.atk = @max(1, stat * mod[0] / mod[1]);
                 try log.boost(.{ foe_ident, .Attack, -1 });
             },
             .DefenseDown1, .DefenseDown2, .DefenseDownChance => {
-                assert(boosts.def >= -6 and boosts.def <= 6);
-                if (boosts.def == -6) return if (fail) try log.fail(.{ foe_ident, .None });
+                var val = boosts.def();
+                assert(val >= -6 and val <= 6);
+                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
                 const n: u2 = if (move.effect == .DefenseDown2) 2 else 1;
-                boosts.def = @intCast(@max(-6, @as(i8, boosts.def) - n));
+                val = @intCast(@max(-6, @as(i8, val) - n));
+                boosts.set(.def, val);
                 if (stats.def == 1) {
-                    boosts.def += 1;
+                    boosts.set(.def, val + 1);
                     if (showdown) {
                         try log.boost(.{ foe_ident, .Defense, -@as(i8, n) });
                         try log.boost(.{ foe_ident, .Defense, 1 });
                     }
                     return log.fail(.{ foe_ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.def) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, foe).def;
                 stats.def = @max(1, stat * mod[0] / mod[1]);
                 try log.boost(.{ foe_ident, .Defense, -@as(i8, n) });
             },
             .SpeedDown1, .SpeedDownChance => {
-                assert(boosts.spe >= -6 and boosts.spe <= 6);
-                if (boosts.spe == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                boosts.spe = @intCast(@max(-6, @as(i8, boosts.spe) - 1));
+                var val = boosts.spe();
+                assert(val >= -6 and val <= 6);
+                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
+                val = @intCast(@max(-6, @as(i8, val) - 1));
+                boosts.set(.spe, val);
                 if (stats.spe == 1) {
-                    boosts.spe += 1;
+                    boosts.set(.spe, val + 1);
                     if (showdown) {
                         try log.boost(.{ foe_ident, .Speed, -1 });
                         try log.boost(.{ foe_ident, .Speed, 1 });
                     }
                     return log.fail(.{ foe_ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.spe) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, foe).spe;
                 stats.spe = @max(1, stat * mod[0] / mod[1]);
                 try log.boost(.{ foe_ident, .Speed, -1 });
-                assert(boosts.spe >= -6);
+                assert(val >= -6);
             },
             .SpecialDownChance => {
-                assert(boosts.spc >= -6 and boosts.spc <= 6);
-                if (boosts.spc == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                boosts.spc = @intCast(@max(-6, @as(i8, boosts.spc) - 1));
+                var val = boosts.spc();
+                assert(val >= -6 and val <= 6);
+                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
+                val = @intCast(@max(-6, @as(i8, val) - 1));
+                boosts.set(.spc, val);
                 if (stats.spc == 1) {
-                    boosts.spc += 1;
+                    boosts.set(.spc, val + 1);
                     if (showdown) {
                         try log.boost(.{ foe_ident, .SpecialAttack, -1 });
                         try log.boost(.{ foe_ident, .SpecialAttack, 1 });
@@ -2649,16 +2622,17 @@ pub const Effects = struct {
                     }
                     return log.fail(.{ foe_ident, .None });
                 }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, boosts.spc) + 6))];
+                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
                 const stat = unmodifiedStats(battle, foe).spc;
                 stats.spc = @max(1, stat * mod[0] / mod[1]);
                 try log.boost(.{ foe_ident, .SpecialAttack, -1 });
                 try log.boost(.{ foe_ident, .SpecialDefense, -1 });
             },
             .AccuracyDown1 => {
-                assert(boosts.accuracy >= -6 and boosts.accuracy <= 6);
-                if (boosts.accuracy == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                boosts.accuracy = @intCast(@max(-6, @as(i8, boosts.accuracy) - 1));
+                const val = boosts.accuracy();
+                assert(val >= -6 and val <= 6);
+                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
+                boosts.set(.accuracy, @intCast(@max(-6, @as(i8, val) - 1)));
                 try log.boost(.{ foe_ident, .Accuracy, -1 });
             },
             else => unreachable,
@@ -2697,6 +2671,7 @@ fn clearVolatiles(battle: anytype, who: Player, options: anytype) !void {
     if (volatiles.disable_move != 0) {
         volatiles.disable_move = 0;
         volatiles.disable_duration = 0;
+        side.active.disabled = .None;
         options.chance.haze(.disable, who);
         try log.end(.{ ident, .DisableSilent });
     }
@@ -3154,7 +3129,7 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             // we simply repurpose Move with no move slot, even though pedantically this is not
             // strictly correct as the player would not have been presented the option to move or
             // switch at all
-            if (isForced(active) and (!showdown or !foe.active.volatiles.Binding)) {
+            if (isForced(active)) {
                 out[n] = .{ .type = .Move, .data = @intFromBool(showdown) };
                 n += 1;
                 return n;
@@ -3168,40 +3143,15 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
                 n += 1;
             }
 
-            const limited = active.volatiles.Bide or (!showdown and active.volatiles.Binding);
-            // On the cartridge, all of these happen after "FIGHT" (indicating you are not
-            // switching) but before you are allowed to select a move. Pokémon Showdown instead
-            // disables all other moves in the case of Bide or requires you to select a move
-            // normally if sleeping/frozen/bound/binding
-            if (!showdown and (limited or foe.active.volatiles.Binding or
-                Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP)))
+            // All of these happen after "FIGHT" (indicating you are not switching) but before you
+            // are allowed to select a move (Pokémon Showdown presents a single semi-locked/Fight
+            // move option, represented as 'move 1' in compatibility mode)
+            if (active.volatiles.Bide or active.volatiles.Binding or foe.active.volatiles.Binding or
+                Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP))
             {
-                out[n] = .{ .type = .Move, .data = 0 };
+                out[n] = .{ .type = .Move, .data = @intFromBool(showdown) };
                 n += 1;
                 return n;
-            }
-
-            slot = 1;
-            // Pokémon Showdown handles Bide by checking if it is present in the Pokémon's moveset
-            // (which means Bide called via Metronome / Mirror Move will not result in forcing the
-            // subsequent use unless the user also had Bide in their moveset) and disabling all
-            // other moves
-            if (limited) {
-                assert(showdown);
-                assert(active.volatiles.Bide);
-                assert(side.last_selected_move != .None);
-                while (slot <= 4) : (slot += 1) {
-                    const m = active.moves[slot - 1];
-                    if (m.id == .None) break;
-                    if (m.id == .Bide) {
-                        // Pokémon Showdown displays Struggle if limited to Bide but unable to pick
-                        const struggle = m.pp == 0 or active.volatiles.disable_move == slot;
-                        const s = if (struggle) 0 else slot;
-                        out[n] = .{ .type = .Move, .data = @intCast(s) };
-                        n += 1;
-                        return n;
-                    }
-                }
             }
 
             const before = n;
@@ -3209,7 +3159,7 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             while (slot <= 4) : (slot += 1) {
                 const m = active.moves[slot - 1];
                 if (m.id == .None) break;
-                if (m.pp == 0 and (!showdown or !active.volatiles.Binding)) continue;
+                if (m.pp == 0) continue;
                 if (active.volatiles.disable_move == slot) continue;
                 out[n] = .{ .type = .Move, .data = @intCast(slot) };
                 n += 1;

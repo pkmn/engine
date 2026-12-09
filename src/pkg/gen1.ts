@@ -459,6 +459,13 @@ export class Pokemon implements Gen1.Pokemon {
     return boosts;
   }
 
+  get disabled(): ID | undefined {
+    if (!this.active) return undefined;
+
+    const m = this.data.getUint8(this.offset.active + OFFSETS.ActivePokemon.disabled);
+    return m === 0 ? undefined : this.lookup.moveByNum(m);
+  }
+
   get species(): ID {
     if (!this.active) return this.stored.species;
 
@@ -517,6 +524,7 @@ export class Pokemon implements Gen1.Pokemon {
       statusData: this.statusData,
       stats: this.stats,
       boosts: this.boosts,
+      disabled: this.disabled,
       moves: Array.from(this.moves),
       volatiles: this.volatiles,
       stored: this.stored.toJSON(),
@@ -670,6 +678,10 @@ export class Pokemon implements Gen1.Pokemon {
     data.setUint8(off++, encodeSigned(boosts.atk) | (encodeSigned(boosts.def) << 4));
     data.setUint8(off++, encodeSigned(boosts.spe) | (encodeSigned(boosts.spa) << 4));
     data.setUint8(off++, encodeSigned(boosts.accuracy) | (encodeSigned(boosts.evasion) << 4));
+    data.setUint8(
+      offset + OFFSETS.ActivePokemon.disabled,
+      pokemon.disabled ? lookup.moveByID(pokemon.disabled) : 0,
+    );
 
     data.setUint8(offset + OFFSETS.ActivePokemon.species, lookup.speciesByID(pokemon.species));
     data.setUint8(offset + OFFSETS.ActivePokemon.types, encodeTypes(lookup, pokemon.types));

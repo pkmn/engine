@@ -133,7 +133,7 @@ pub fn main(init: std.process.Init) !void {
                     try w.writeAll(",\n");
                     try print(w, "Stats", pkmn.gen1.Stats(u16), false);
                     try w.writeAll(",\n");
-                    try print(w, "Boosts", pkmn.gen1.Boosts, true);
+                    try printBoosts(w, "Boosts", pkmn.gen1.Boosts.Boost);
                     try w.writeAll(",\n");
                     try print(w, "Volatiles", pkmn.gen1.Volatiles, true);
                     try w.writeAll(",\n");
@@ -163,6 +163,16 @@ fn print(w: anytype, name: []const u8, comptime T: type, comptime bits: bool) !v
             try w.print("        \"{s}\": {d}", .{ field_name, if (bits) offset else offset / 8 });
             inner = true;
         }
+    }
+    try w.writeAll("\n      }");
+}
+
+fn printBoosts(w: anytype, name: []const u8, comptime E: type) !void {
+    try w.print("      \"{s}\": {{\n", .{name});
+    inline for (@typeInfo(E).@"enum".field_names, 0..) |field_name, i| {
+        if (i > 0) try w.writeAll(",\n");
+        const val = @backingInt(@field(E, field_name));
+        try w.print("        \"{s}\": {d}", .{ field_name, @as(usize, val) * 4 });
     }
     try w.writeAll("\n      }");
 }
