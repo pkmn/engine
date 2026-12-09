@@ -23,7 +23,7 @@ pub const MAX_LOGS = pkmn.MAX_LOGS;
 pub const LOGS_SIZE = pkmn.LOGS_SIZE;
 
 pub fn choice_init(choice: u8, data: u8) callconv(.c) u8 {
-    assert(choice <= @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
+    assert(choice < @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
     assert(data <= 6);
     return @backingInt(pkmn.Choice{
         .type = @fromBackingInt(@intCast(choice)),
@@ -113,6 +113,7 @@ pub fn gen(comptime num: comptime_int) type {
 
             comptime {
                 assert(@sizeOf(battle_options) <= 128);
+                assert(@alignOf(battle_options) <= 8);
             }
         };
 
@@ -193,8 +194,8 @@ pub fn gen(comptime num: comptime_int) type {
             out: [*]u8,
             n: usize,
         ) callconv(.c) u8 {
-            assert(player <= @typeInfo(pkmn.Player).@"enum".field_names.len);
-            assert(request <= @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
+            assert(player < @typeInfo(pkmn.Player).@"enum".field_names.len);
+            assert(request < @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
 
             assert(!pkmn.options.showdown or n > 0);
             return battle.choices(

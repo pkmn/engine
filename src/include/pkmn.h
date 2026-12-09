@@ -41,11 +41,11 @@ static_assert(sizeof(double) * CHAR_BIT == 64, "libpkmn requires IEEE 754 64-bit
 typedef double float64_t;
 
 /**
- * Defines an opaque pkmn type. These are given a size so that they may be
- * statically allocated but must either be initialized with an init() function
- * or manually depending on the type in question.
+ * Defines an opaque pkmn type. These are given a size and alignment so that
+ * they may be statically allocated but must either be initialized with an
+ * init() function or manually depending on the type in question.
  */
-#define PKMN_OPAQUE(n) typedef struct { uint8_t bytes[n]; }
+#define PKMN_OPAQUE(n, a) typedef struct { __attribute__((aligned(a))) uint8_t bytes[n]; }
 
 /** Compile time options acknowledged by libpkmn. */
 typedef struct {
@@ -73,7 +73,7 @@ extern const size_t PKMN_MAX_LOGS;
 extern const size_t PKMN_LOGS_SIZE;
 
 /** Identifier for a single player. */
-typedef enum pkmn_player {
+typedef enum __attribute__((packed)) pkmn_player {
   PKMN_PLAYER_P1 = 0,
   PKMN_PLAYER_P2 = 1,
 } pkmn_player;
@@ -125,7 +125,7 @@ bool pkmn_error(pkmn_result result);
 #define PKMN_RATIONAL_SIZE 16
 
 /** Pokémon Showdown's RNG (backed by a Generation V & VI RNG). */
-PKMN_OPAQUE(PKMN_PSRNG_SIZE) pkmn_psrng;
+PKMN_OPAQUE(PKMN_PSRNG_SIZE, 8) pkmn_psrng;
 /** Initialize the Pokémon Showdown RNG with the given seed. */
 void pkmn_psrng_init(pkmn_psrng *psrng, uint64_t seed);
 /** Returns the next number produced by the Pokémon Showdown RNG and advances the seed. */
@@ -136,7 +136,7 @@ uint32_t pkmn_psrng_next(pkmn_psrng *psrng);
  * For performance reasons the rational is only reduced lazily and thus reduce
  * must be invoked explicitly before reading.
  */
-PKMN_OPAQUE(PKMN_RATIONAL_SIZE) pkmn_rational;
+PKMN_OPAQUE(PKMN_RATIONAL_SIZE, 8) pkmn_rational;
 /** Initializes (or resets) the rational to 1. */
 void pkmn_rational_init(pkmn_rational *rational);
 /** Normalize the rational by reducing by the greatest common divisor. */
@@ -155,9 +155,9 @@ float64_t pkmn_rational_denominator(const pkmn_rational *rational);
 /** The size in bytes of Generation I chance durations. */
 #define PKMN_GEN1_CHANCE_DURATIONS_SIZE 8
 /** The size in bytes of a Generation I calc overrides. */
-#define PKMN_GEN1_CALC_OVERRIDES_SIZE 24
+#define PKMN_GEN1_CALC_OVERRIDES_SIZE 16
 /** The size in bytes of a Generation I calc summaries. */
-#define PKMN_GEN1_CALC_SUMMARIES_SIZE 8
+#define PKMN_GEN1_CALC_SUMMARIES_SIZE 12
 
 /** The minimum size in bytes required to hold the all Generation I choice options. */
 extern const size_t PKMN_GEN1_MAX_CHOICES;
@@ -176,17 +176,17 @@ extern const size_t PKMN_GEN1_MAX_LOGS;
 extern const size_t PKMN_GEN1_LOGS_SIZE;
 
 /** Generation I Pokémon Battle (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_BATTLE_SIZE) pkmn_gen1_battle;
+PKMN_OPAQUE(PKMN_GEN1_BATTLE_SIZE, 8) pkmn_gen1_battle;
 /** Generation I Pokémon Battle options (fully opaque - uses getters to access). */
-PKMN_OPAQUE(PKMN_GEN1_BATTLE_OPTIONS_SIZE) pkmn_gen1_battle_options;
+PKMN_OPAQUE(PKMN_GEN1_BATTLE_OPTIONS_SIZE, 8) pkmn_gen1_battle_options;
 /** Generation I Pokémon chance actions (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CHANCE_ACTIONS_SIZE) pkmn_gen1_chance_actions;
+PKMN_OPAQUE(PKMN_GEN1_CHANCE_ACTIONS_SIZE, 8) pkmn_gen1_chance_actions;
 /** Generation I Pokémon chance durations (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CHANCE_DURATIONS_SIZE) pkmn_gen1_chance_durations;
+PKMN_OPAQUE(PKMN_GEN1_CHANCE_DURATIONS_SIZE, 4) pkmn_gen1_chance_durations;
 /** Generation I Pokémon calc overrides (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CALC_OVERRIDES_SIZE) pkmn_gen1_calc_overrides;
+PKMN_OPAQUE(PKMN_GEN1_CALC_OVERRIDES_SIZE, 8) pkmn_gen1_calc_overrides;
 /** Generation I Pokémon calc summaries (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_CALC_SUMMARIES_SIZE) pkmn_gen1_calc_summaries;
+PKMN_OPAQUE(PKMN_GEN1_CALC_SUMMARIES_SIZE, 2) pkmn_gen1_calc_summaries;
 
 /**
  * Provides a buffer buf of length len to store protocol message logs if
@@ -233,27 +233,27 @@ void pkmn_gen1_battle_options_set(
  * I battle update.
  */
 pkmn_rational* pkmn_gen1_battle_options_chance_probability(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to the actions taken by a hypothetical "chance player"
  * that convey information about which RNG events were observed during a
  * Generation I battle update.
  */
 pkmn_gen1_chance_actions* pkmn_gen1_battle_options_chance_actions(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to the duration counters tracking the information required
  * to compute the observed probabilities of "chance player" actions during a
  * Generation I battle update.
  */
 pkmn_gen1_chance_durations* pkmn_gen1_battle_options_chance_durations(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 /**
  * Returns a pointer to information relevant to damage calculation that occured
  * during a Generation I battle update.
  */
 pkmn_gen1_calc_summaries* pkmn_gen1_battle_options_calc_summaries(
-  const pkmn_gen1_battle_options *options);
+  pkmn_gen1_battle_options *options);
 
 /**
  * Returns the result of applying Player 1's choice c1 and Player 2's choice c2
@@ -278,7 +278,7 @@ pkmn_result pkmn_gen1_battle_update(
  * for the player to make (i.e. on the cartridge a soft-lock occurs).
  *
  * This function will always return a number of choices > 0 if
- * PKMN_CHOICES.showdown is true.
+ * PKMN_OPTIONS.showdown is true.
  */
 uint8_t pkmn_gen1_battle_choices(
   const pkmn_gen1_battle *battle,

@@ -36,8 +36,8 @@ pub fn gen(comptime num: comptime_int) type {
             request: u8,
             buf: [*]u8,
         ) callconv(.c) u8 {
-            assert(player <= @typeInfo(pkmn.Player).@"enum".field_names.len);
-            assert(request <= @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
+            assert(player < @typeInfo(pkmn.Player).@"enum".field_names.len);
+            assert(request < @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
 
             const n = CHOICES_SIZE;
             return battle.choices(
