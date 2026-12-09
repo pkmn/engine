@@ -4109,6 +4109,8 @@ describe('Gen 1', () => {
 
     // Can't Mirror Move if no move has been used or if Mirror Move is last used
     battle.makeChoices('move 1', 'move 1');
+    expect(battle.p1.lastSelectedMove).toBe('mirrormove');
+    expect(battle.p2.lastSelectedMove).toBe('mirrormove');
     expect(battle.p1.pokemon[0].lastMove!.id).toBe('mirrormove');
     expect(battle.p2.pokemon[0].lastMove!.id).toBe('mirrormove');
     expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(31);
@@ -4210,6 +4212,35 @@ describe('Gen 1', () => {
       '|-fail|p1a: Fearow',
       '|turn|9',
     ]);
+
+    // Copying Struggle does not refund Mirror Move PP on Pokémon Showdown
+    {
+      const b = startBattle([HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG], [
+        {species: 'Pidgeot', evs, moves: ['Mirror Move']},
+      ], [
+        {species: 'Fearow', evs, moves: ['Gust']},
+      ], battle2 => {
+        battle2.p2.pokemon[0].moveSlots[0].pp = 0;
+      });
+
+      b.makeChoices('move 1', 'move 1');
+      expect(b.p1.pokemon[0].moveSlots[0].pp).toBe(31);
+      expect(b.p1.pokemon[0].baseMoveSlots[0].pp).toBe(31);
+
+      verify(b, [
+        '|switch|p1a: Pidgeot|Pidgeot|369/369',
+        '|switch|p2a: Fearow|Fearow|333/333',
+        '|turn|1',
+        '|move|p2a: Fearow|Struggle|p1a: Pidgeot',
+        '|-damage|p1a: Pidgeot|308/369',
+        '|-damage|p2a: Fearow|303/333|[from] Recoil',
+        '|move|p1a: Pidgeot|Mirror Move|p1a: Pidgeot',
+        '|move|p1a: Pidgeot|Struggle|p2a: Fearow|[from] move: Mirror Move',
+        '|-damage|p2a: Fearow|241/333',
+        '|-damage|p1a: Pidgeot|277/369|[from] Recoil',
+        '|turn|2',
+      ]);
+    }
   });
 
   test('Explode effect', () => {
@@ -6056,6 +6087,42 @@ describe('Gen 1', () => {
         '|turn|4',
       ]);
     }
+    // Failed Mirror Move (pkmn/engine#15)
+    {
+      const battle = startBattle([
+        TIE(1), HIT, NO_CRIT, MIN_DMG, FRZ,
+        TIE(2), HIT, NO_CRIT, MIN_DMG, NO_BRN, HIT, NO_CRIT, MIN_DMG, NO_BRN,
+      ], [
+        {species: 'Fearow', evs, moves: ['Mirror Move']},
+      ], [
+        {species: 'Mew', evs, moves: ['Ice Beam', 'Flamethrower']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.lastSelectedMove).toBe('mirrormove');
+      expect(battle.p1.pokemon[0].status).toBe('frz');
+
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].status).toBe('');
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(30);
+
+      verify(battle, [
+        '|move|p1a: Fearow|Mirror Move|p1a: Fearow',
+        '|-fail|p1a: Fearow',
+        '|move|p2a: Mew|Ice Beam|p1a: Fearow',
+        '|-supereffective|p1a: Fearow',
+        '|-damage|p1a: Fearow|148/333',
+        '|-status|p1a: Fearow|frz',
+        '|turn|2',
+        '|move|p2a: Mew|Flamethrower|p1a: Fearow',
+        '|-damage|p1a: Fearow|56/333 frz',
+        '|-curestatus|p1a: Fearow|frz|[msg]',
+        '|move|p1a: Fearow|Mirror Move|p1a: Fearow',
+        '|move|p1a: Fearow|Flamethrower|p2a: Mew|[from] move: Mirror Move',
+        '|-damage|p2a: Mew|352/403',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('Toxic counter glitches', () => {
@@ -7499,6 +7566,47 @@ describe('Gen 1', () => {
         '|move|p1a: Mew|Mirror Move|p1a: Mew',
         '|move|p1a: Mew|Growl|p2a: Spearow|[from] move: Mirror Move',
         '|-unboost|p2a: Spearow|atk|1',
+        '|turn|3',
+      ]);
+    }
+    // Struggle (pkmn/engine#15)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG,
+        TIE(1), HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Mew', evs, moves: ['Transform', 'Ice Beam', 'Psychic']},
+      ], [
+        {species: 'Spearow', evs, moves: ['Growl', 'Leer', 'Mirror Move']},
+      ], b => {
+        for (const slot of b.p2.pokemon[0].moveSlots) slot.pp = 0;
+      });
+
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].moveSlots[2].pp).toBe(5);
+      expect(battle.p1.pokemon[0].baseMoveSlots[2].pp).toBe(16);
+
+      battle.makeChoices('move 3', 'move 1');
+      expect(battle.p1.pokemon[0].moveSlots[2].pp).toBe(4);
+      expect(battle.p1.pokemon[0].baseMoveSlots[2].pp).toBe(17);
+
+      verify(battle, [
+        '|switch|p1a: Mew|Mew|403/403',
+        '|switch|p2a: Spearow|Spearow|283/283',
+        '|turn|1',
+        '|move|p1a: Mew|Transform|p2a: Spearow',
+        '|-transform|p1a: Mew|p2a: Spearow',
+        '|move|p2a: Spearow|Struggle|p1a: Mew',
+        '|-damage|p1a: Mew|329/403',
+        '|-damage|p2a: Spearow|246/283|[from] Recoil',
+        '|turn|2',
+        '|move|p1a: Mew|Mirror Move|p1a: Mew',
+        '|move|p1a: Mew|Struggle|p2a: Spearow|[from] move: Mirror Move',
+        '|-damage|p2a: Spearow|172/283',
+        '|-damage|p1a: Mew|292/403|[from] Recoil',
+        '|move|p2a: Spearow|Struggle|p1a: Mew',
+        '|-damage|p1a: Mew|218/403',
+        '|-damage|p2a: Spearow|135/283|[from] Recoil',
         '|turn|3',
       ]);
     }

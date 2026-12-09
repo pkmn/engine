@@ -780,7 +780,13 @@ fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
     var active = &side.active;
     const volatiles = &active.volatiles;
 
-    active.move(mslot).pp = @as(u6, @intCast(active.move(mslot).pp)) +% 1;
+    // Pokémon Showdown does not refund Mirror Move's active PP when copying Struggle,
+    // though it still increments stored PP for a Transformed Pokémon
+    const struggle = showdown and side.last_selected_move == .Struggle;
+    if (!struggle) {
+        active.move(mslot).pp = @as(u6, @intCast(active.move(mslot).pp)) +% 1;
+    } else if (!volatiles.Transform) return;
+
     // GLITCH: No check for Transform means an empty/incorrect stored slot can get incremented
     // (Pokémon Showdown skips incrementing stored PP if the slot was empty before Transform)
     if (showdown and volatiles.Transform and side.stored().moves[mslot - 1].id == .None) return;
@@ -1313,14 +1319,17 @@ fn mirrorMove(
     var side = battle.side(player);
     const foe = battle.foe(player);
 
-    side.last_selected_move = foe.last_used_move;
+    // MirrorMoveCopyMove writes wEnemyUsedMove into wPlayerSelectedMove before checking for
+    // failure, whereas Pokémon Showdown returns early before updating lastSelectedMove
+    if (!showdown) side.last_selected_move = foe.last_used_move;
 
     if (foe.last_used_move == .None or foe.last_used_move == .MirrorMove) {
         try options.log.fail(.{ battle.active(player), .None });
         return null;
-    } else if (!showdown or foe.last_used_move != .Struggle) {
-        incrementPP(side, player, mslot, options);
     }
+
+    if (showdown) side.last_selected_move = foe.last_used_move;
+    incrementPP(side, player, mslot, options);
     battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
 
     if (!try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {

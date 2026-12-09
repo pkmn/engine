@@ -5506,6 +5506,8 @@ test "MirrorMove effect" {
     // Can't Mirror Move if no move has been used or if Mirror Move is last used
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(1, 1);
+    try expectEqual(if (showdown) Move.MirrorMove else Move.None, t.actual.p1.last_selected_move);
+    try expectEqual(Move.MirrorMove, t.actual.p2.last_selected_move);
     try expectEqual(Move.MirrorMove, t.actual.p1.last_used_move);
     try expectEqual(Move.MirrorMove, t.actual.p2.last_used_move);
     try expectEqual(31, t.actual.p1.get(1).move(1).pp);
@@ -5623,6 +5625,41 @@ test "MirrorMove effect" {
     try expectEqual(28, t.actual.p1.get(1).move(1).pp);
 
     try t.verify();
+
+    // Copying Struggle does not refund Mirror Move PP on Pokémon Showdown
+    {
+        var u = Test(if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG }
+        else
+            .{ ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{ .species = .Pidgeot, .moves = &.{.MirrorMove} }},
+            &.{.{ .species = .Fearow, .moves = &.{.Gust} }},
+        );
+        defer u.deinit();
+
+        u.actual.p2.get(1).move(1).pp = 0;
+        try u.start();
+
+        try u.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+        u.expected.p1.get(1).hp -= 61;
+        try u.log.expected.damage(.{ P1.ident(1), u.expected.p1.get(1), .None });
+        u.expected.p2.get(1).hp -= 30;
+        try u.log.expected.damage(.{ P2.ident(1), u.expected.p2.get(1), .Recoil });
+        try u.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+        try u.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1), Move.MirrorMove });
+        u.expected.p2.get(1).hp -= 62;
+        try u.log.expected.damage(.{ P2.ident(1), u.expected.p2.get(1), .None });
+        u.expected.p1.get(1).hp -= 31;
+        try u.log.expected.damage(.{ P1.ident(1), u.expected.p1.get(1), .Recoil });
+        try u.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try u.update(move(1), move(0)));
+        // (255/256) ** 2 * (206/256) * (211/256) * (1/39) ** 2
+        try u.expectProbability(157020925, 362924736512);
+        try expectEqual(if (showdown) 31 else 32, u.actual.p1.active.move(1).pp);
+        try expectEqual(if (showdown) 31 else 32, u.actual.p1.get(1).move(1).pp);
+        try u.verify();
+    }
 }
 
 // Move.{SelfDestruct,Explosion}
@@ -8019,6 +8056,83 @@ test "Freeze top move selection glitch" {
 
         try t.verify();
     }
+    // Failed Mirror Move (pkmn/engine#15)
+    {
+        const TIE_1 = MIN;
+        const TIE_2 = MAX;
+
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                TIE_1, HIT, ~CRIT, MIN_DMG, FRZ,
+                TIE_2, HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG, NO_BRN,
+            } else if (pkmn.options.mod) .{
+                TIE_1, ~CRIT, ~CRIT, MIN_DMG, HIT, FRZ,
+                TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+            } else .{
+                TIE_1, ~CRIT, ~CRIT, MIN_DMG, HIT, FRZ,
+                TIE_2, ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Fearow, .moves = &.{.MirrorMove} }},
+            &.{.{ .species = .Mew, .moves = &.{ .IceBeam, .Flamethrower } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+        try t.log.expected.fail(.{ P1.ident(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.IceBeam, P1.ident(1) });
+        try t.log.expected.supereffective(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 185;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        t.expected.p1.get(1).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // (1/2) * (255/256) * (206/256) * (1/39) * (26/256)
+        try t.expectProbability(8755, 8388608);
+        try expectEqual(
+            if (showdown) Move.MirrorMove else Move.None,
+            t.actual.p1.last_selected_move,
+        );
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Flamethrower, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 92;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        if (showdown) {
+            try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+            try t.log.expected.move(.{
+                P1.ident(1), Move.Flamethrower, P2.ident(1), Move.MirrorMove,
+            });
+            t.expected.p2.get(1).hp -= 51;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.turn(.{3});
+        } else if (pkmn.options.mod) {
+            try t.log.expected.move(.{ P1.ident(1), Move.Fissure, P2.ident(1) });
+            t.expected.p2.get(1).hp -= 55;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.turn(.{3});
+        }
+
+        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(forced, move(2)));
+        if (showdown) {
+            // (1/2) * (255/256) ** 2 * (206/256) ** 2 * (1/39) ** 2 * (230/256)
+            try t.expectProbability(8814752875, 46454366273536);
+            try expectEqual(30, t.actual.p1.get(1).move(1).pp);
+        } else if (pkmn.options.mod) {
+            // (1/2) * (255/256) * (206/256) ** 2 * (81/256) * (1/39) ** 2
+            try t.expectProbability(24347655, 362924736512);
+            try expectEqual(30, t.actual.p1.get(1).move(1).pp);
+        } else {
+            try t.expectProbability(8755, 851968); // (1/2) * (255/256) * (206/256) * (1/39)
+        }
+        try t.verify();
+    }
 }
 
 test "Toxic counter glitches" {
@@ -9975,6 +10089,59 @@ test "Transform + Mirror Move/Metronome PP error" {
 
         try expectEqual(Result.Default, try t.update(move(3), move(1)));
         try t.expectProbability(65025, 131072); // (1/2) * (255/256) ** 2
+        try expectEqual(17, t.actual.p1.get(1).move(3).pp);
+        try t.verify();
+    }
+    // Struggle (pkmn/engine#15)
+    {
+        var t = Test((if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, TIE_1, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG }
+        else
+            .{
+                ~CRIT,   MIN_DMG, HIT,
+                TIE_1,   ~CRIT,   ~CRIT,
+                MIN_DMG, HIT,     ~CRIT,
+                MIN_DMG, HIT,
+            })).init(
+            &.{.{ .species = .Mew, .moves = &.{ .Transform, .IceBeam, .Psychic } }},
+            &.{.{ .species = .Spearow, .moves = &.{ .Growl, .Leer, .MirrorMove } }},
+        );
+        defer t.deinit();
+
+        for (&t.actual.p2.get(1).moves) |*m| m.pp = 0;
+        try t.start();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        try t.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 74;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        t.expected.p2.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(0)));
+        try t.expectProbability(1445, 65536); // (255/256) * (221/256) * (1/39)
+        try expectEqual(5, t.actual.p1.active.move(3).pp);
+        try expectEqual(16, t.actual.p1.get(1).move(3).pp);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1), Move.MirrorMove });
+        t.expected.p2.get(1).hp -= 74;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p1.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Recoil });
+        try t.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 74;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        t.expected.p2.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(0)));
+        // (1/2) * (255/256) ** 2 * (206/256) * (221/256) * (1/39) ** 2
+        try t.expectProbability(12650975, 55834574848);
+        try expectEqual(if (showdown) 4 else 5, t.actual.p1.active.move(3).pp);
         try expectEqual(17, t.actual.p1.get(1).move(3).pp);
         try t.verify();
     }
