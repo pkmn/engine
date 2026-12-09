@@ -17,14 +17,14 @@ const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE, DRAG} = ROLLS.basic({
   dmg: 'data/mods/gen2/scripts.ts:704:27',
 });
 
-const QKC = {key: 'sim/battle.ts:1769:49', value: MAX};
+const QKC = {key: 'sim/battle.ts:1770:49', value: MAX};
 const QKCs = (n: number) => Array(n).fill(QKC);
 const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:459:66', value});
 const PROC_SEC = SECONDARY(MIN);
 const SLP = (n: number) =>
   ({key: 'data/mods/gen2/conditions.ts:37:33', value: ranged(n, 8 - 2) - 1});
 const DISABLE_DURATION = (n: number) =>
-  ({key: 'data/mods/gen3/moves.ts:207:17', value: ranged(n - 2, 6) - 1});
+  ({key: 'data/mods/gen3/moves.ts:231:17', value: ranged(n - 2, 6) - 1});
 const PAR_CANT = {key: 'data/mods/gen2/conditions.ts:21:13', value: ranged(63, 256) - 1};
 const PAR_CAN = {...PAR_CANT, value: PAR_CANT.value + 1};
 const FRZ = SECONDARY(ranged(25, 256) - 1);
@@ -6394,7 +6394,7 @@ describe('Gen 2', () => {
   });
 
   test('Conversion2 effect', () => {
-    const proc = {key: 'data/moves.ts:2937:28', value: MAX};
+    const proc = {key: 'data/mods/gen3/moves.ts:175:28', value: MAX};
     const battle = startBattle([QKC, proc, QKC], [
       {species: 'Porygon2', evs, moves: ['Conversion2']},
     ], [
@@ -7006,7 +7006,7 @@ describe('Gen 2', () => {
   });
 
   test('Spite effect', () => {
-    const spite2 = {key: 'data/mods/gen3/moves.ts:617:22', value: ranged(0, 4)};
+    const spite2 = {key: 'data/mods/gen3/moves.ts:641:22', value: ranged(0, 4)};
     const spite3 = {...spite2, value: ranged(1, 4)};
     const battle = startBattle([
       QKC, spite2, MISS, QKC, spite2, MISS, QKC, spite3, MISS, QKC, spite2, QKC,
@@ -8126,7 +8126,7 @@ describe('Gen 2', () => {
   });
 
   test('Present effect', () => {
-    const present = {key: 'data/moves.ts:14429:22', value: ranged(1, 10) - 1};
+    const present = {key: 'data/moves.ts:14437:22', value: ranged(1, 10) - 1};
     const present40 = {...present, value: ranged(6, 10) - 1};
     const present120 = {...present, value: ranged(10, 10) - 1};
     const battle = startBattle([
@@ -8333,7 +8333,7 @@ describe('Gen 2', () => {
   });
 
   test('Magnitude effect', () => {
-    const mag8 = {key: 'data/moves.ts:11313:19', value: ranged(85, 100) - 1};
+    const mag8 = {key: 'data/moves.ts:11304:19', value: ranged(85, 100) - 1};
     const mag5 = {...mag8, value: ranged(15, 100) - 1};
     const battle = startBattle([
       QKC, mag8, NO_CRIT, MIN_DMG, QKC, mag5, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG, QKC,

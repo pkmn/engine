@@ -17,7 +17,7 @@ export const MIN = 0;
 export const MAX = 0xFFFFFFFF;
 export const NOP = 42;
 
-const tie = 'sim/battle-queue.ts:416:15';
+const tie = 'sim/battle-queue.ts:422:15';
 
 export const ROLLS = {
   basic(keys: {hit: string; crit: string; dmg: string}) {
@@ -30,7 +30,7 @@ export const ROLLS = {
       MAX_DMG: {key: keys.dmg, value: MAX},
       TIE: (n: 1 | 2) => ({key: tie, value: ranged(n, 2) - 1}),
       DRAG: (m: number, n = 5) =>
-        ({key: 'sim/battle.ts:1544:36', value: ranged(m - 1, n)}),
+        ({key: 'sim/battle.ts:1545:36', value: ranged(m - 1, n)}),
     };
   },
   metronome(gen: Generation, exclude: string[]) {
@@ -41,7 +41,7 @@ export const ROLLS = {
     return (move: string, skip: string[] = []) => {
       const moves = all.filter(m => !skip.includes(m));
       const value = ranged(moves.indexOf(move) + 1, moves.length) - 1;
-      return {key: 'data/mods/gen4/moves.ts:1073:23', value};
+      return {key: 'data/mods/gen4/moves.ts:1099:23', value};
     };
   },
 };
@@ -182,8 +182,6 @@ export const patch = {
         // Add priority to avoid speed ties with Bide's onDisableMove handler
         'disable': {onDisableMovePriority: 7},
         'partiallytrapped': {
-          // Fixed in smogon/pokemon-showdown#11390 (0.10.0)
-          onBeforeMovePriority: 9,
           // Avoid speed ties with rage/lockedmove/twoturnmove/mustrecharge and bide
           onLockMovePriority: 1,
           onDisableMovePriority: 1,
