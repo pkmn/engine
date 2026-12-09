@@ -704,7 +704,7 @@ test "type precedence" {
     var t = Test((if (showdown)
         .{ HIT, HIT, ~CRIT, MAX_DMG, NO_PROC }
     else
-        .{ ~CRIT, HIT, ~CRIT, MAX_DMG, HIT })).init(
+        .{ HIT, ~CRIT, MAX_DMG, HIT })).init(
         &.{.{ .species = .Sandshrew, .moves = &.{.PoisonSting} }},
         &.{.{ .species = .Weedle, .moves = &.{.StringShot} }},
     );
@@ -840,7 +840,7 @@ test "fainting (double)" {
         var t = Test(if (showdown)
             .{ HIT, ~CRIT, MAX_DMG }
         else
-            .{ ~CRIT, ~CRIT, MAX_DMG, HIT }).init(
+            .{ ~CRIT, MAX_DMG, HIT }).init(
             &.{
                 .{ .species = .Farfetchd, .moves = &.{ .Agility, .Splash } },
                 .{ .species = .Cubone, .moves = &.{.BoneClub} },
@@ -1138,7 +1138,7 @@ test "FocusEnergy effect" {
     var t = Test(if (showdown)
         .{ HIT, crit, MIN_DMG, HIT, crit, MIN_DMG }
     else
-        .{ ~CRIT, crit, MIN_DMG, HIT, crit, MIN_DMG, HIT, ~CRIT }).init(
+        .{ crit, MIN_DMG, HIT, crit, MIN_DMG, HIT }).init(
         &.{.{ .species = .Machoke, .moves = &.{ .FocusEnergy, .Strength } }},
         &.{.{ .species = .Koffing, .moves = &.{ .DoubleTeam, .Haze } }},
     );
@@ -2049,7 +2049,7 @@ test "Sleep effect" {
         if (showdown) .{
             HIT, SLP_1, HIT, SLP_2, HIT, HIT, HIT, ~CRIT, MIN_DMG,
         } else .{
-            ~CRIT, HIT, SLP_1, ~CRIT, HIT, SLP_2, ~CRIT, HIT, SLP_2, ~CRIT, ~CRIT, MIN_DMG, HIT,
+            HIT, SLP_1, HIT, SLP_2, HIT, SLP_2, ~CRIT, MIN_DMG, HIT,
         }
     // zig fmt: on
     ).init(
@@ -2134,7 +2134,7 @@ test "Confusion effect" {
     var t = Test((if (showdown)
         .{ HIT, HIT, HIT, CFZ_3, CFZ_CANT, HIT, CFZ_CAN, HIT, HIT }
     else
-        .{ HIT, ~CRIT, HIT, CFZ_3, CFZ_CANT, HIT, CFZ_CAN, ~CRIT, HIT, ~CRIT, HIT })).init(
+        .{ HIT, HIT, CFZ_3, CFZ_CANT, HIT, CFZ_CAN, HIT, HIT })).init(
         &.{.{ .species = .Haunter, .moves = &.{ .ConfuseRay, .NightShade } }},
         &.{.{ .species = .Gengar, .moves = &.{ .Substitute, .Agility } }},
     );
@@ -2226,9 +2226,9 @@ test "ConfusionChance effect" {
             HIT, ~CRIT, MAX_DMG,
             HIT, ~CRIT, MAX_DMG, NO_PROC,
         } else .{
-            ~CRIT, MAX_DMG, HIT, PROC, CFZ_2, CFZ_CAN, ~CRIT,
+            ~CRIT, MAX_DMG, HIT, PROC, CFZ_2, CFZ_CAN,
             ~CRIT, MAX_DMG, HIT,
-            ~CRIT, ~CRIT, MAX_DMG, HIT, NO_PROC
+            ~CRIT, MAX_DMG, HIT, NO_PROC,
         }
     // zig fmt: on
     ).init(
@@ -2427,9 +2427,9 @@ test "StatDown effect" {
             HIT,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, HIT, ~CRIT, HIT,
+            HIT, HIT,
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, HIT,
+            HIT,
         }
     // zig fmt: on
     ).init(
@@ -2579,7 +2579,6 @@ test "StatUp effect" {
             HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, ~CRIT,
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
         }
     // zig fmt: on
@@ -2712,7 +2711,7 @@ test "Charge effect" {
             HIT, DISABLE_MOVE_2, DISABLE_DURATION_2, HIT,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_2, ~CRIT, HIT,
+            HIT, DISABLE_MOVE_2, DISABLE_DURATION_2, HIT,
         }
     // zig fmt: on
     ).init(
@@ -3019,7 +3018,7 @@ test "Binding effect" {
         } else .{
             MIN_WRAP, ~CRIT, MIN_DMG, HIT,
             MIN_WRAP, ~CRIT, MAX_DMG, HIT,
-            ~CRIT, HIT,
+            HIT,
             PAR_CAN, MAX_WRAP, MAX_WRAP, ~CRIT, HIT, PAR_CAN,
             PAR_CANT, PAR_CAN, ~CRIT,
             MIN_WRAP, ~CRIT, HIT,
@@ -3300,7 +3299,7 @@ test "Struggle effect" {
         if (showdown) .{
             HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
         } else .{
-            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT,
+            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
         }
     // zig fmt: on
     ).init(
@@ -3728,12 +3727,12 @@ test "Disable effect" {
             HIT, ~CRIT, MIN_DMG,
             HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, NO_FRZ,
         } else .{
-            ~CRIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
-            ~CRIT, HIT, ~CRIT, MIN_DMG, HIT,
+            HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, ~CRIT, MIN_DMG, HIT,
+            HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, ~CRIT, MIN_DMG, HIT,
+            HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
+            HIT, ~CRIT, MIN_DMG, HIT,
             ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, NO_FRZ
+            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, NO_FRZ,
         }
     // zig fmt: on
     ).init(
@@ -3875,9 +3874,9 @@ test "Mist effect" {
             HIT, ~CRIT, MIN_DMG, HIT,
         } else .{
             ~CRIT, MIN_DMG, HIT, PROC,
-            ~CRIT, MIN_DMG, HIT, ~CRIT,
             ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, ~CRIT, HIT,
+            ~CRIT, MIN_DMG, HIT,
+            ~CRIT, MIN_DMG, HIT, HIT,
         }
     // zig fmt: on
     ).init(
@@ -4079,7 +4078,7 @@ test "Counter effect" {
             ~CRIT, HIT,
             ~CRIT, HIT,
             ~CRIT, HIT,
-            ~CRIT, HIT, SLP_3,
+            HIT, SLP_3,
         }
     // zig fmt: on
     ).init(
@@ -4431,7 +4430,7 @@ test "DreamEater effect" {
             if (showdown) .{
                 HIT, MAX, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, NOP,
             } else .{
-                ~CRIT, MIN_DMG, ~CRIT, HIT, MAX, ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT, MAX, ~CRIT, MIN_DMG, HIT,
                 ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
             }
         // zig fmt: on
@@ -4731,8 +4730,8 @@ test "Rage effect" {
             ~HIT, HIT, ~CRIT, MAX_DMG,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, ~CRIT, ~HIT,
-            ~CRIT, MIN_DMG, HIT, ~CRIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
+            ~CRIT, MIN_DMG, HIT, ~HIT,
+            ~CRIT, MIN_DMG, HIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
             ~CRIT, MIN_DMG, ~HIT, ~CRIT, MAX_DMG, HIT,
         }
     // zig fmt: on
@@ -5042,9 +5041,9 @@ test "Haze effect" {
             CFZ_CAN, PAR_CAN, haze,
             PAR_CAN, ember, HIT, ~CRIT, MIN_DMG, PROC, PAR_CAN,
         } else .{
-            HIT, HIT, ~CRIT, HIT, ~CRIT, PAR_CAN, HIT, CFZ_5,
-            CFZ_CAN, PAR_CAN, ~CRIT, haze,
-            PAR_CAN, ~CRIT, ember,  ~CRIT, MIN_DMG, HIT, PROC, PAR_CAN, ~CRIT,
+            HIT, HIT, HIT, PAR_CAN, HIT, CFZ_5,
+            CFZ_CAN, PAR_CAN, haze,
+            PAR_CAN, ember, ~CRIT, MIN_DMG, HIT, PROC, PAR_CAN,
         }
     // zig fmt: on
     ).init(
@@ -5196,7 +5195,7 @@ test "Bide effect" {
         if (showdown) .{
             BIDE_3, HIT, HIT, HIT, ~CRIT, MIN_DMG, BIDE_3, HIT, HIT, CFZ_3, CFZ_CAN,
         } else .{
-            ~CRIT, BIDE_3, HIT, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, BIDE_3, HIT, HIT, CFZ_3, CFZ_CAN,
+            BIDE_3, HIT, HIT, ~CRIT, MIN_DMG, HIT, BIDE_3, HIT, HIT, CFZ_3, CFZ_CAN,
         }
         // zig fmt: on
         ).init(
@@ -5298,7 +5297,7 @@ test "Bide effect" {
     // failure
     {
         const BIDE_2 = MIN;
-        var t = Test((if (showdown) .{ HIT, BIDE_2 } else .{ HIT, ~CRIT, BIDE_2 })).init(
+        var t = Test(.{ HIT, BIDE_2 }).init(
             &.{.{ .species = .Wartortle, .moves = &.{ .SeismicToss, .Splash } }},
             &.{.{ .species = .Pinsir, .level = 50, .moves = &.{.Bide} }},
         );
@@ -5361,12 +5360,12 @@ test "Metronome effect" {
             DISABLE_MOVE_2, DISABLE_DURATION_3,
             rage, HIT, ~CRIT, MIN_DMG,
         } else .{
-            ~CRIT, wrap, MIN_WRAP, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, petal_dance, THRASH_3, ~CRIT, MIN_DMG, HIT,
+            wrap, MIN_WRAP, ~CRIT, MIN_DMG, HIT,
+            petal_dance, THRASH_3, ~CRIT, MIN_DMG, HIT,
             ~CRIT, MIN_DMG, ~HIT, CFZ_2, ~CRIT, MIN_DMG, ~HIT,
-            CFZ_CAN, ~CRIT, mimic, HIT, MIMIC_2, ~CRIT, disable, ~CRIT,
+            CFZ_CAN, mimic, HIT, MIMIC_2, disable,
             HIT, DISABLE_MOVE_2, DISABLE_DURATION_3,
-            ~CRIT, rage, ~CRIT, MIN_DMG, HIT,
+            rage, ~CRIT, MIN_DMG, HIT,
         }
     // zig fmt: on
     ).init(
@@ -5481,11 +5480,11 @@ test "MirrorMove effect" {
             ~CRIT, MIN_DMG, ~CRIT, MIN_DMG,
             ~CRIT, MIN_DMG, ~HIT, ~HIT,
         } else .{
-            ~CRIT, ~CRIT, ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
-            ~CRIT, ~CRIT, MIN_DMG, ~CRIT, ~CRIT, MIN_DMG,
-            ~CRIT, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT, ~CRIT,
-            ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT, ~CRIT,
+            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
+            ~CRIT, MIN_DMG, ~CRIT, MIN_DMG,
+            ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
+            ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
         }
     // zig fmt: on
     ).init(
@@ -5631,7 +5630,7 @@ test "MirrorMove effect" {
         var u = Test(if (showdown)
             .{ HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG }
         else
-            .{ ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT, MIN_DMG, HIT }).init(
+            .{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT }).init(
             &.{.{ .species = .Pidgeot, .moves = &.{.MirrorMove} }},
             &.{.{ .species = .Fearow, .moves = &.{.Gust} }},
         );
@@ -5771,9 +5770,9 @@ test "Transform effect" {
         if (showdown) .{
             TIE_1, ~HIT, TIE_2, HIT, no_crit, MIN_DMG, HIT, no_crit, MIN_DMG, TIE_2,
         } else .{
-            ~CRIT, ~CRIT, TIE_1, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
+            TIE_1, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
             TIE_2, no_crit, MIN_DMG, HIT, no_crit, MIN_DMG, HIT,
-            TIE_2, ~CRIT, ~CRIT, ~CRIT, ~CRIT, ~CRIT,
+            TIE_2,
         }
     // zig fmt: on
     ).init(
@@ -6015,7 +6014,7 @@ test "Substitute effect" {
     var t = Test((if (showdown)
         .{ HIT, HIT, ~CRIT, MIN_DMG, HIT, HIT }
     else
-        .{ ~CRIT, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT, ~CRIT, HIT })).init(
+        .{ ~CRIT, MIN_DMG, HIT, HIT, HIT })).init(
         &.{
             .{ .species = .Mewtwo, .moves = &.{ .Substitute, .Splash } },
             .{ .species = .Abra, .hp = 3, .level = 2, .stats = .{}, .moves = &.{.Substitute} },
@@ -6080,10 +6079,7 @@ test "Substitute effect" {
 test "Bide residual bug" {
     const BIDE_2 = MIN;
 
-    var t = Test((if (showdown)
-        .{ HIT, HIT, BIDE_2, HIT, HIT }
-    else
-        .{ HIT, HIT, ~CRIT, BIDE_2, HIT, HIT })).init(
+    var t = Test(.{ HIT, HIT, BIDE_2, HIT, HIT }).init(
         &.{.{ .species = .Jolteon, .moves = &.{ .LeechSeed, .Bide } }},
         &.{
             .{ .species = .Sandslash, .hp = 100, .moves = &.{ .Toxic, .SeismicToss } },
@@ -6244,10 +6240,7 @@ test "Disable + Transform bug" {
     const DISABLE_MOVE_2 = if (showdown) comptime ranged(2, 4) - 1 else 1;
     const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
     {
-        var t = Test((if (showdown)
-            .{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_5 }
-        else
-            .{ ~CRIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5 })).init(
+        var t = Test(.{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_5 }).init(
             &.{.{ .species = .Voltorb, .moves = &.{ .Disable, .Splash } }},
             &.{.{ .species = .Goldeen, .moves = &.{ .Transform, .WaterGun, .Splash, .Haze } }},
         );
@@ -6269,10 +6262,7 @@ test "Disable + Transform bug" {
     }
     {
         const TIE_1 = MIN;
-        var t = Test((if (showdown)
-            .{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }
-        else
-            .{ ~CRIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 })).init(
+        var t = Test(.{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }).init(
             &.{.{ .species = .Voltorb, .moves = &.{ .Disable, .WaterGun, .Splash } }},
             &.{.{ .species = .Goldeen, .moves = &.{ .Transform, .Splash, .WaterGun, .Haze } }},
         );
@@ -6307,10 +6297,7 @@ test "Disable + Transform bug" {
     {
         const MIMIC_3 = if (showdown) comptime ranged(3, 3) - 1 else 2;
         const TIE_1 = MIN;
-        var t = Test((if (showdown)
-            .{ HIT, MIMIC_3, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }
-        else
-            .{ HIT, MIMIC_3, ~CRIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 })).init(
+        var t = Test(.{ HIT, MIMIC_3, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }).init(
             &.{.{ .species = .Voltorb, .moves = &.{ .Disable, .WaterGun, .Splash } }},
             &.{.{ .species = .Goldeen, .moves = &.{ .Transform, .Mimic, .WaterGun, .Haze } }},
         );
@@ -6356,10 +6343,7 @@ test "Disable + Bide bug" {
     const DISABLE_MOVE_1 = if (showdown) comptime ranged(1, 2) - 1 else 0;
     const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
 
-    var t = Test((if (showdown)
-        .{ HIT, PAR_CAN, BIDE_3, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5 }
-    else
-        .{ HIT, PAR_CAN, ~CRIT, BIDE_3, ~CRIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5 })).init(
+    var t = Test(.{ HIT, PAR_CAN, BIDE_3, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5 }).init(
         &.{.{ .species = .Voltorb, .moves = &.{ .Glare, .Disable, .Splash } }},
         &.{.{ .species = .Golem, .moves = &.{ .Bide, .RockThrow } }},
     );
@@ -6422,7 +6406,7 @@ test "Charge + Sleep bug" {
     var t = Test((if (showdown)
         .{ HIT, SLP_1, HIT, ~CRIT, MIN_DMG }
     else
-        .{ ~CRIT, HIT, SLP_1, ~CRIT, MIN_DMG, HIT })).init(
+        .{ HIT, SLP_1, ~CRIT, MIN_DMG, HIT })).init(
         &.{.{ .species = .Venusaur, .moves = &.{ .SolarBeam, .Tackle } }},
         &.{.{ .species = .Snorlax, .moves = &.{ .LovelyKiss, .Splash } }},
     );
@@ -6496,7 +6480,7 @@ test "Explosion invulnerability bug" {
 test "Bide + Substitute bug" {
     const BIDE_2 = MIN;
 
-    var t = Test((if (showdown) .{ BIDE_2, HIT, HIT } else .{ ~CRIT, BIDE_2, HIT, HIT })).init(
+    var t = Test(.{ BIDE_2, HIT, HIT }).init(
         &.{.{ .species = .Voltorb, .moves = &.{ .SonicBoom, .Substitute } }},
         &.{.{ .species = .Chansey, .moves = &.{ .Bide, .Splash } }},
     );
@@ -6633,7 +6617,7 @@ test "Counter + sleep = Desync Clause Mod bug" {
     var t = Test(if (showdown)
         .{ HIT, HIT, SLP_8, HIT, HIT, ~CRIT, MIN_DMG, HIT }
     else
-        .{ HIT, ~CRIT, HIT, SLP_8, ~CRIT, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT }).init(
+        .{ HIT, HIT, SLP_8, ~CRIT, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT }).init(
         &.{
             .{ .species = .Alakazam, .moves = &.{ .SeismicToss, .Psychic } },
             .{ .species = .Snorlax, .moves = &.{.BodySlam} },
@@ -6705,7 +6689,7 @@ test "Counter via Metronome bug" {
         var t = Test((if (showdown)
             .{ HIT, counter, HIT, HIT }
         else
-            .{ HIT, ~CRIT, counter, ~CRIT, HIT })).init(
+            .{ HIT, counter, ~CRIT, HIT })).init(
             &.{.{ .species = .Snorlax, .moves = &.{.SeismicToss} }},
             &.{.{ .species = .Chansey, .moves = &.{ .Splash, .Metronome } }},
         );
@@ -6742,7 +6726,7 @@ test "Counter via Metronome bug" {
         var t = Test((if (showdown)
             .{ HIT, counter, HIT }
         else
-            .{ HIT, ~CRIT, counter, ~CRIT })).init(
+            .{ HIT, counter, ~CRIT })).init(
             &.{.{ .species = .Alakazam, .moves = &.{.SeismicToss} }},
             &.{.{ .species = .Chansey, .moves = &.{.Metronome} }},
         );
@@ -6780,8 +6764,8 @@ test "Infinite Metronome" {
             if (showdown) .{
                 skull_bash, mirror_move, mirror_move, fly, ~HIT,
             } else .{
-                ~CRIT, skull_bash, ~CRIT, mirror_move, ~CRIT, ~CRIT, mirror_move, ~CRIT, ~CRIT, fly,
-                ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT
+                skull_bash, mirror_move, mirror_move, fly,
+                ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
             }
         // zig fmt: on
         ).init(
@@ -6834,7 +6818,7 @@ test "Infinite Metronome" {
             if (showdown) .{
                 pound, HIT, ~CRIT, MIN_DMG, mirror_move, HIT, ~CRIT, MIN_DMG,
             } else .{
-                ~CRIT, pound, ~CRIT, MIN_DMG, HIT, ~CRIT, mirror_move, ~CRIT, ~CRIT, MIN_DMG, HIT,
+                pound, ~CRIT, MIN_DMG, HIT, mirror_move, ~CRIT, MIN_DMG, HIT,
             }
         // zig fmt: on
         ).init(
@@ -6869,8 +6853,8 @@ test "Mirror Move/Metronome + Substitute bug" {
         if (showdown) .{
             seismic_toss, HIT, ~HIT, bonemerang, HIT, ~CRIT, MIN_DMG
         } else .{
-            ~CRIT, seismic_toss, HIT,
-            ~CRIT, MIN_DMG, ~HIT, ~CRIT, bonemerang, ~CRIT, MIN_DMG, HIT
+            seismic_toss, HIT,
+            ~CRIT, MIN_DMG, ~HIT, bonemerang, ~CRIT, MIN_DMG, HIT,
         }
     // zig fmt: on
     ).init(
@@ -7067,7 +7051,7 @@ test "Mirror Move recharge bug" {
     var t = Test((if (showdown)
         .{ HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MAX_DMG }
     else
-        .{ ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT, MAX_DMG, HIT, ~CRIT })).init(
+        .{ ~CRIT, MIN_DMG, HIT, ~CRIT, MAX_DMG, HIT })).init(
         &.{
             .{ .species = .Kadabra, .moves = &.{.HyperBeam} },
             .{ .species = .Haunter, .moves = &.{.Splash} },
@@ -7360,8 +7344,8 @@ test "Min/max stat recalculation bug" {
             HIT, HIT, PAR_CAN, NOP, HIT, HIT, HIT, HIT, ~CRIT,
             MIN_DMG, HI_PROC, PAR_CAN, NOP, HIT, PAR_CAN, HIT, PAR_CAN,
         } else .{
-            ~CRIT, HIT, HIT, PAR_CAN, ~CRIT, HIT, ~CRIT, HIT, ~CRIT, HIT, ~CRIT,
-            MIN_DMG, HIT, HI_PROC, PAR_CAN, HIT, PAR_CAN, ~CRIT, HIT, PAR_CAN,
+            HIT, HIT, PAR_CAN, HIT, HIT, HIT, ~CRIT,
+            MIN_DMG, HIT, HI_PROC, PAR_CAN, HIT, PAR_CAN, HIT, PAR_CAN,
         }
     // zig fmt: on
     ).init(
@@ -7506,7 +7490,7 @@ test "0 damage glitch" {
     var t = Test(if (showdown)
         .{ HIT, HIT, ~CRIT, HIT, HIT, HIT, ~CRIT }
     else
-        .{ ~CRIT, HIT, ~CRIT, HIT, ~CRIT, HIT, ~CRIT, HIT, ~CRIT, HIT }).init(
+        .{ HIT, ~CRIT, HIT, HIT, HIT, ~CRIT, HIT }).init(
         &.{.{ .species = .Bulbasaur, .moves = &.{.Growl} }},
         &.{
             .{ .species = .Bellsprout, .level = 2, .stats = .{}, .moves = &.{.VineWhip} },
@@ -7592,7 +7576,7 @@ test "Bide damage accumulation glitches" {
         var t = Test((if (showdown)
             .{ BIDE_2, HIT, ~CRIT, MIN_DMG }
         else
-            .{ ~CRIT, BIDE_2, ~CRIT, MIN_DMG, HIT })).init(
+            .{ BIDE_2, ~CRIT, MIN_DMG, HIT })).init(
             &.{
                 .{ .species = .Poliwrath, .level = 40, .moves = &.{ .Surf, .Splash } },
                 .{ .species = .Snorlax, .level = 80, .moves = &.{.Rest} },
@@ -7635,7 +7619,7 @@ test "Bide damage accumulation glitches" {
         var t = Test((if (showdown)
             .{ HIT, BIDE_2, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG }
         else
-            .{ HIT, ~CRIT, BIDE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT })).init(
+            .{ HIT, BIDE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT })).init(
             &.{
                 .{ .species = .Wigglytuff, .hp = 179, .moves = &.{ .Splash, .TriAttack } },
                 .{ .species = .Snorlax, .moves = &.{.DefenseCurl} },
@@ -7719,7 +7703,7 @@ test "Counter glitches" {
             if (showdown) .{
                 HIT, PAR_CAN, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PAR_CANT, HIT,
             } else .{
-                ~CRIT, HIT,
+                HIT,
                 PAR_CAN, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
                 PAR_CANT, ~CRIT, HIT,
             }
@@ -7775,7 +7759,7 @@ test "Counter glitches" {
             if (showdown) .{
                 HIT, PAR_CAN, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PAR_CANT, HIT,
             } else .{
-                ~CRIT, HIT,
+                HIT,
                 PAR_CAN, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
                 PAR_CANT, ~CRIT,
             }
@@ -8054,7 +8038,7 @@ test "Freeze top move selection glitch" {
                 TIE_1, HIT, ~CRIT, MIN_DMG, FRZ,
                 TIE_2, HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG, NO_BRN,
             } else .{
-                TIE_1, ~CRIT, ~CRIT, MIN_DMG, HIT, FRZ,
+                TIE_1, ~CRIT, MIN_DMG, HIT, FRZ,
                 TIE_2, ~CRIT, MIN_DMG, HIT,
             }
         // zig fmt: on
@@ -8450,7 +8434,7 @@ test "Division by 0" {
         var t = Test(if (showdown)
             .{ HIT, HIT, ~HIT, ~HIT, HIT, ~CRIT, MIN_DMG }
         else
-            .{ ~CRIT, HIT, ~CRIT, HIT, ~CRIT, ~HIT, ~CRIT, ~CRIT, ~HIT, ~CRIT }).init(
+            .{ HIT, HIT, ~HIT, ~HIT, ~CRIT }).init(
             &.{
                 .{ .species = .Cloyster, .level = 65, .moves = &.{.Screech} },
                 .{ .species = .Parasect, .moves = &.{ .SwordsDance, .LeechLife } },
@@ -8511,8 +8495,8 @@ test "Division by 0" {
             if (showdown) .{
                 HIT, ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT, HIT, ~CRIT, MAX_DMG,
             } else .{
-                ~CRIT, ~CRIT, MAX_DMG, HIT, ~CRIT, ~CRIT, MAX_DMG, HIT,
-                ~CRIT, HIT, ~CRIT,
+                ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT,
+                HIT, ~CRIT,
             }
         // zig fmt: on
         ).init(
@@ -8585,8 +8569,8 @@ test "Division by 0" {
             if (showdown) .{
                 HIT, ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT,  HIT, ~CRIT, MAX_DMG,
             } else .{
-                ~CRIT, ~CRIT, MAX_DMG, HIT, ~CRIT, ~CRIT, MAX_DMG, HIT,
-                ~CRIT, HIT, ~CRIT, MAX_DMG, HIT,
+                ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT,
+                HIT, ~CRIT, MAX_DMG, HIT,
             }
         // zig fmt: on
         ).init(
@@ -8759,7 +8743,7 @@ test "Hyper Beam + Sleep move glitch" {
             HIT, HIT, ~CRIT, MIN_DMG, SLP_2, HIT, ~CRIT, MIN_DMG, PROC, ~HIT,
         } else .{
             HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, SLP_2,
+            SLP_2,
             ~CRIT, MIN_DMG, HIT, PROC, ~CRIT, MIN_DMG, ~HIT,
         }
     // zig fmt: on
@@ -8888,7 +8872,7 @@ test "Hyper Beam automatic selection glitch" {
         var t = Test((if (showdown)
             .{ ~HIT, hyper_beam, HIT, ~CRIT, MIN_DMG, ~HIT, HIT, ~CRIT, MIN_DMG }
         else
-            .{ MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, hyper_beam, ~CRIT, MIN_DMG, HIT,
+            .{ MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, hyper_beam, ~CRIT, MIN_DMG, HIT,
                 MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT })).init(
         // zig fmt: on
             &.{.{ .species = .Chansey, .moves = &.{ .SoftBoiled, .Metronome } }},
@@ -8947,10 +8931,10 @@ test "Invulnerability glitch" {
             PAR_CAN,
             PAR_CAN, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, NOP,
         } else .{
-            ~CRIT, HIT,
+            HIT,
             PAR_CAN, ~CRIT, MIN_DMG,
             PAR_CANT, ~CRIT, MIN_DMG,
-            PAR_CAN, ~CRIT, ~CRIT, MIN_DMG,
+            PAR_CAN, ~CRIT, MIN_DMG,
             PAR_CAN, ~CRIT, MIN_DMG,
             PAR_CAN, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
         }
@@ -9042,10 +9026,7 @@ test "Stat modification errors" {
     const PROC = comptime ranged(63, 256) - 1;
     const NO_PROC = PROC + 1;
     {
-        var t = Test((if (showdown)
-            .{ HIT, HIT, NO_PROC, HIT, NO_PROC, HIT }
-        else
-            .{ ~CRIT, HIT, HIT, NO_PROC, ~CRIT, HIT, ~CRIT, ~CRIT, NO_PROC, ~CRIT, HIT })).init(
+        var t = Test(.{ HIT, HIT, NO_PROC, HIT, NO_PROC, HIT }).init(
             &.{.{
                 .species = .Bulbasaur,
                 .level = 6,
@@ -9098,10 +9079,7 @@ test "Stat modification errors" {
         try t.verify();
     }
     {
-        var t = Test((if (showdown)
-            .{ HIT, NO_PROC, HIT, PROC, HIT, HIT, PROC }
-        else
-            .{ HIT, NO_PROC, ~CRIT, ~CRIT, HIT, PROC, ~CRIT, HIT, ~CRIT, HIT, PROC })).init(
+        var t = Test(.{ HIT, NO_PROC, HIT, PROC, HIT, HIT, PROC }).init(
             &.{
                 .{
                     .species = .Bulbasaur,
@@ -9177,7 +9155,7 @@ test "Stat down modifier overflow glitch" {
         var t = Test((if (showdown)
             .{ HIT, ~CRIT, MIN_DMG, PROC, HIT, ~CRIT, MIN_DMG }
         else
-            .{ ~CRIT, ~CRIT, ~CRIT, ~CRIT, MIN_DMG, HIT, PROC, ~CRIT })).init(
+            .{ ~CRIT, MIN_DMG, HIT, PROC, ~CRIT })).init(
             &.{.{
                 .species = .Porygon,
                 .level = 58,
@@ -9278,7 +9256,7 @@ test "Stat down modifier overflow glitch" {
         var t = Test((if (showdown)
             .{ HIT, ~CRIT, MIN_DMG, PROC, HIT, ~CRIT, MIN_DMG }
         else
-            .{ ~CRIT, ~CRIT, ~CRIT, ~CRIT, MIN_DMG, HIT, PROC, ~CRIT, MIN_DMG, HIT })).init(
+            .{ ~CRIT, MIN_DMG, HIT, PROC, ~CRIT, MIN_DMG, HIT })).init(
             &.{.{
                 .species = .Porygon,
                 .stats = .{},
@@ -9474,7 +9452,7 @@ test "Trapping sleep glitch" {
     var t = Test(if (showdown)
         .{ HIT, ~CRIT, MIN_DMG, MIN_WRAP, HIT, SLP_5, HIT }
     else
-        .{ MIN_WRAP, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT, SLP_5, ~CRIT }).init(
+        .{ MIN_WRAP, ~CRIT, MIN_DMG, HIT, HIT, SLP_5 }).init(
         &.{
             .{ .species = .Weepinbell, .moves = &.{ .Wrap, .SleepPowder } },
             .{ .species = .Gloom, .moves = &.{.Absorb} },
@@ -9557,7 +9535,7 @@ test "Partial trapping move Mirror Move glitch" {
     var t = Test((if (showdown)
         .{ ~HIT, HIT, ~CRIT, MAX_DMG, MIN_WRAP, HIT, ~CRIT, MAX_DMG, MIN_WRAP }
     else
-        .{ ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, ~HIT, ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, HIT })).init(
+        .{ MIN_WRAP, ~CRIT, MAX_DMG, ~HIT, MIN_WRAP, ~CRIT, MAX_DMG, HIT })).init(
         &.{.{ .species = .Pidgeot, .moves = &.{ .Agility, .MirrorMove } }},
         &.{
             .{ .species = .Moltres, .moves = &.{ .Leer, .FireSpin } },
@@ -9722,9 +9700,9 @@ test "Rage and Thrash / Petal Dance accuracy bug" {
             HIT_168, ~CRIT, MIN_DMG,
             MISS_84,
         } else .{
-            THRASH_4, ~CRIT, MIN_DMG, HIT_255, ~CRIT,
-            ~CRIT, MIN_DMG, HIT_168, ~CRIT,
-            ~CRIT, MIN_DMG, MISS_84, ~CRIT,
+            THRASH_4, ~CRIT, MIN_DMG, HIT_255,
+            ~CRIT, MIN_DMG, HIT_168,
+            ~CRIT, MIN_DMG, MISS_84,
         }
     // zig fmt: on
     ).init(
@@ -10010,7 +9988,7 @@ test "Substitute + Confusion glitch" {
 
 test "Psywave infinite loop" {
     // https://pkmn.cc/bulba-glitch-1#Psywave_infinite_loop
-    var t = Test((if (showdown) .{ HIT, HIT } else .{ ~CRIT, HIT, HIT })).init(
+    var t = Test(.{ HIT, HIT }).init(
         &.{.{ .species = .Charmander, .level = 1, .moves = &.{.Psywave} }},
         &.{.{ .species = .Rattata, .level = 3, .moves = &.{.TailWhip} }},
     );
@@ -10036,10 +10014,7 @@ test "Transform + Mirror Move/Metronome PP error" {
 
     // PP
     {
-        var t = Test((if (showdown)
-            .{ HIT, TIE_2, HIT, HIT }
-        else
-            .{ ~CRIT, HIT, TIE_2, ~CRIT, HIT, ~CRIT, ~CRIT, HIT })).init(
+        var t = Test(.{ HIT, TIE_2, HIT, HIT }).init(
             &.{.{ .species = .Mew, .moves = &.{ .Transform, .IceBeam, .Psychic } }},
             &.{.{ .species = .Spearow, .moves = &.{ .Growl, .Leer, .MirrorMove } }},
         );
@@ -10073,10 +10048,10 @@ test "Transform + Mirror Move/Metronome PP error" {
             .{ HIT, ~CRIT, MIN_DMG, TIE_1, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG }
         else
             .{
-                ~CRIT,   MIN_DMG, HIT,
-                TIE_1,   ~CRIT,   ~CRIT,
-                MIN_DMG, HIT,     ~CRIT,
-                MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT,
+                TIE_1, ~CRIT,   MIN_DMG,
+                HIT,   ~CRIT,   MIN_DMG,
+                HIT,
             })).init(
             &.{.{ .species = .Mew, .moves = &.{ .Transform, .IceBeam, .Psychic } }},
             &.{.{ .species = .Spearow, .moves = &.{ .Growl, .Leer, .MirrorMove } }},
@@ -10127,8 +10102,8 @@ test "Transform + Mirror Move/Metronome PP error" {
             if (showdown) .{
                 HIT, TIE_1, HIT, HIT, HIT, ~HIT, HIT, ~CRIT, MIN_DMG, HIT,
             } else .{
-                ~CRIT, HIT, TIE_1, ~CRIT, ~CRIT, HIT, ~CRIT, HIT,
-                ~CRIT, HIT, ~CRIT, MIN_DMG, ~HIT,
+                HIT, TIE_1, HIT, HIT,
+                HIT, ~CRIT, MIN_DMG, ~HIT,
             }
         // zig fmt: on
         ).init(
@@ -10212,7 +10187,7 @@ test "Transform + Mirror Move/Metronome PP error" {
         var t = Test((if (showdown)
             .{ HIT, TIE_1, HIT, HIT, TIE_1, HIT }
         else
-            .{ ~CRIT, HIT, TIE_1, ~CRIT, ~CRIT, HIT, ~CRIT, HIT, ~CRIT, HIT })).init(
+            .{ HIT, TIE_1, HIT, HIT, HIT })).init(
             &.{
                 .{ .species = .Ditto, .level = 34, .moves = &.{.Transform} },
                 .{ .species = .Koffing, .moves = &.{.Explosion} },
@@ -10281,7 +10256,7 @@ test "MAX_LOGS" {
         &.{.{ .species = .Aerodactyl, .status = BRN, .moves = moves }},
         &.{.{ .species = .Aerodactyl, .status = BRN, .stats = stats, .moves = moves }},
     );
-    battle.rng = data.PRNG{ .src = .{ .seed = .{ 133, 174, 138, 58, 81, 230, 229, 101, 126 } } };
+    battle.rng = data.PRNG{ .src = .{ .seed = .{ 7, 140, 180, 1, 2, 230, 204, 126, 154 } } };
     try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
     // P1 and P2 both use Leech Seed
@@ -10331,15 +10306,15 @@ test "MAX_LOGS" {
     try expected.move(.{ P2.ident(1), Move.FurySwipes, P1.ident(1), Move.MirrorMove });
     try expected.crit(.{P1.ident(1)});
     try expected.resisted(.{P1.ident(1)});
-    p1.get(1).hp -= 19;
+    p1.get(1).hp -= 17;
     try expected.damage(.{ P1.ident(1), p1.get(1), .None });
-    p1.get(1).hp -= 19;
+    p1.get(1).hp -= 17;
     try expected.damage(.{ P1.ident(1), p1.get(1), .None });
-    p1.get(1).hp -= 19;
+    p1.get(1).hp -= 17;
     try expected.damage(.{ P1.ident(1), p1.get(1), .None });
-    p1.get(1).hp -= 19;
+    p1.get(1).hp -= 17;
     try expected.damage(.{ P1.ident(1), p1.get(1), .None });
-    p1.get(1).hp -= 19;
+    p1.get(1).hp -= 17;
     try expected.damage(.{ P1.ident(1), p1.get(1), .None });
     try expected.hitcount(.{ P1.ident(1), 5 });
     p2.get(1).hp -= 22;
@@ -10372,7 +10347,7 @@ test "MIN_CHANCE" {
     else
         .{ TIE_1, PAR_CAN, HIT, CFZ_5, CFZ_CAN, PAR_CAN, HIT, CFZ_5, TIE_1 } ++
             util.repeat(.{
-                CFZ_CAN, PAR_CAN, ~CRIT, rollingKick, ~CRIT, MIN_DMG, HIT, NO_FLINCH,
+                CFZ_CAN, PAR_CAN, rollingKick, ~CRIT, MIN_DMG, HIT, NO_FLINCH,
             }, 2)).init(
         &.{.{ .species = .Hitmonlee, .status = PAR, .moves = &.{ .ConfuseRay, .Metronome } }},
         &.{.{ .species = .Hitmonlee, .status = PAR, .moves = &.{ .ConfuseRay, .Metronome } }},

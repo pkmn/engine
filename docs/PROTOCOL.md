@@ -987,8 +987,8 @@ the first two turns of the battle the Aerodactyl both use Leech Seed followed by
 then in the turn where the maximum single update output is to be reached, the faster Aerodactyl uses
 Metronome to proc a critical hit Fury Swipes that hits 5 times and the slower Aerodactyl uses
 Metronome to proc Mirror Move which then also procs a critical hit Fury Swipes that hits 5 times.
-The initial battle seed required to achieve this is output is $\{133, 174, 138, 58, 81, 230, 229,
-101, 126\}$.
+The initial battle seed required to achieve this is output is $\{7, 140, 180, 1, 2, 230, 204, 126,
+154\}$.
 
 <details><summary>Details</summary>
 
@@ -1103,7 +1103,7 @@ for name, move, hit in [
     for d2 in range(N):
       for m1 in range(N):
         for m2 in range(N):
-          total = 9 + 15 + d1 + d2 + m1 + m2
+          total = 8 + 13 + d1 + d2 + m1 + m2
           state = [BitVec('state%s' % (i + 1), 8) for i in range(total)]
 
           s = Solver()
@@ -1112,22 +1112,23 @@ for name, move, hit in [
             s.add(state[i + 9] == state[i] * 5 + 1)
 
           # NOTE: first 9 states must all be < 253
+          for i in range(9):
+            s.add(ULT(state[i], 253))
+
           s.assert_and_track(ULE(state[0], 228), 'Turn 1: P1 Leech Seed hit')
           s.assert_and_track(ULE(state[1], 228), 'Turn 1: P2 Leech Seed hit')
 
           s.assert_and_track(ULT(state[2], 253), 'Turn 2: P1 Confuse Ray hit')
-          s.assert_and_track(And(ULT(state[3], 253), UGE((state[3] & 3) + 2, 3)),
-                             'Turn 2: P2 confusion duration (any)')
+          s.assert_and_track(UGE((state[3] & 3) + 2, 3), 'Turn 2: P2 confusion duration (any)')
           s.assert_and_track(ULT(state[4], 128), 'Turn 2: P2 avoid confusion self-hit')
           s.assert_and_track(ULT(state[5], 253), 'Turn 2: P2 Confuse Ray hit')
           s.assert_and_track(ULT(state[6], 253), 'Turn 2: P1 confusion duration (any)')
 
           s.assert_and_track(ULT(state[7], 128), 'Turn 3: P1 avoid confusion self-hit')
-          s.assert_and_track(ULT(state[8], 253), 'Turn 3: P1 Metronome crit (any)')
 
-          i = 9
+          i = 8
           for m in range(m1):
-            s.assert_and_track(UGE(state[i], 163), f'Turn 3: P1 Metronome no-op {m}')
+            s.assert_and_track(UGE(state[i], 165), f'Turn 3: P1 Metronome no-op {m}')
             i += 1
           s.assert_and_track(state[i] == move, f'Turn 3: P1 Metronome proc {name}')
           i += 1
@@ -1148,14 +1149,10 @@ for name, move, hit in [
           i += 1
           s.assert_and_track(ULT(state[i], 128), 'Turn 3: P2 avoid confusion self-hit')
           i += 1
-          s.assert_and_track(ULT(state[i], 255), 'Turn 3: P2 Metronome crit (any)')
-          i += 1
           for m in range(m2):
-            s.assert_and_track(UGE(state[i], 163), f'Turn 3: P2 Metronome no-op {m}')
+            s.assert_and_track(UGE(state[i], 165), f'Turn 3: P2 Metronome no-op {m}')
             i += 1
           s.assert_and_track(state[i] == 119, 'Turn 3: P2 Metronome proc MirrorMove')
-          i += 1
-          s.assert_and_track(ULT(state[i], 255), 'Turn 3: P2 MirrorMove crit (any)')
           i += 1
           s.assert_and_track(ULT(RotateLeft(state[i], 3), 65), f'Turn 3: P2 {name} crits')
           i += 1

@@ -875,8 +875,8 @@ fn doMove(
             late = false;
         }
 
-        // Cartridge rolls for crit even for moves that can't crit (Counter/Metronome/status/OHKO)
-        const check = !showdown or (!counter and move.effect != .OHKO);
+        // Cartridge rolls for crit on all >0 BP moves (even Counter and OHKO which can't crit)
+        const check = if (showdown) !counter and move.effect != .OHKO else !status;
         if (check) crit = try checkCriticalHit(battle, player, move, options);
 
         if (counter) return counterDamage(battle, player, move, options);
@@ -1078,6 +1078,7 @@ fn doMove(
 }
 
 fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
+    assert(move.bp > 0 or move.effect == .OHKO);
     const side = battle.side(player);
 
     // Base speed is used for the critical hit calculation, even when Transform-ed
@@ -1086,8 +1087,7 @@ fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: a
     rate = if (side.active.volatiles.FocusEnergy) rate / 2 else @min(rate * 2, 255);
     rate = if (move.effect == .HighCritical) @min(rate * 4, 255) else rate / 2;
 
-    const spurious =
-        !showdown and ((move.bp == 0 and move.effect != .OHKO) or move.target == .Depends);
+    const spurious = !showdown and move.target == .Depends;
     return Rolls.criticalHit(battle, player, @intCast(rate), spurious, options);
 }
 
