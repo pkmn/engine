@@ -2628,74 +2628,205 @@ test "StatUp effect" {
 // Move.{Guillotine,HornDrill,Fissure}
 test "OHKO effect" {
     // Deals 65535 damage to the target. Fails if the target's Speed is greater than the user's.
-    var t = Test(if (showdown)
-        .{ ~HIT, HIT }
-    else
-        .{ ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT, ~CRIT }).init(
-        &.{
-            .{ .species = .Kingler, .moves = &.{.Guillotine} },
-            .{ .species = .Tauros, .stats = .{}, .moves = &.{.HornDrill} },
-        },
-        &.{
-            .{ .species = .Dugtrio, .moves = &.{.Fissure} },
-            .{ .species = .Gengar, .moves = &.{.Dig} },
-        },
-    );
-    defer t.deinit();
+    {
+        var t = Test(if (showdown)
+            .{ ~HIT, HIT }
+        else
+            .{ ~CRIT, MIN_DMG, ~HIT, ~CRIT, CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT }).init(
+            &.{
+                .{ .species = .Kingler, .moves = &.{.Guillotine} },
+                .{ .species = .Tauros, .stats = .{}, .moves = &.{.HornDrill} },
+            },
+            &.{
+                .{ .species = .Dugtrio, .moves = &.{.Fissure} },
+                .{ .species = .Gengar, .moves = &.{.Dig} },
+            },
+        );
+        defer t.deinit();
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Fissure, P1.ident(1) });
-    try t.log.expected.lastmiss(.{});
-    try t.log.expected.miss(.{P2.ident(1)});
-    try t.log.expected.move(.{ P1.ident(1), Move.Guillotine, P2.ident(1) });
-    try t.log.expected.immune(.{ P2.ident(1), .OHKO });
-    try t.log.expected.turn(.{2});
-
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(45, 64);
-
-    try t.log.expected.move(.{ P2.ident(1), Move.Fissure, P1.ident(1) });
-    t.expected.p1.get(1).hp = 0;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.ohko(.{});
-    try t.log.expected.faint(.{ P1.ident(1), true });
-
-    try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(move(1), move(1)));
-    // Pokémon Showdown does not roll to crit or randomize damage for OHKO moves
-    // (76/256) * (196/256) * (1/39)
-    try if (showdown) t.expectProbability(19, 64) else t.expectProbability(931, 159744);
-
-    try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
-    try t.log.expected.turn(.{3});
-
-    try expectEqual(Result.Default, try t.update(swtch(2), .{}));
-    try t.expectProbability(1, 1);
-
-    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
-    try t.log.expected.move(.{ P1.ident(2), Move.HornDrill, P2.ident(2) });
-    try t.log.expected.immune(.{ P2.ident(2), if (showdown) .None else .OHKO });
-    try t.log.expected.turn(.{4});
-
-    // Type-immunity trumps OHKO-immunity
-    try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
-    try t.expectProbability(1, 1);
-
-    try t.log.expected.move(.{ P2.ident(2), Move.Dig, ID{} });
-    try t.log.expected.laststill(.{});
-    try t.log.expected.prepare(.{ P2.ident(2), Move.Dig });
-    try t.log.expected.move(.{ P1.ident(2), Move.HornDrill, P2.ident(2) });
-    if (showdown) {
+        try t.log.expected.move(.{ P2.ident(1), Move.Fissure, P1.ident(1) });
         try t.log.expected.lastmiss(.{});
-        try t.log.expected.miss(.{P1.ident(2)});
-    } else {
-        try t.log.expected.immune(.{ P2.ident(2), .OHKO });
+        try t.log.expected.miss(.{P2.ident(1)});
+        try t.log.expected.move(.{ P1.ident(1), Move.Guillotine, P2.ident(1) });
+        try t.log.expected.immune(.{ P2.ident(1), .OHKO });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(45, 64);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Fissure, P1.ident(1) });
+        t.expected.p1.get(1).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.ohko(.{});
+        try t.log.expected.faint(.{ P1.ident(1), true });
+
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(move(1), move(1)));
+        // Cartridge still randomizes damage for OHKO moves (crit roll is overwritten and spurious)
+        // (76/256) * (1/39)
+        try if (showdown) t.expectProbability(19, 64) else t.expectProbability(19, 2496);
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), .{}));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.move(.{ P1.ident(2), Move.HornDrill, P2.ident(2) });
+        try t.log.expected.immune(.{ P2.ident(2), if (showdown) .None else .OHKO });
+        try t.log.expected.turn(.{4});
+
+        // Type-immunity trumps OHKO-immunity on Pokémon Showdown
+        try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.move(.{ P2.ident(2), Move.Dig, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P2.ident(2), Move.Dig });
+        try t.log.expected.move(.{ P1.ident(2), Move.HornDrill, P2.ident(2) });
+        if (showdown) {
+            try t.log.expected.lastmiss(.{});
+            try t.log.expected.miss(.{P1.ident(2)});
+        } else {
+            try t.log.expected.immune(.{ P2.ident(2), .OHKO });
+        }
+        try t.log.expected.turn(.{5});
+
+        // Invulnerability trumps immunity on Pokémon Showdown
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.verify();
     }
-    try t.log.expected.turn(.{5});
 
-    // Invulnerability trumps immunity on Pokémon Showdown
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(1, 1);
+    // Cartridge AdjustDamageForMoveType uses 32-bit multiply/divide before truncating to 16 bits,
+    // observable when an OHKO breaks a Substitute, and still rolls accuracy on type-immune foes
+    // when the user is faster.
+    {
+        var t = Test(if (showdown)
+            .{ HIT, HIT, HIT }
+        else
+            .{
+                CRIT,  MAX_DMG, HIT,
+                CRIT,  MAX_DMG, HIT,
+                CRIT,  MAX_DMG, HIT,
+                ~CRIT, HIT,
+            }).init(
+            &.{
+                .{ .species = .Tauros, .moves = &.{ .Splash, .Fissure, .HornDrill } },
+                .{ .species = .Dugtrio, .moves = &.{.Fissure} },
+                .{ .species = .Kingler, .moves = &.{ .Splash, .Guillotine } },
+            },
+            &.{
+                .{ .species = .Pikachu, .moves = &.{ .Substitute, .Splash } },
+                .{ .species = .Onix, .moves = &.{ .Substitute, .Splash } },
+                .{ .species = .Gengar, .stats = .{}, .moves = &.{.Splash} },
+            },
+        );
+        defer t.deinit();
 
-    try t.verify();
+        // Pikachu sets up Substitute
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 68;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        // Non-STAB 2x SE Fissure: (65535 * 20 / 10) & 0xFFFF = 65534
+        try t.log.expected.move(.{ P1.ident(1), Move.Fissure, P2.ident(1) });
+        if (!showdown) try t.log.expected.supereffective(.{P2.ident(1)});
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.ohko(.{});
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(2)));
+        try if (showdown) t.expectProbability(19, 64) else t.expectProbability(19, 2496);
+        try expectEqual(if (showdown) 65535 else 65534, t.battle.actual.last_damage);
+
+        // Switch to Dugtrio, Pikachu sets up Substitute again
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 68;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+        try t.expectProbability(1, 1);
+
+        // STAB 2x SE Fissure: ((65535 +% 32767) * 20 / 10) & 0xFFFF = 65532
+        try t.log.expected.move(.{ P1.ident(2), Move.Fissure, P2.ident(1) });
+        if (!showdown) try t.log.expected.supereffective(.{P2.ident(1)});
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.ohko(.{});
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        try if (showdown) t.expectProbability(19, 64) else t.expectProbability(19, 2496);
+        try expectEqual(if (showdown) 65535 else 65532, t.battle.actual.last_damage);
+
+        // Switch to Kingler vs Onix
+        try t.log.expected.switched(.{ P1.ident(3), t.expected.p1.get(3) });
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try t.update(swtch(3), swtch(2)));
+        try t.expectProbability(1, 1);
+
+        // Onix sets up Substitute
+        try t.log.expected.move(.{ P1.ident(3), Move.Splash, P1.ident(3) });
+        try t.log.expected.activate(.{ P1.ident(3), .Splash });
+        try t.log.expected.move(.{ P2.ident(2), Move.Substitute, P2.ident(2) });
+        try t.log.expected.start(.{ P2.ident(2), .Substitute });
+        t.expected.p2.get(2).hp -= 68;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
+        try t.log.expected.turn(.{7});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        // Non-STAB 0.5x NVE Guillotine: (65535 * 5 / 10) = 32767
+        try t.log.expected.move(.{ P1.ident(3), Move.Guillotine, P2.ident(2) });
+        if (!showdown) try t.log.expected.resisted(.{P2.ident(2)});
+        try t.log.expected.end(.{ P2.ident(2), .Substitute });
+        try t.log.expected.ohko(.{});
+        try t.log.expected.move(.{ P2.ident(2), Move.Splash, P2.ident(2) });
+        try t.log.expected.activate(.{ P2.ident(2), .Splash });
+        try t.log.expected.turn(.{8});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(2)));
+        try if (showdown) t.expectProbability(19, 64) else t.expectProbability(19, 2496);
+        try expectEqual(if (showdown) 65535 else 32767, t.battle.actual.last_damage);
+
+        // Switch to Tauros vs slower Ghost-type Gengar
+        try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
+        try t.log.expected.switched(.{ P2.ident(3), t.expected.p2.get(3) });
+        try t.log.expected.turn(.{9});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), swtch(3)));
+        try t.expectProbability(1, 1);
+
+        // Faster user against type-immune foe still rolls accuracy on cartridge
+        try t.log.expected.move(.{ P1.ident(1), Move.HornDrill, P2.ident(3) });
+        try t.log.expected.immune(.{ P2.ident(3), .None });
+        try t.log.expected.move(.{ P2.ident(3), Move.Splash, P2.ident(3) });
+        try t.log.expected.activate(.{ P2.ident(3), .Splash });
+        try t.log.expected.turn(.{10});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.verify();
+    }
 }
 
 // Move.{RazorWind,SolarBeam,SkullBash,SkyAttack}
@@ -7969,7 +8100,7 @@ test "Freeze top move selection glitch" {
         );
         defer t.deinit();
 
-        // Turn 1: P1 switches into Freeze without ever selecting a move
+        // P1 switches into Freeze without ever selecting a move
         try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
         try t.log.expected.move(.{ P2.ident(1), Move.IceBeam, P1.ident(2) });
         try t.log.expected.resisted(.{P1.ident(2)});
@@ -7982,7 +8113,7 @@ test "Freeze top move selection glitch" {
         try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
         try t.expectProbability(8755, 4194304); // (255/256) * (206/256) * (1/39) * (26/256)
 
-        // Turn 2: Mew thaws Slowbro before Slowbro acts -> Glitch Move 0x00 under -Dshowdown
+        // Mew thaws Slowbro before Slowbro acts -> Glitch Move 0x00 under -Dshowdown
         try t.log.expected.move(.{ P2.ident(1), Move.Flamethrower, P1.ident(2) });
         try t.log.expected.resisted(.{P1.ident(2)});
         t.expected.p1.get(2).hp -= 39;
@@ -8010,7 +8141,7 @@ test "Freeze top move selection glitch" {
             try expectEqual(15, t.actual.p1.get(1).move(1).pp);
             try expectEqual(Move.Fissure, t.actual.p1.last_used_move);
 
-            // Turn 3: Mirror Move copies Fissure in -Dshowdown
+            // Mirror Move copies Fissure in -Dshowdown
             try t.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
             try t.log.expected.move(.{
                 P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,

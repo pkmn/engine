@@ -1984,49 +1984,142 @@ describe('Gen 1', () => {
   });
 
   test('OHKO effect', () => {
-    const battle = startBattle([MISS, HIT], [
-      {species: 'Kingler', evs, moves: ['Guillotine']},
-      {species: 'Tauros', moves: ['Horn Drill']},
-    ], [
-      {species: 'Dugtrio', evs, moves: ['Fissure']},
-      {species: 'Gengar', evs, moves: ['Dig']},
-    ]);
+    {
+      const battle = startBattle([MISS, HIT], [
+        {species: 'Kingler', evs, moves: ['Guillotine']},
+        {species: 'Tauros', moves: ['Horn Drill']},
+      ], [
+        {species: 'Dugtrio', evs, moves: ['Fissure']},
+        {species: 'Gengar', evs, moves: ['Dig']},
+      ]);
 
-    battle.makeChoices('move 1', 'move 1');
-    battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 1');
 
-    expect(battle.p1.pokemon[0].hp).toBe(0);
+      expect(battle.p1.pokemon[0].hp).toBe(0);
 
-    battle.makeChoices('switch 2', '');
+      battle.makeChoices('switch 2', '');
 
-    // Type-immunity trumps OHKO-immunity
-    battle.makeChoices('move 1', 'switch 2');
+      // Type-immunity trumps OHKO-immunity
+      battle.makeChoices('move 1', 'switch 2');
 
-    // Invulnerability trumps immunity on Pokémon Showdown
-    battle.makeChoices('move 1', 'move 1');
+      // Invulnerability trumps immunity on Pokémon Showdown
+      battle.makeChoices('move 1', 'move 1');
 
-    verify(battle, [
-      '|move|p2a: Dugtrio|Fissure|p1a: Kingler|[miss]',
-      '|-miss|p2a: Dugtrio',
-      '|move|p1a: Kingler|Guillotine|p2a: Dugtrio',
-      '|-immune|p2a: Dugtrio|[ohko]',
-      '|turn|2',
-      '|move|p2a: Dugtrio|Fissure|p1a: Kingler',
-      '|-damage|p1a: Kingler|0 fnt',
-      '|-ohko',
-      '|faint|p1a: Kingler',
-      '|switch|p1a: Tauros|Tauros|290/290',
-      '|turn|3',
-      '|switch|p2a: Gengar|Gengar|323/323',
-      '|move|p1a: Tauros|Horn Drill|p2a: Gengar',
-      '|-immune|p2a: Gengar',
-      '|turn|4',
-      '|move|p2a: Gengar|Dig||[still]',
-      '|-prepare|p2a: Gengar|Dig',
-      '|move|p1a: Tauros|Horn Drill|p2a: Gengar|[miss]',
-      '|-miss|p1a: Tauros',
-      '|turn|5',
-    ]);
+      verify(battle, [
+        '|move|p2a: Dugtrio|Fissure|p1a: Kingler|[miss]',
+        '|-miss|p2a: Dugtrio',
+        '|move|p1a: Kingler|Guillotine|p2a: Dugtrio',
+        '|-immune|p2a: Dugtrio|[ohko]',
+        '|turn|2',
+        '|move|p2a: Dugtrio|Fissure|p1a: Kingler',
+        '|-damage|p1a: Kingler|0 fnt',
+        '|-ohko',
+        '|faint|p1a: Kingler',
+        '|switch|p1a: Tauros|Tauros|290/290',
+        '|turn|3',
+        '|switch|p2a: Gengar|Gengar|323/323',
+        '|move|p1a: Tauros|Horn Drill|p2a: Gengar',
+        '|-immune|p2a: Gengar',
+        '|turn|4',
+        '|move|p2a: Gengar|Dig||[still]',
+        '|-prepare|p2a: Gengar|Dig',
+        '|move|p1a: Tauros|Horn Drill|p2a: Gengar|[miss]',
+        '|-miss|p1a: Tauros',
+        '|turn|5',
+      ]);
+    }
+
+    {
+      const battle = startBattle([HIT, HIT, HIT], [
+        {species: 'Tauros', evs, moves: ['Splash', 'Fissure', 'Horn Drill']},
+        {species: 'Dugtrio', evs, moves: ['Fissure']},
+        {species: 'Kingler', evs, moves: ['Splash', 'Guillotine']},
+      ], [
+        {species: 'Pikachu', evs, moves: ['Substitute', 'Splash']},
+        {species: 'Onix', evs, moves: ['Substitute', 'Splash']},
+        {species: 'Gengar', moves: ['Splash']},
+      ]);
+
+      // Pikachu sets up Substitute
+      battle.makeChoices('move 1', 'move 1');
+
+      // Non-STAB 2x SE Fissure (Showdown skips adjustDamage / randomizeDamage -> 65535)
+      battle.makeChoices('move 2', 'move 2');
+      expect(battle.lastDamage).toBe(65535);
+
+      // Switch to Dugtrio, Pikachu sets up Substitute again
+      battle.makeChoices('switch 2', 'move 1');
+
+      // STAB 2x SE Fissure
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.lastDamage).toBe(65535);
+
+      // Switch to Kingler vs Onix
+      battle.makeChoices('switch 3', 'switch 2');
+
+      // Onix sets up Substitute
+      battle.makeChoices('move 1', 'move 1');
+
+      // Non-STAB 0.5x NVE Guillotine
+      battle.makeChoices('move 2', 'move 2');
+      expect(battle.lastDamage).toBe(65535);
+
+      // Switch to Tauros vs slower Ghost-type Gengar
+      battle.makeChoices('switch 2', 'switch 3');
+
+      // Faster user against type-immune foe
+      battle.makeChoices('move 3', 'move 1');
+
+      verify(battle, [
+        '|move|p1a: Tauros|Splash|p1a: Tauros',
+        '|-nothing',
+        '|move|p2a: Pikachu|Substitute|p2a: Pikachu',
+        '|-start|p2a: Pikachu|Substitute',
+        '|-damage|p2a: Pikachu|205/273',
+        '|turn|2',
+        '|move|p1a: Tauros|Fissure|p2a: Pikachu',
+        '|-end|p2a: Pikachu|Substitute',
+        '|-ohko',
+        '|move|p2a: Pikachu|Splash|p2a: Pikachu',
+        '|-nothing',
+        '|turn|3',
+        '|switch|p1a: Dugtrio|Dugtrio|273/273',
+        '|move|p2a: Pikachu|Substitute|p2a: Pikachu',
+        '|-start|p2a: Pikachu|Substitute',
+        '|-damage|p2a: Pikachu|137/273',
+        '|turn|4',
+        '|move|p1a: Dugtrio|Fissure|p2a: Pikachu',
+        '|-end|p2a: Pikachu|Substitute',
+        '|-ohko',
+        '|move|p2a: Pikachu|Splash|p2a: Pikachu',
+        '|-nothing',
+        '|turn|5',
+        '|switch|p1a: Kingler|Kingler|313/313',
+        '|switch|p2a: Onix|Onix|273/273',
+        '|turn|6',
+        '|move|p1a: Kingler|Splash|p1a: Kingler',
+        '|-nothing',
+        '|move|p2a: Onix|Substitute|p2a: Onix',
+        '|-start|p2a: Onix|Substitute',
+        '|-damage|p2a: Onix|205/273',
+        '|turn|7',
+        '|move|p1a: Kingler|Guillotine|p2a: Onix',
+        '|-end|p2a: Onix|Substitute',
+        '|-ohko',
+        '|move|p2a: Onix|Splash|p2a: Onix',
+        '|-nothing',
+        '|turn|8',
+        '|switch|p1a: Tauros|Tauros|353/353',
+        '|switch|p2a: Gengar|Gengar|260/260',
+        '|turn|9',
+        '|move|p1a: Tauros|Horn Drill|p2a: Gengar',
+        '|-immune|p2a: Gengar',
+        '|move|p2a: Gengar|Splash|p2a: Gengar',
+        '|-nothing',
+        '|turn|10',
+      ]);
+    }
   });
 
   test('Charge effect', () => {

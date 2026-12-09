@@ -888,17 +888,18 @@ fn doMove(
         if (!skip) {
             if (move.effect == .OHKO) {
                 ohko = if (!showdown) side.active.stats.spe >= foe.active.stats.spe else true;
+                if (!ohko) {
+                    miss = true;
+                    break :damage;
+                }
                 // This can overflow after adjustDamage, but will still be sufficient to OHKO
-                battle.last_damage = if (ohko) 65535 else 0;
+                battle.last_damage = 65535;
                 if (showdown) break :damage; // skip adjustDamage / randomizeDamage
             } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
                 if (!showdown) try options.chance.commit(player, .err);
                 return .Error;
             }
-            if (battle.last_damage == 0) {
-                immune = true;
-                effectiveness = 0;
-            } else if (!glitch) {
+            if (!glitch) {
                 effectiveness = adjustDamage(battle, player);
                 immune = effectiveness == 0;
             }
@@ -906,9 +907,9 @@ fn doMove(
         }
     }
 
-    var missed: bool = undefined;
+    var missed = false;
     const zero = battle.last_damage == 0;
-    if (!showdown and !skip) {
+    if (!showdown and !skip and !miss) {
         missed = !try moveHit(battle, player, move, &immune, &mist, options);
         miss = missed or zero;
     }
@@ -1087,7 +1088,7 @@ fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: a
     rate = if (side.active.volatiles.FocusEnergy) rate / 2 else @min(rate * 2, 255);
     rate = if (move.effect == .HighCritical) @min(rate * 4, 255) else rate / 2;
 
-    const spurious = !showdown and move.target == .Depends;
+    const spurious = !showdown and (move.target == .Depends or move.effect == .OHKO);
     return Rolls.criticalHit(battle, player, @intCast(rate), spurious, options);
 }
 
@@ -1188,13 +1189,15 @@ fn adjustDamage(battle: anytype, player: Player) u16 {
         Type.precedence(move.type, types.type1) > Type.precedence(move.type, types.type2))
     {
         assert(eff2 != neutral);
-        d = d *% eff2 / 10;
+        d = @truncate(@as(u32, d) * eff2 / 10);
         assert(types.type1 != types.type2);
         assert(eff1 != neutral);
-        d = d *% eff1 / 10;
+        d = @truncate(@as(u32, d) * eff1 / 10);
     } else {
-        if (eff1 != neutral) d = d *% eff1 / 10;
-        if (types.type1 != types.type2 and eff2 != neutral) d = d *% eff2 / 10;
+        if (eff1 != neutral) d = @truncate(@as(u32, d) * eff1 / 10);
+        if (types.type1 != types.type2 and eff2 != neutral) {
+            d = @truncate(@as(u32, d) * eff2 / 10);
+        }
     }
 
     battle.last_damage = d;
@@ -2786,7 +2789,8 @@ pub const Rolls = struct {
         else
             std.math.rotl(u8, battle.rng.next(), 3) < rate;
 
-        if (!spurious) try options.chance.criticalHit(player, crit, rate);
+        if (spurious) return false;
+        try options.chance.criticalHit(player, crit, rate);
         return crit;
     }
 

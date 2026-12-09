@@ -564,7 +564,8 @@ Smogon](https://www.smogon.com/forums/posts/5933177/show):
 - moves on Pokémon Showdown can do 0 damage instead of failing or causing a [division-by-zero
   freeze](https://pkmn.cc/bulba-glitch-1#Division_by_0).
 - Pokémon Showdown doesn't implement type effectiveness precedence correctly.
-- Pokémon Showdown checks for type and OHKO immunity before accuracy.
+- Pokémon Showdown checks for invulnerability and type immunity before OHKO immunity and skips
+  accuracy on type immunity.
 - Confusion self-hits use the wrong damage formula resulting in off-by-one errors (and also fail to
   account for an opponent's Reflect). Furthermore, Pokémon Showdown erroneously considers the
   *uncapped* self-hit damage for the purposes of tracking the battle's last damage.
