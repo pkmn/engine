@@ -239,10 +239,10 @@ export class Side implements Gen1.Side {
     let m: number;
     if (this.battle.config.showdown) {
       const off = this.id === 'p1' ? 1 : 3;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off);
+      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x01;
     } else {
       const off = this.id === 'p1' ? 0 : 1;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0xF0;
+      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x10;
     }
     return m !== 0;
   }

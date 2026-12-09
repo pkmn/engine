@@ -13,11 +13,11 @@ const startBattle = createStartBattle(gen);
 
 const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE, DRAG} = ROLLS.basic({
   hit: 'data/mods/gen2/scripts.ts:249:62',
-  crit: 'data/mods/gen2/scripts.ts:544:27',
-  dmg: 'data/mods/gen2/scripts.ts:703:27',
+  crit: 'data/mods/gen2/scripts.ts:545:27',
+  dmg: 'data/mods/gen2/scripts.ts:704:27',
 });
 
-const QKC = {key: 'sim/battle.ts:1813:49', value: MAX};
+const QKC = {key: 'sim/battle.ts:1833:49', value: MAX};
 const QKCs = (n: number) => Array(n).fill(QKC);
 const SECONDARY = (value: number) => ({key: 'data/mods/gen2/scripts.ts:458:66', value});
 const PROC_SEC = SECONDARY(MIN);
@@ -1397,7 +1397,7 @@ describe('Gen 2', () => {
   });
 
   test('FocusBand effect', () => {
-    const band = {key: 'data/mods/gen2/items.ts:60:13', value: ranged(30, 256) - 1};
+    const band = {key: 'data/mods/gen2/items.ts:67:13', value: ranged(30, 256) - 1};
     const no_band = {...band, value: band.value + 1};
     const confusion = SECONDARY(ranged(25, 256) - 1);
     const battle = startBattle([
@@ -2417,7 +2417,7 @@ describe('Gen 2', () => {
   test('TriAttack effect', () => {
     const proc = SECONDARY(ranged(51, 256) - 1);
     const no_proc = {...proc, value: proc.value + 1};
-    const par = {key: 'data/mods/gen2/moves.ts:785:27', value: ranged(1, 3)};
+    const par = {key: 'data/mods/gen2/moves.ts:801:27', value: ranged(1, 3)};
     const frz = {...par, value: ranged(2, 3)};
     const brn = {...par, value: ranged(3, 3)};
     const battle = startBattle([
@@ -3634,8 +3634,7 @@ describe('Gen 2', () => {
         '|-nothing',
         '|-fail|p2a: Arcanine',
         '|turn|4',
-        '|switch|p2a: Shellder|Shellder, M|15/263 tox',
-        '|-status|p2a: Shellder|psn|[silent]',
+        '|switch|p2a: Shellder|Shellder, M|15/263 psn',
         '|-damage|p2a: Shellder|0 fnt|[from] psn',
         '|faint|p2a: Shellder',
         '|switch|p2a: Arcanine|Arcanine, M|383/383',
@@ -4005,7 +4004,7 @@ describe('Gen 2', () => {
     verify(battle, [
       '|move|p2a: Tauros|Double-Edge|p1a: Slowpoke',
       '|-damage|p1a: Slowpoke|0 fnt',
-      '|-damage|p2a: Tauros|352/353|[from] Recoil|[of] p1a: Slowpoke',
+      '|-damage|p2a: Tauros|352/353|[from] Recoil',
       '|faint|p1a: Slowpoke',
       '|switch|p1a: Rhydon|Rhydon, M|413/413',
       '|turn|2',
@@ -4019,7 +4018,7 @@ describe('Gen 2', () => {
       '|move|p2a: Tauros|Double-Edge|p1a: Rhydon',
       '|-resisted|p1a: Rhydon',
       '|-damage|p1a: Rhydon|355/413',
-      '|-damage|p2a: Tauros|250/353|[from] Recoil|[of] p1a: Rhydon',
+      '|-damage|p2a: Tauros|250/353|[from] Recoil',
       '|move|p1a: Rhydon|Splash|p1a: Rhydon',
       '|-nothing',
       '|-fail|p1a: Rhydon',
@@ -4083,13 +4082,13 @@ describe('Gen 2', () => {
       '|turn|3',
       '|move|p2a: Arcanine|Struggle|p1a: Abra',
       '|-damage|p1a: Abra|0 fnt',
-      '|-damage|p2a: Arcanine|381/383|[from] Recoil|[of] p1a: Abra',
+      '|-damage|p2a: Arcanine|381/383|[from] Recoil',
       '|faint|p1a: Abra',
       '|switch|p1a: Golem|Golem, M|363/363',
       '|turn|4',
       '|move|p2a: Arcanine|Struggle|p1a: Golem',
       '|-damage|p1a: Golem|330/363',
-      '|-damage|p2a: Arcanine|373/383|[from] Recoil|[of] p1a: Golem',
+      '|-damage|p2a: Arcanine|373/383|[from] Recoil',
       '|move|p1a: Golem|Harden|p1a: Golem',
       '|-boost|p1a: Golem|def|1',
       '|turn|5',
@@ -4277,7 +4276,7 @@ describe('Gen 2', () => {
   });
 
   test('Psywave effect', () => {
-    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:482:16', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen2/moves.ts:502:16', value: MAX};
     const PSY_MIN = {...PSY_MAX, value: MIN};
     const battle = startBattle([QKC, HIT, PSY_MAX, HIT, PSY_MIN, QKC], [
       {species: 'Gengar', evs, level: 59, moves: ['Psywave']},
@@ -4338,7 +4337,7 @@ describe('Gen 2', () => {
   });
 
   test('Disable effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:660:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, HIT, DISABLE_DURATION(3), QKC, HIT,
       SLP(2), proc, QKC, HIT, QKC, HIT, QKC, HIT, DISABLE_DURATION(3), QKC,
@@ -5001,7 +5000,7 @@ describe('Gen 2', () => {
   });
 
   test('Rest effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:660:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, QKC, QKC, SLP(8), NO_CRIT, MIN_DMG, QKC, proc, QKC, QKC, QKC, QKC,
     ], [
@@ -7024,7 +7023,7 @@ describe('Gen 2', () => {
   });
 
   test('Spite effect', () => {
-    const spite2 = {key: 'data/mods/gen3/moves.ts:552:22', value: ranged(0, 4)};
+    const spite2 = {key: 'data/mods/gen3/moves.ts:583:22', value: ranged(0, 4)};
     const spite3 = {...spite2, value: ranged(1, 4)};
     const battle = startBattle([
       QKC, spite2, MISS, QKC, spite2, MISS, QKC, spite3, MISS, QKC, spite2, QKC,
@@ -7073,7 +7072,7 @@ describe('Gen 2', () => {
   });
 
   test('Protect effect', () => {
-    const no_protect = {key: 'data/mods/gen2/conditions.ts:232:16', value: ranged(127, 255) + 1};
+    const no_protect = {key: 'data/mods/gen2/conditions.ts:225:16', value: ranged(127, 255) + 1};
     const battle = startBattle([
       QKC, QKC, HIT, QKC, NO_CRIT, MIN_DMG, QKC, QKC, no_protect, NO_CRIT, MIN_DMG, QKC,
     ], [
@@ -7143,7 +7142,7 @@ describe('Gen 2', () => {
   });
 
   test('Endure effect', () => {
-    const proc2 = {key: 'data/mods/gen2/conditions.ts:232:16', value: ranged(127, 255)};
+    const proc2 = {key: 'data/mods/gen2/conditions.ts:225:16', value: ranged(127, 255)};
     const no_proc3 = {...proc2, value: ranged(63, 255) + 1};
     const battle = startBattle([
       QKC, NO_CRIT, MIN_DMG,
@@ -7404,8 +7403,8 @@ describe('Gen 2', () => {
       '|-singlemove|p1a: Misdreavus|Destiny Bond',
       '|move|p2a: Tyranitar|Earthquake|p1a: Misdreavus',
       '|-damage|p1a: Misdreavus|0 fnt',
-      '|faint|p1a: Misdreavus',
       '|-activate|p1a: Misdreavus|move: Destiny Bond',
+      '|faint|p1a: Misdreavus',
       '|faint|p2a: Tyranitar',
       '|tie',
     ]);
@@ -7523,7 +7522,7 @@ describe('Gen 2', () => {
   });
 
   test('Rollout effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:660:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7735,7 +7734,7 @@ describe('Gen 2', () => {
   });
 
   test('FuryCutter effect', () => {
-    const proc = {key: 'data/mods/gen2/moves.ts:644:40', value: MIN};
+    const proc = {key: 'data/mods/gen2/moves.ts:660:40', value: MIN};
     const battle = startBattle([
       QKC, HIT, NO_CRIT, MIN_DMG,
       QKC, MISS,
@@ -7914,7 +7913,7 @@ describe('Gen 2', () => {
   });
 
   test('SleepTalk effect', () => {
-    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:644:40', value});
+    const SLP_TLK = (value: number) => ({key: 'data/mods/gen2/moves.ts:660:40', value});
     const moves = ['Sleep Talk', 'Vital Throw', 'Razor Wind', 'Metronome'];
     const battle = startBattle([
       QKC, SLP(5), QKC, SLP_TLK(MAX), QKC, SLP_TLK(MIN), QKC, SLP_TLK(MAX),
@@ -8144,7 +8143,7 @@ describe('Gen 2', () => {
   });
 
   test('Present effect', () => {
-    const present = {key: 'data/moves.ts:13935:22', value: ranged(1, 10) - 1};
+    const present = {key: 'data/moves.ts:13926:22', value: ranged(1, 10) - 1};
     const present40 = {...present, value: ranged(6, 10) - 1};
     const present120 = {...present, value: ranged(10, 10) - 1};
     const battle = startBattle([
@@ -8351,7 +8350,7 @@ describe('Gen 2', () => {
   });
 
   test('Magnitude effect', () => {
-    const mag8 = {key: 'data/moves.ts:10902:19', value: ranged(85, 100) - 1};
+    const mag8 = {key: 'data/moves.ts:10903:19', value: ranged(85, 100) - 1};
     const mag5 = {...mag8, value: ranged(15, 100) - 1};
     const battle = startBattle([
       QKC, mag8, NO_CRIT, MIN_DMG, QKC, mag5, NO_CRIT, MIN_DMG, NO_CRIT, MIN_DMG, QKC,
@@ -9048,9 +9047,9 @@ describe('Gen 2', () => {
   });
 
   test('FutureSight effect', () => {
-    const hit = {key: 'data/mods/gen4/scripts.ts:192:43', value: 0xE6666667 - 1};
+    const hit = {key: 'data/mods/gen4/scripts.ts:169:43', value: 0xE6666667 - 1};
     const miss = {...hit, value: hit.value + 1};
-    const band = {key: 'data/mods/gen2/items.ts:60:13', value: ranged(30, 256) - 1};
+    const band = {key: 'data/mods/gen2/items.ts:67:13', value: ranged(30, 256) - 1};
     const battle = startBattle([
       QKC, MAX_DMG, QKC, QKC, miss, QKC, MIN_DMG, QKC,
       QKC, hit, band, QKC, MAX_DMG, QKC, QKC, hit, QKC,
@@ -9156,7 +9155,7 @@ describe('Gen 2', () => {
   });
 
   test('BeatUp effect', () => {
-    const band = {key: 'data/mods/gen2/items.ts:60:13', value: ranged(30, 256) - 1};
+    const band = {key: 'data/mods/gen2/items.ts:67:13', value: ranged(30, 256) - 1};
     const no_band = {...band, value: band.value + 1};
     const kings = SECONDARY(band.value);
     const no_kings = SECONDARY(no_band.value);
@@ -9661,7 +9660,7 @@ describe('Gen 2', () => {
       '|turn|2',
       '|move|p1a: Nidoking|Struggle|p2a: Drowzee',
       '|-damage|p2a: Drowzee|108/323',
-      '|-damage|p1a: Nidoking|352/365|[from] Recoil|[of] p2a: Drowzee',
+      '|-damage|p1a: Nidoking|352/365|[from] Recoil',
       '|move|p2a: Drowzee|Disable|p1a: Nidoking',
       '|-fail|p1a: Nidoking',
       '|turn|3',

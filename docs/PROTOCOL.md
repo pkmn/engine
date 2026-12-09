@@ -364,24 +364,21 @@ The battle has ended in a tie.
       +---------------+---------------+---------------+---------------+
      4| Max HP                        | Status        | Reason        |
       +---------------+---------------+---------------+---------------+
-     8| [of]?         |
-      +---------------+
 
 The Pokémon identified by [`Ident`](#pokemonident) has taken damage and now has the `Current HP`,
-`Max HP` and `Status`. If `Reason` is in `0x05` then the following byte indicates the
-[`PokemonIdent`](#pokemonident) is the source `[of]` the damage.
+`Max HP` and `Status`.
 
 <details><summary>Reason</summary>
 
-| Raw    | Description     | `[of]`? |
-| ------ | --------------- | ------- |
-| `0x00` | None            | No      |
-| `0x01` | `psn`           | No      |
-| `0x02` | `brn`           | No      |
-| `0x03` | `confusion`     | No      |
-| `0x04` | `Leech Seed`    | No      |
-| `0x05` | `Recoil\|[of]`  | Yes     |
-| `0x06` | `[from] Spikes` | No      |
+| Raw    | Description     |
+| ------ | --------------- |
+| `0x00` | None            |
+| `0x01` | `psn`           |
+| `0x02` | `brn`           |
+| `0x03` | `confusion`     |
+| `0x04` | `Leech Seed`    |
+| `0x05` | `Recoil`        |
+| `0x06` | `[from] Spikes` |
 
 </details>
 

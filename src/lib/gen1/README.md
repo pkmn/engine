@@ -365,11 +365,13 @@ data in the browser for ease of debugging.
   each player (required to detect desyncs). In the case of the move index, 0 is used as an empty
   value and 1-4 represent actual moves:
   - if `showdown` is enabled byte 372 is used to store the last selected move index of `side[0]` and
-    byte 373 is used to store whether or not the side's last executed move would have been considered
-    "counterable"; and bytes 374 and 375 store the same information for `side[1]`
-  - otherwise the first 4 bits of byte 372 stores the last selected move index of `side[0]` and the
-    next 4 bits store whether that side's last executed move would have been considered
-    "counterable", with the same information for `side[1]`'s being stored in the second byte
+    byte 373 stores two flags: bit 0 indicates whether `side[0]`'s last executed move is counterable
+    and bit 1 indicates whether the opponent perceives `side[0]`'s last selected move as Counter;
+    bytes 374 and 375 store the same information for `side[1]`
+  - otherwise the first 4 bits of byte 372 store the last selected move index of `side[0]`, bit 4
+    stores whether `side[0]`'s last executed move is counterable, and bit 5 stores whether the
+    opponent perceives `side[0]`'s last selected move as Counter, with the same information for
+    `side[1]` stored in byte 373
 - the `rng` depends on whether or not Pokémon Showdown compatibility mode is enabled (`-Dshowdown`):
   - if `showdown` is enabled, the RNG state begins on byte 376 and consists of a 64-bit seed,
     written in native-endianness
@@ -591,10 +593,11 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Petal Dance accuracy bug]( https://www.youtube.com/watch?v=NC5gbJeExbs) incorrectly, as the
   accuracy only gets written when the volatile is present which can lead to incorrect accuracy
   values on turns where Rage is used on the same turn as a move which modifies accuracy or evasion.
-- **Thrash** / **Petal Dance**: once a Pokémon is locked into a thrashing move they lose all speed
-  ties on Pokémon Showdown (due to the fact that if they win the speed tie their action then gets
-  "changed" and inserted back into the queue after their opponent's action). Pokémon Showdown also
-  implements accuracy incorrectly, as covered earlier.
+- **Thrash** / **Petal Dance**: Pokémon Showdown implements the accuracy overwrite bug incorrectly,
+  as covered earlier.
+- **Glitch Move `0x00`**: When a Pokémon thaws before its side has ever selected a move, Pokémon
+  Showdown clones `Fissure` (setting `lastMove` to `Fissure` so Mirror Move copies Fissure instead
+  of failing) and sets `accuracy: 100 * 81 / 256`, which truncates to `80/256` instead of `81/256`.
 - **Freeze** / **Sleep**: Thrashing volatiles shouldn't be cleared if the user misses a turn due to
   freeze / sleep.
 - **Roar** / **Whirlwind**: these moves can miss on Pokémon Showdown (and advance the RNG when
@@ -634,12 +637,14 @@ called out in the `|rule|` section at the beginning of a battle's log):
   to sleep at a time (usage of the move fails).
 - **Freeze Clause Mod**: players are prevented from freezing more than one of their opponent's
   Pokémon at a time (usage of the move fails).
-- **Desync Clause Mod**: If the usage of a move would cause a desync it instead causes a failure.
-  However, this mod doesn't trigger for [**division by
-  zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0) - instead of failing,
-  Pokémon Showdown silently patches the damage calculation to divide by 1 instead of 0. The
-  definition of the Desync Clause Mod should be extended or the code should be changed to fail
-  instead of succeeding in these cases.
+- **Desync Clause Mod**: When an action would cause a link-battle desync, the battle instead follows
+  the perspective of the acting player (`smogon/pokemon-showdown#12159`: Psywave rolls `[1, max)`
+  and fails on level 0/1/171 softlocks, Bide preserves accumulated damage when a foe faints, Counter
+  uses the Counter user's `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial
+  trapping restarts the trapping move on target switch, and thawing before selecting a move executes
+  `lastSelectedMove` or Glitch Move `0x00`). However, for [**division by
+  zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), Pokémon Showdown
+  silently patches the damage calculation to divide by 1 instead of 0.
 - **Endless Battle Clause**: Prematurely ends the battle in a tie after 1000 turns or in certain
   situations where it's trivially detectable that no progress can be made.
 - **Switch Priority Clause Mod**: When both player switch out their Pokémon at the same time the

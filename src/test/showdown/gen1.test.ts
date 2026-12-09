@@ -12,20 +12,20 @@ const choices = Choices.get(gen);
 const startBattle = createStartBattle(gen);
 
 const {HIT, MISS, CRIT, NO_CRIT, MIN_DMG, MAX_DMG, TIE} = ROLLS.basic({
-  hit: 'data/mods/gen1/scripts.ts:442:42',
-  crit: 'data/mods/gen1/scripts.ts:824:27',
-  dmg: 'data/mods/gen1/scripts.ts:945:27',
+  hit: 'data/mods/gen1/scripts.ts:459:42',
+  crit: 'data/mods/gen1/scripts.ts:843:27',
+  dmg: 'data/mods/gen1/scripts.ts:965:27',
 });
 
-const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:715:25', value});
+const SECONDARY = (value: number) => ({key: 'data/mods/gen1/scripts.ts:733:25', value});
 const SLP = (n: number) =>
   ({key: 'data/mods/gen1/conditions.ts:63:38', value: ranged(n, 8 - 1)});
 const DISABLE_MOVE = (m: number, n = 4) =>
-  ({key: 'data/mods/gen1/moves.ts:216:40', value: ranged(m, n) - 1});
+  ({key: 'data/mods/gen1/moves.ts:260:40', value: ranged(m, n) - 1});
 const DISABLE_DURATION = (n: number) =>
-  ({key: 'data/mods/gen1/moves.ts:222:34', value: ranged(n, 9 - 1) - 1});
+  ({key: 'data/mods/gen1/moves.ts:266:34', value: ranged(n, 9 - 1) - 1});
 const MIMIC = (m: number, n = 4) =>
-  ({key: 'data/mods/gen1/moves.ts:458:24', value: ranged(m, n) - 1});
+  ({key: 'data/mods/gen1/moves.ts:504:24', value: ranged(m, n) - 1});
 const BIDE = (n: 2 | 3) =>
   ({key: 'data/mods/gen1/moves.ts:39:34', value: ranged(n - 2, 4 - 2)});
 const NO_PAR = SECONDARY(MAX);
@@ -902,7 +902,7 @@ describe('Gen 1', () => {
   });
 
   test('MultiHit effect', () => {
-    const hit3 = {key: 'data/mods/gen1/scripts.ts:457:27', value: 0x60000000};
+    const hit3 = {key: 'data/mods/gen1/scripts.ts:474:27', value: 0x60000000};
     const hit5 = {...hit3, value: MAX};
     const battle = startBattle([HIT, hit3, NO_CRIT, MAX_DMG, HIT, hit5, NO_CRIT, MAX_DMG], [
       {species: 'Kangaskhan', evs, moves: ['Comet Punch']},
@@ -1678,7 +1678,7 @@ describe('Gen 1', () => {
   });
 
   test('ConfusionChance effect', () => {
-    const sub_proc = {key: 'data/mods/gen1/moves.ts:835:50', value: ranged(25, 256) - 1};
+    const sub_proc = {key: 'data/mods/gen1/moves.ts:876:50', value: ranged(25, 256) - 1};
     const no_proc = SECONDARY(sub_proc.value + 1);
     const battle = startBattle([
       HIT, NO_CRIT, MAX_DMG, sub_proc, CFZ(2), CFZ_CAN,
@@ -2182,8 +2182,7 @@ describe('Gen 1', () => {
         '|move|p2a: Arcanine|Splash|p2a: Arcanine',
         '|-nothing',
         '|turn|4',
-        '|switch|p2a: Shellder|Shellder|15/263 tox',
-        '|-status|p2a: Shellder|psn|[silent]',
+        '|switch|p2a: Shellder|Shellder|15/263 psn',
         '|-damage|p2a: Shellder|0 fnt|[from] psn',
         '|faint|p2a: Shellder',
         '|switch|p2a: Arcanine|Arcanine|383/383',
@@ -2428,7 +2427,7 @@ describe('Gen 1', () => {
     verify(battle, [
       '|move|p2a: Tauros|Double-Edge|p1a: Slowpoke',
       '|-damage|p1a: Slowpoke|0 fnt',
-      '|-damage|p2a: Tauros|352/353|[from] Recoil|[of] p1a: Slowpoke',
+      '|-damage|p2a: Tauros|352/353|[from] Recoil',
       '|faint|p1a: Slowpoke',
       '|switch|p1a: Rhydon|Rhydon|413/413',
       '|turn|2',
@@ -2441,7 +2440,7 @@ describe('Gen 1', () => {
       '|move|p2a: Tauros|Double-Edge|p1a: Rhydon',
       '|-resisted|p1a: Rhydon',
       '|-damage|p1a: Rhydon|365/413',
-      '|-damage|p2a: Tauros|252/353|[from] Recoil|[of] p1a: Rhydon',
+      '|-damage|p2a: Tauros|252/353|[from] Recoil',
       '|move|p1a: Rhydon|Splash|p1a: Rhydon',
       '|-nothing',
       '|turn|4',
@@ -2500,14 +2499,14 @@ describe('Gen 1', () => {
       '|turn|3',
       '|move|p2a: Arcanine|Struggle|p1a: Abra',
       '|-damage|p1a: Abra|0 fnt',
-      '|-damage|p2a: Arcanine|382/383|[from] Recoil|[of] p1a: Abra',
+      '|-damage|p2a: Arcanine|382/383|[from] Recoil',
       '|faint|p1a: Abra',
       '|switch|p1a: Golem|Golem|363/363',
       '|turn|4',
       '|move|p2a: Arcanine|Struggle|p1a: Golem',
       '|-resisted|p1a: Golem',
       '|-damage|p1a: Golem|347/363',
-      '|-damage|p2a: Arcanine|374/383|[from] Recoil|[of] p1a: Golem',
+      '|-damage|p2a: Arcanine|374/383|[from] Recoil',
       '|move|p1a: Golem|Harden|p1a: Golem',
       '|-boost|p1a: Golem|def|1',
       '|turn|5',
@@ -2711,7 +2710,7 @@ describe('Gen 1', () => {
   });
 
   test('Psywave effect', () => {
-    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:549:32', value: MAX};
+    const PSY_MAX = {key: 'data/mods/gen1/moves.ts:596:31', value: MAX};
     const PSY_MIN = {...PSY_MAX, value: MIN};
     const battle = startBattle([HIT, PSY_MAX, HIT, PSY_MIN], [
       {species: 'Gengar', evs, level: 59, moves: ['Psywave']},
@@ -2719,16 +2718,19 @@ describe('Gen 1', () => {
       {species: 'Clefable', evs, level: 42, moves: ['Psywave']},
     ]);
 
+    const p1hp = battle.p1.pokemon[0].hp;
     const p2hp = battle.p2.pokemon[0].hp;
 
     battle.makeChoices('move 1', 'move 1');
 
+    expect(battle.p1.pokemon[0].hp).toEqual(p1hp - 1);
     expect(battle.p2.pokemon[0].hp).toEqual(p2hp - 87);
 
     verify(battle, [
       '|move|p1a: Gengar|Psywave|p2a: Clefable',
       '|-damage|p2a: Clefable|83/170',
       '|move|p2a: Clefable|Psywave|p1a: Gengar',
+      '|-damage|p1a: Gengar|193/194',
       '|turn|2',
     ]);
   });
@@ -3013,7 +3015,7 @@ describe('Gen 1', () => {
   });
 
   test('Counter effect', () => {
-    const hit2 = {key: 'data/mods/gen1/scripts.ts:457:27', value: MIN};
+    const hit2 = {key: 'data/mods/gen1/scripts.ts:474:27', value: MIN};
     const battle = startBattle([
       HIT, NO_CRIT, MIN_DMG, NO_PAR, HIT,
       HIT, hit2, NO_CRIT, MIN_DMG, HIT,
@@ -5466,6 +5468,7 @@ describe('Gen 1', () => {
     }
   });
 
+  // Fixed by smogon/pokemon-showdown#11803
   test('Thrashing speed tie bug', () => {
     const battle = startBattle([
       TIE(1), THRASH(4), HIT, NO_CRIT, MIN_DMG, TIE(1), HIT, NO_CRIT, MIN_DMG,
@@ -5480,7 +5483,7 @@ describe('Gen 1', () => {
     battle.makeChoices('move 1', 'move 1');
     expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 55);
 
-    // Dratini should go first because it wins the speed tie
+    // Dratini goes first because it wins the speed tie
     battle.makeChoices('move 1', 'move 1');
     expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 55);
 
@@ -5490,10 +5493,10 @@ describe('Gen 1', () => {
       '|move|p2a: Vileplume|Splash|p2a: Vileplume',
       '|-nothing',
       '|turn|2',
-      '|move|p2a: Vileplume|Splash|p2a: Vileplume',
-      '|-nothing',
       '|move|p1a: Dratini|Thrash|p2a: Vileplume|[from] Thrash',
       '|-damage|p2a: Vileplume|243/353',
+      '|move|p2a: Vileplume|Splash|p2a: Vileplume',
+      '|-nothing',
       '|turn|3',
     ]);
   });
@@ -5742,6 +5745,11 @@ describe('Gen 1', () => {
 
       battle.makeChoices('switch 2', '');
 
+      // Under the new Desync Clause Mod (smogon/pokemon-showdown#12159), Bide's accumulated
+      // damage is preserved when the opponent faints (acting player's POV)
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(0);
+
       verify(battle, [
         '|move|p2a: Chansey|Toxic|p1a: Wigglytuff',
         '|-status|p1a: Wigglytuff|tox',
@@ -5762,6 +5770,10 @@ describe('Gen 1', () => {
         '|faint|p1a: Wigglytuff',
         '|switch|p1a: Snorlax|Snorlax|523/523',
         '|turn|4',
+        '|-end|p2a: Chansey|Bide',
+        '|-damage|p1a: Snorlax|0 fnt',
+        '|faint|p1a: Snorlax',
+        '|win|Player 2',
       ]);
     }
   });
@@ -5830,7 +5842,7 @@ describe('Gen 1', () => {
       expect(battle.p2.pokemon[0].hp).toBe(p2hp = (p2hp - 67 + 9));
 
       battle.makeChoices('move 1', 'move 3');
-      expect(battle.p1.pokemon[0].hp).toBe(p1hp);
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= (2 * 9));
       expect(battle.p2.pokemon[0].hp).toBe(p2hp);
 
       verify(battle, [
@@ -5847,6 +5859,43 @@ describe('Gen 1', () => {
         '|turn|3',
         '|cant|p1a: Jolteon|par',
         '|move|p2a: Chansey|Counter|p1a: Jolteon',
+        '|-damage|p1a: Jolteon|296/333 par',
+        '|turn|4',
+      ]);
+    }
+    // Sleeping switch-in with Counter in slot 1 (smogon/pokemon-showdown#12159)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, HIT,
+      ], [
+        {species: 'Snorlax', evs, moves: ['Tackle']},
+        {species: 'Chansey', evs, moves: ['Counter', 'Splash']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Splash', 'Tackle', 'Counter']},
+      ], b => {
+        b.p1.pokemon[1].status = 'slp' as any;
+        b.p1.pokemon[1].statusState = b.initEffectState({id: 'slp', time: 2, startTime: 2});
+      });
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('switch 2', 'move 2');
+      battle.makeChoices('move 1', 'move 3');
+
+      verify(battle, [
+        '|switch|p1a: Snorlax|Snorlax|523/523',
+        '|switch|p2a: Chansey|Chansey|703/703',
+        '|turn|1',
+        '|move|p2a: Chansey|Splash|p2a: Chansey',
+        '|-nothing',
+        '|move|p1a: Snorlax|Tackle|p2a: Chansey',
+        '|-damage|p2a: Chansey|591/703',
+        '|turn|2',
+        '|switch|p1a: Chansey|Chansey|703/703 slp',
+        '|move|p2a: Chansey|Tackle|p1a: Chansey',
+        '|-damage|p1a: Chansey|664/703 slp',
+        '|turn|3',
+        '|cant|p1a: Chansey|slp',
+        '|move|p2a: Chansey|Counter|p1a: Chansey',
         '|-fail|p2a: Chansey',
         '|turn|4',
       ]);
@@ -5855,59 +5904,116 @@ describe('Gen 1', () => {
 
   test('Freeze top move selection glitch', () => {
     const NO_BRN = {...FRZ, value: FRZ.value + 1};
-    const battle = startBattle([
-      HIT, NO_CRIT, MIN_DMG, FRZ, HIT, NO_CRIT, MIN_DMG,
-      HIT, NO_CRIT, MIN_DMG, NO_BRN,
-    ], [
-      {species: 'Slowbro', evs, moves: ['Psychic', 'Amnesia', 'Splash']},
-      {species: 'Spearow', level: 8, evs, moves: ['Peck']},
-    ], [
-      {species: 'Mew', evs, moves: ['Blizzard', 'Fire Blast']},
-    ], b => {
-      b.p1.pokemon[0].moveSlots[0].pp = 0;
-    });
 
-    let p1hp = battle.p1.pokemon[0].hp;
+    // PP underflow
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, FRZ, HIT, NO_CRIT, MIN_DMG,
+        HIT, NO_CRIT, MIN_DMG, NO_BRN,
+      ], [
+        {species: 'Slowbro', evs, moves: ['Psychic', 'Amnesia', 'Splash']},
+        {species: 'Spearow', level: 8, evs, moves: ['Peck']},
+      ], [
+        {species: 'Mew', evs, moves: ['Blizzard', 'Fire Blast']},
+      ], b => {
+        b.p1.pokemon[0].moveSlots[0].pp = 0;
+      });
 
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(0);
+      let p1hp = battle.p1.pokemon[0].hp;
 
-    // last_selected_move is Amnesia before getting Frozen
-    battle.makeChoices('move 2', 'move 1');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 50);
-    expect(battle.p1.pokemon[0].status).toBe('frz');
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(0);
 
-    battle.makeChoices('switch 2', 'move 2');
-    expect(battle.p1.pokemon[0].hp).toBe(0);
+      // last_selected_move is Amnesia before getting Frozen
+      battle.makeChoices('move 2', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 50);
+      expect(battle.p1.pokemon[0].status).toBe('frz');
 
-    battle.makeChoices('switch 2', '');
+      battle.makeChoices('switch 2', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(0);
 
-    // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 50);
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(63);
+      battle.makeChoices('switch 2', '');
 
-    verify(battle, [
-      '|switch|p1a: Slowbro|Slowbro|393/393',
-      '|switch|p2a: Mew|Mew|403/403',
-      '|turn|1',
-      '|move|p2a: Mew|Blizzard|p1a: Slowbro',
-      '|-resisted|p1a: Slowbro',
-      '|-damage|p1a: Slowbro|343/393',
-      '|-status|p1a: Slowbro|frz',
-      '|cant|p1a: Slowbro|frz',
-      '|turn|2',
-      '|switch|p1a: Spearow|Spearow, L8|31/31',
-      '|move|p2a: Mew|Fire Blast|p1a: Spearow',
-      '|-damage|p1a: Spearow|0 fnt',
-      '|faint|p1a: Spearow',
-      '|switch|p1a: Slowbro|Slowbro|343/393 frz',
-      '|turn|3',
-      '|move|p2a: Mew|Fire Blast|p1a: Slowbro',
-      '|-resisted|p1a: Slowbro',
-      '|-damage|p1a: Slowbro|293/393 frz',
-      '|-curestatus|p1a: Slowbro|frz|[msg]',
-      '|turn|4',
-    ]);
+      // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 50);
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(63);
+
+      verify(battle, [
+        '|switch|p1a: Slowbro|Slowbro|393/393',
+        '|switch|p2a: Mew|Mew|403/403',
+        '|turn|1',
+        '|move|p2a: Mew|Blizzard|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|343/393',
+        '|-status|p1a: Slowbro|frz',
+        '|cant|p1a: Slowbro|frz',
+        '|turn|2',
+        '|switch|p1a: Spearow|Spearow, L8|31/31',
+        '|move|p2a: Mew|Fire Blast|p1a: Spearow',
+        '|-damage|p1a: Spearow|0 fnt',
+        '|faint|p1a: Spearow',
+        '|switch|p1a: Slowbro|Slowbro|343/393 frz',
+        '|turn|3',
+        '|move|p2a: Mew|Fire Blast|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|293/393 frz',
+        '|-curestatus|p1a: Slowbro|frz|[msg]',
+        '|move|p1a: Slowbro|Amnesia|p1a: Slowbro',
+        '|-boost|p1a: Slowbro|spa|2',
+        '|-boost|p1a: Slowbro|spd|2',
+        '|turn|4',
+      ]);
+    }
+    // Glitch Move 0x00 (thaw before ever selecting a move, smogon/pokemon-showdown#12159)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, FRZ,
+        HIT, NO_CRIT, MIN_DMG, NO_BRN, HIT, NO_CRIT, MIN_DMG,
+        MISS,
+      ], [
+        {species: 'Snorlax', evs, moves: ['Splash']},
+        {species: 'Slowbro', evs, moves: ['Psychic', 'Splash']},
+      ], [
+        {species: 'Mew', evs, moves: ['Ice Beam', 'Flamethrower', 'Mirror Move']},
+      ]);
+
+      let p1hp = battle.p1.pokemon[1].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
+
+      battle.makeChoices('switch 2', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 39);
+      expect(battle.p1.pokemon[0].status).toBe('frz');
+
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 39);
+      expect(battle.p1.pokemon[0].status).toBe('');
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(15);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 64);
+
+      battle.makeChoices('move 2', 'move 3');
+
+      verify(battle, [
+        '|switch|p1a: Slowbro|Slowbro|393/393',
+        '|move|p2a: Mew|Ice Beam|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|354/393',
+        '|-status|p1a: Slowbro|frz',
+        '|turn|2',
+        '|move|p2a: Mew|Flamethrower|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|315/393 frz',
+        '|-curestatus|p1a: Slowbro|frz|[msg]',
+        '|move|p1a: Slowbro|Fissure|p2a: Mew',
+        '|-damage|p2a: Mew|339/403',
+        '|turn|3',
+        '|move|p2a: Mew|Mirror Move|p2a: Mew',
+        '|move|p2a: Mew|Fissure|p1a: Slowbro|[from] Mirror Move|[miss]',
+        '|-miss|p2a: Mew',
+        '|move|p1a: Slowbro|Splash|p1a: Slowbro',
+        '|-nothing',
+        '|turn|4',
+      ]);
+    }
   });
 
   test('Toxic counter glitches', () => {
@@ -5990,7 +6096,7 @@ describe('Gen 1', () => {
         '|-start|p2a: Wigglytuff|move: Leech Seed',
         '|move|p2a: Wigglytuff|Double-Edge|p1a: Ivysaur',
         '|-damage|p1a: Ivysaur|1/323',
-        '|-damage|p2a: Wigglytuff|0 fnt|[from] Recoil|[of] p1a: Ivysaur',
+        '|-damage|p2a: Wigglytuff|0 fnt|[from] Recoil',
         '|-heal|p1a: Ivysaur|91/323|[silent]',
         '|faint|p2a: Wigglytuff',
       ]);
@@ -6112,7 +6218,7 @@ describe('Gen 1', () => {
     const NO_BRN = {...FRZ, value: FRZ.value + 1};
     const battle = startBattle([
       HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, FRZ,
-      HIT, NO_CRIT, MIN_DMG, NO_BRN,
+      HIT, NO_CRIT, MIN_DMG, NO_BRN, HIT, NO_CRIT, MIN_DMG,
     ], [
       {species: 'Hypno', level: 50, evs, moves: ['Splash', 'Ice Punch', 'Fire Punch']},
     ], [
@@ -6134,9 +6240,9 @@ describe('Gen 1', () => {
 
     expect(choices(battle, 'p2')).toEqual(['switch 2', 'move 1']);
 
-    // After defrosting, Poliwrath will appear to use Surf to P1 and Vine Whip to P2
+    // After defrosting, Poliwrath uses Vine Whip (acting player's POV) and deducts slot 1 PP
     battle.makeChoices('move 3', 'move 1');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp);
+    expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 7);
     expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 23);
     expect(battle.p2.pokemon[0].status).toBe('');
     expect(battle.p2.pokemon[0].moveSlots[0].pp).toBe(23);
@@ -6159,6 +6265,8 @@ describe('Gen 1', () => {
       '|-resisted|p2a: Poliwrath',
       '|-damage|p2a: Poliwrath|113/159 frz',
       '|-curestatus|p2a: Poliwrath|frz|[msg]',
+      '|move|p2a: Poliwrath|Vine Whip|p1a: Hypno',
+      '|-damage|p1a: Hypno|182/191',
       '|turn|4',
     ]);
   });
@@ -6477,7 +6585,7 @@ describe('Gen 1', () => {
     // via Metronome
     {
       const battle = startBattle([
-        MISS, METRONOME('Hyper Beam'), HIT, NO_CRIT, MIN_DMG, MISS,
+        MISS, METRONOME('Hyper Beam'), HIT, NO_CRIT, MIN_DMG, MISS, HIT, NO_CRIT, MIN_DMG,
       ], [
         {species: 'Chansey', evs, moves: ['Soft-Boiled', 'Metronome']},
       ], [
@@ -6486,16 +6594,16 @@ describe('Gen 1', () => {
 
       battle.p1.pokemon[0].moveSlots[1].pp = 1;
 
-      const p2hp = battle.p2.pokemon[0].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
 
       battle.makeChoices('move 2', 'move 1');
       expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(0);
-      expect(battle.p2.pokemon[0].hp).toBe(p2hp - 105);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 105);
 
-      // Missing should cause Hyper Beam to be automatically selected and underflow
-      // (Desync Clause Mod aborts Hyper Beam on Pokémon Showdown since slot 2 is Metronome)
+      // Missing causes Hyper Beam to be automatically selected and underflow slot 2 PP
       battle.makeChoices('move 1', 'move 1');
       expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(63);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 105);
 
       verify(battle, [
         '|move|p2a: Tentacool|Wrap|p1a: Chansey|[miss]',
@@ -6507,6 +6615,9 @@ describe('Gen 1', () => {
         '|turn|2',
         '|move|p2a: Tentacool|Wrap|p1a: Chansey|[miss]',
         '|-miss|p2a: Tentacool',
+        '|move|p1a: Chansey|Hyper Beam|p2a: Tentacool',
+        '|-damage|p2a: Tentacool|73/283',
+        '|-mustrecharge|p1a: Chansey',
         '|turn|3',
       ]);
     }
@@ -6920,7 +7031,7 @@ describe('Gen 1', () => {
 
   test('Partial trapping move Mirror Move glitch', () => {
     const battle = startBattle([
-      MISS, HIT, NO_CRIT, MAX_DMG, MIN_WRAP,
+      MISS, HIT, NO_CRIT, MAX_DMG, MIN_WRAP, HIT, NO_CRIT, MAX_DMG, MIN_WRAP,
     ],
     [{species: 'Pidgeot', evs, moves: ['Agility', 'Mirror Move']}],
     [{species: 'Moltres', evs, moves: ['Leer', 'Fire Spin']},
@@ -6933,7 +7044,7 @@ describe('Gen 1', () => {
     battle.makeChoices('move 2', 'move 1');
     battle.makeChoices('move 1', 'switch 2');
 
-    expect(battle.p2.pokemon[0].hp).toEqual(p2hp2);
+    expect(battle.p2.pokemon[0].hp).toEqual(p2hp2 - 12);
     expect(battle.p2.pokemon[1].hp).toEqual(p2hp1 - 5);
     expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(30);
 
@@ -6950,6 +7061,8 @@ describe('Gen 1', () => {
       '|cant|p2a: Moltres|partiallytrapped',
       '|turn|3',
       '|switch|p2a: Drowzee|Drowzee|323/323',
+      '|move|p1a: Pidgeot|Fire Spin|p2a: Drowzee',
+      '|-damage|p2a: Drowzee|311/323',
       '|turn|4',
     ]);
   });
@@ -7397,7 +7510,7 @@ describe('Gen 1', () => {
         '|turn|5',
         '|move|p1a: Ditto|Struggle|p2a: Spearow',
         '|-damage|p2a: Spearow|38/72',
-        '|-damage|p1a: Ditto|91/108|[from] Recoil|[of] p2a: Spearow',
+        '|-damage|p1a: Ditto|91/108|[from] Recoil',
         '|move|p2a: Spearow|Growl|p1a: Ditto',
         '|-unboost|p1a: Ditto|atk|1',
         '|turn|6',

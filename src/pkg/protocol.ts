@@ -171,7 +171,7 @@ DAMAGE[PROTOCOL.Damage.Poison] = 'psn' as Protocol.EffectName;
 DAMAGE[PROTOCOL.Damage.Burn] = 'brn' as Protocol.EffectName;
 DAMAGE[PROTOCOL.Damage.Confusion] = 'confusion' as Protocol.EffectName;
 DAMAGE[PROTOCOL.Damage.LeechSeed] = 'Leech Seed' as Protocol.MoveName;
-DAMAGE[PROTOCOL.Damage.RecoilOf] = 'Recoil' as Protocol.EffectName;
+DAMAGE[PROTOCOL.Damage.Recoil] = 'Recoil' as Protocol.EffectName;
 
 const BOOSTS = new Array<BoostID>(PROTOCOL.Boost.length);
 BOOSTS[PROTOCOL.Boost.Rage] = 'atk';
@@ -305,9 +305,6 @@ DECODERS[ArgType.Damage] = function (offset, data) {
   const reason = data.getUint8(offset++);
   const kwArgs = {} as Writeable<Protocol.BattleArgsKWArgs['|-damage|']>;
   if (reason > PROTOCOL.Damage.None) kwArgs.from = DAMAGE[reason];
-  if (reason === PROTOCOL.Damage.RecoilOf) {
-    kwArgs.of = decodeIdent(this.info, data.getUint8(offset++));
-  }
   const args = ['-damage', ident, hpStatus] as Protocol.Args['|-damage|'];
   return {offset, line: {args, kwArgs}};
 };

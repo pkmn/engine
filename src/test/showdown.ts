@@ -17,7 +17,7 @@ export const MIN = 0;
 export const MAX = 0xFFFFFFFF;
 export const NOP = 42;
 
-const tie = 'sim/battle-queue.ts:417:15';
+const tie = 'sim/battle-queue.ts:428:15';
 
 export const ROLLS = {
   basic(keys: {hit: string; crit: string; dmg: string}) {
@@ -30,20 +30,20 @@ export const ROLLS = {
       MAX_DMG: {key: keys.dmg, value: MAX},
       TIE: (n: 1 | 2) => ({key: tie, value: ranged(n, 2) - 1}),
       DRAG: (m: number, n = 5) =>
-        ({key: 'sim/battle.ts:1588:36', value: ranged(m - 1, n)}),
+        ({key: 'sim/battle.ts:1605:36', value: ranged(m - 1, n)}),
     };
   },
   metronome(gen: Generation, exclude: string[]) {
     const all: string[] = Array.from(gen.moves)
-      .filter(m => !m.realMove && !exclude.includes(m.name))
+      .filter(m => !m.placeholderFor && !exclude.includes(m.name))
       .sort((a, b) => a.num - b.num)
       .map(m => m.name);
     return (move: string, skip: string[] = []) => {
       const moves = all.filter(m => !skip.includes(m));
       const value = ranged(moves.indexOf(move) + 1, moves.length) - 1;
       const key = gen.num === 1
-        ? 'data/mods/gen1/moves.ts:445:23'
-        : 'data/mods/gen4/moves.ts:847:23';
+        ? 'data/mods/gen1/moves.ts:490:23'
+        : 'data/mods/gen4/moves.ts:873:23';
       return {key, value};
     };
   },
@@ -161,9 +161,33 @@ function fieldEvent(this: Battle, eventid: string, targets?: Pokemon[]) {
       );
     }
 
-    this.faintMessages();
+    this.resolveFaints();
     if (this.ended) return;
   }
+}
+
+function runSwitch(this: Battle['actions'], pokemon: Pokemon) {
+  const switchersIn = [pokemon];
+  while (this.battle.queue.peek()?.choice === 'runSwitch') {
+    const nextSwitch = this.battle.queue.shift();
+    switchersIn.push(nextSwitch!.pokemon!);
+  }
+  const allActive = this.battle.getAllActive(true);
+  // FIX: Do not speed sort active Pokémon before gen 3 = use "host" ordering
+  if (this.battle.gen >= 3) this.battle.speedSort(allActive);
+  this.battle.speedOrder = allActive.map(a => a.getFieldPositionValue());
+  this.battle.fieldEvent('SwitchIn', switchersIn);
+
+  for (const poke of switchersIn) {
+    if (!poke.hp) continue;
+    poke.isStarted = true;
+  }
+  if (this.battle.gen === 4) {
+    for (const poke of this.battle.getAllActive()) {
+      poke.removeVolatile('substitutebroken');
+    }
+  }
+  return true;
 }
 
 // NOTE: These "patches" are not all suitable for upstreaming - each of these
@@ -229,6 +253,7 @@ export const patch = {
     battle.queue.insertChoice = insertChoice.bind(battle.queue);
     battle.eachEvent = eachEvent.bind(battle);
     battle.fieldEvent = fieldEvent.bind(battle);
+    battle.actions.runSwitch = runSwitch.bind(battle.actions);
     if (prng) {
       const shuffle = battle.prng.shuffle.bind(battle.prng);
       battle.prng.shuffle = (items, start = 0, end = items.length) => {

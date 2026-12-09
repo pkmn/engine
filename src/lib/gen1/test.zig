@@ -2883,6 +2883,7 @@ test "Fly/Dig effect" {
 
         try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
         try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        if (showdown) t.expected.p2.get(1).status = Status.init(.PSN);
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(swtch(2), swtch(2)));
@@ -2899,10 +2900,6 @@ test "Fly/Dig effect" {
         try t.expectProbability(1, 1);
 
         try t.log.expected.switched(.{ P2.ident(1), t.expected.p2.get(1) });
-        if (showdown) {
-            t.expected.p2.get(1).status = Status.init(.PSN);
-            try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .Silent });
-        }
         t.expected.p2.get(1).hp = 0;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
         try t.log.expected.faint(.{ P2.ident(1), true });
@@ -3252,7 +3249,7 @@ test "Recoil effect" {
     t.expected.p1.get(1).hp -= 1;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     t.expected.p2.get(1).hp -= 1;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(1) });
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
     try t.log.expected.faint(.{ P1.ident(1), true });
 
     // Recoil inflicts at least 1 HP
@@ -3282,7 +3279,7 @@ test "Recoil effect" {
     t.expected.p1.get(2).hp -= 48;
     try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
     t.expected.p2.get(1).hp -= 12;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(2) });
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
     try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
     try t.log.expected.activate(.{ P1.ident(2), .Splash });
     try t.log.expected.turn(.{4});
@@ -3346,7 +3343,7 @@ test "Struggle effect" {
     t.expected.p1.get(1).hp -= 1;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     t.expected.p2.get(1).hp -= 1;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(1) });
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
     try t.log.expected.faint(.{ P1.ident(1), true });
 
     // Struggle recoil inflicts at least 1 HP
@@ -3364,7 +3361,7 @@ test "Struggle effect" {
     t.expected.p1.get(2).hp -= 16;
     try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
     t.expected.p2.get(1).hp -= 8;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(2) });
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
     try t.log.expected.move(.{ P1.ident(2), Move.Harden, P1.ident(2) });
     try t.log.expected.boost(.{ P1.ident(2), .Defense, 1 });
     try t.log.expected.turn(.{5});
@@ -3646,10 +3643,18 @@ test "Psywave effect" {
     // https://pkmn.cc/bulba-glitch-1#Psywave_desynchronization
     // https://glitchcity.wiki/Psywave_desync_glitch
     const result = if (showdown) Result.Default else Result.Error;
-    if (showdown) try t.log.expected.turn(.{2});
+    if (showdown) {
+        t.expected.p1.get(1).hp -= 1;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{2});
+    }
 
     try expectEqual(result, try t.update(move(1), move(1)));
-    try t.expectProbability(289, 2523136); // (204/256) ** 2 * (1/88) * (1/63)
+    // (204/256) ** 2 * (1/87) * (1/62) vs. (204/256) ** 2 * (1/88) * (1/63)
+    try if (showdown)
+        t.expectProbability(867, 7364608)
+    else
+        t.expectProbability(289, 2523136);
     try t.verify();
 }
 
@@ -6482,7 +6487,7 @@ test "Simultaneous Counter bug" {
     var t = Test((if (showdown)
         .{ HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, HIT }
     else
-        .{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT })).init(
+        .{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT })).init(
         &.{
             .{ .species = .Golem, .moves = &.{.Strength} },
             .{ .species = .Chansey, .moves = &.{.Counter} },
@@ -6520,15 +6525,12 @@ test "Simultaneous Counter bug" {
     try t.expectProbability(1, 1);
 
     try t.log.expected.move(.{ P1.ident(2), Move.Counter, P2.ident(2) });
-    if (showdown) {
-        try t.log.expected.fail(.{ P1.ident(2), .None });
-        try t.log.expected.move(.{ P2.ident(2), Move.Counter, P1.ident(2) });
-        try t.log.expected.fail(.{ P2.ident(2), .None });
-        try t.log.expected.turn(.{4});
-    }
+    try t.log.expected.fail(.{ P1.ident(2), .None });
+    try t.log.expected.move(.{ P2.ident(2), Move.Counter, P1.ident(2) });
+    try t.log.expected.fail(.{ P2.ident(2), .None });
+    try t.log.expected.turn(.{4});
 
-    const result = if (showdown) Result.Default else Result.Error;
-    try expectEqual(result, try t.update(move(1), move(1)));
+    try expectEqual(Result.Default, try t.update(move(1), move(1)));
     // (255/256) * (255/256)
     try if (showdown) t.expectProbability(65025, 65536) else t.expectProbability(1, 1);
     try t.verify();
@@ -7219,6 +7221,7 @@ test "Thrashing + Substitute bugs" {
     }
 }
 
+// Fixed by smogon/pokemon-showdown#11803
 test "Thrashing speed tie bug" {
     const TIE_1 = MIN;
     const THRASH_4 = MAX;
@@ -7242,17 +7245,11 @@ test "Thrashing speed tie bug" {
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(19635, 1703936); // (1/2) * (255/256) * (231/256) * (1/39)
 
-    if (showdown) {
-        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
-        try t.log.expected.activate(.{ P2.ident(1), .Splash });
-    }
     try t.log.expected.move(.{ P1.ident(1), Move.Thrash, P2.ident(1) });
     t.expected.p2.get(1).hp -= 55;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    if (!showdown) {
-        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
-        try t.log.expected.activate(.{ P2.ident(1), .Splash });
-    }
+    try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+    try t.log.expected.activate(.{ P2.ident(1), .Splash });
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(forced, move(1)));
@@ -7599,6 +7596,17 @@ test "Bide damage accumulation glitches" {
 
             try expectEqual(Result.Default, try t.update(swtch(2), .{}));
             try t.expectProbability(1, 1);
+
+            // Under the new Desync Clause Mod (smogon/pokemon-showdown#12159), Bide's accumulated
+            // damage is preserved when the opponent faints (acting player's POV)
+            try t.log.expected.end(.{ P2.ident(1), .Bide });
+            t.expected.p1.get(2).hp = 0;
+            try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+            try t.log.expected.faint(.{ P1.ident(2), false });
+            try t.log.expected.win(.{.P2});
+
+            try expectEqual(Result.Lose, try t.update(move(1), forced));
+            try t.expectProbability(1, 2);
         }
 
         try t.verify();
@@ -7717,7 +7725,8 @@ test "Counter glitches" {
         try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
         try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
         if (showdown) {
-            try t.log.expected.fail(.{ P2.ident(1), .None });
+            t.expected.p1.get(1).hp -= 18;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
             try t.log.expected.turn(.{4});
         }
 
@@ -7727,6 +7736,61 @@ test "Counter glitches" {
         try if (showdown) t.expectProbability(255, 1024) else t.expectProbability(1, 4);
         try t.verify();
     }
+    // Sleeping switch-in with Counter in slot 1 (smogon/pokemon-showdown#12159)
+    {
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.Tackle} },
+                .{
+                    .species = .Chansey,
+                    .status = Status.slf(2),
+                    .moves = &.{ .Counter, .Splash },
+                },
+            },
+            &.{.{ .species = .Chansey, .moves = &.{ .Splash, .Tackle, .Counter } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Tackle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 112;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(29161, 1277952); // (242/256) * (241/256) * (1/39)
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Tackle, P1.ident(2) });
+        t.expected.p1.get(2).hp -= 39;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), move(2)));
+        try t.expectProbability(9317, 425984); // (242/256) * (231/256) * (1/39)
+
+        // P1 chooses Fight while asleep -> opponent sees slot 1 (Counter) as wEnemySelectedMove
+        try t.log.expected.cant(.{ P1.ident(2), .Sleep });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
+        if (pkmn.options.mod) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+            try t.log.expected.turn(.{4});
+        }
+
+        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(forced, move(3)));
+        try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
+        try t.verify();
+    }
 }
 
 test "Freeze top move selection glitch" {
@@ -7734,71 +7798,172 @@ test "Freeze top move selection glitch" {
     const FRZ = comptime ranged(26, 256) - 1;
     const NO_BRN = FRZ + 1;
 
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            HIT, ~CRIT, MIN_DMG, FRZ, HIT, ~CRIT, MIN_DMG,
-            HIT, ~CRIT, MIN_DMG, NO_BRN,
-        } else .{
-            ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+    // PP underflow
+    {
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, FRZ, HIT, ~CRIT, MIN_DMG,
+                HIT, ~CRIT, MIN_DMG, NO_BRN,
+            } else if (pkmn.options.mod) .{
+                ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{ .species = .Slowbro, .moves = &.{ .Psychic, .Amnesia, .Splash } },
+                .{ .species = .Spearow, .level = 8, .moves = &.{.Peck} },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .Blizzard, .FireBlast } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).move(1).pp = 0;
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 50;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        t.expected.p1.get(1).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.cant(.{ P1.ident(1), .Freeze });
+        try t.log.expected.turn(.{2});
+
+        // last_selected_move is Amnesia before getting Frozen
+        try expectEqual(Result.Default, try t.update(move(2), move(1)));
+        try t.expectProbability(23587, 12582912); // (229/256) * (206/256) * (1/39) * (26/256)
+        try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(2) });
+        t.expected.p1.get(2).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        try t.log.expected.faint(.{ P1.ident(2), true });
+
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(swtch(2), move(2)));
+        try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
+
+        try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), .{}));
+        try t.expectProbability(1, 1);
+
+        const n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        try t.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 50;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        if (pkmn.options.mod) {
+            try t.log.expected.move(.{ P1.ident(1), Move.Amnesia, P1.ident(1) });
+            try t.log.expected.boost(.{ P1.ident(1), .SpecialAttack, 2 });
+            try t.log.expected.boost(.{ P1.ident(1), .SpecialDefense, 2 });
+            try t.log.expected.turn(.{4});
         }
-    // zig fmt: on
-    ).init(
-        &.{
-            .{ .species = .Slowbro, .moves = &.{ .Psychic, .Amnesia, .Splash } },
-            .{ .species = .Spearow, .level = 8, .moves = &.{.Peck} },
-        },
-        &.{.{ .species = .Mew, .moves = &.{ .Blizzard, .FireBlast } }},
-    );
-    defer t.deinit();
 
-    t.actual.p1.get(1).move(1).pp = 0;
+        // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
+        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(forced, move(2)));
+        if (pkmn.options.mod) try expectEqual(63, t.actual.p1.get(1).move(1).pp);
+        try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
+        try t.verify();
+    }
+    // Glitch Move 0x00 (thaw before ever selecting a move, smogon/pokemon-showdown#12159)
+    {
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, FRZ,
+                HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG,
+                ~HIT,
+            } else if (pkmn.options.mod) .{
+                ~CRIT, MIN_DMG, HIT, FRZ,
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+                ~CRIT,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, FRZ,
+                ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.Splash} },
+                .{ .species = .Slowbro, .moves = &.{ .Psychic, .Splash } },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .IceBeam, .Flamethrower, .MirrorMove } }},
+        );
+        defer t.deinit();
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 50;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    t.expected.p1.get(1).status = Status.init(.FRZ);
-    try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
-    try t.log.expected.cant(.{ P1.ident(1), .Freeze });
-    try t.log.expected.turn(.{2});
+        // Turn 1: P1 switches into Freeze without ever selecting a move
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.IceBeam, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 39;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        t.expected.p1.get(2).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P1.ident(2), t.expected.p1.get(2).status, .None });
+        try t.log.expected.turn(.{2});
 
-    // last_selected_move is Amnesia before getting Frozen
-    try expectEqual(Result.Default, try t.update(move(2), move(1)));
-    try t.expectProbability(23587, 12582912); // (229/256) * (206/256) * (1/39) * (26/256)
-    try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+        try t.expectProbability(8755, 4194304); // (255/256) * (206/256) * (1/39) * (26/256)
 
-    try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
-    try t.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(2) });
-    t.expected.p1.get(2).hp = 0;
-    try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
-    try t.log.expected.faint(.{ P1.ident(2), true });
+        // Turn 2: Mew thaws Slowbro before Slowbro acts -> Glitch Move 0x00 under -Dmod/-Dshowdown
+        try t.log.expected.move(.{ P2.ident(1), Move.Flamethrower, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 39;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        if (pkmn.options.mod) {
+            try t.log.expected.move(.{ P1.ident(2), Move.Fissure, P2.ident(1) });
+            t.expected.p2.get(1).hp -= 64;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.turn(.{3});
+        }
 
-    try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(swtch(2), move(2)));
-    try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
+        const result = if (pkmn.options.mod) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(forced, move(2)));
+        if (showdown) {
+            // (255/256) * (206/256) * (1/39) * (80/256) * (241/256) * (1/39)
+            try t.expectProbability(10549775, 68048388096);
+        } else if (pkmn.options.mod) {
+            // (255/256) * (206/256) * (1/39) * (81/256) * (241/256) * (1/39)
+            try t.expectProbability(56968785, 362924736512);
+        } else {
+            try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
+        }
 
-    try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
-    try t.log.expected.turn(.{3});
+        if (pkmn.options.mod) {
+            // Slot 1 PP deducted (16 -> 15); last_used_move is Fissure in -Dshowdown vs None
+            try expectEqual(15, t.actual.p1.get(1).move(1).pp);
+            try expectEqual(if (showdown) Move.Fissure else Move.None, t.actual.p1.last_used_move);
 
-    try expectEqual(Result.Default, try t.update(swtch(2), .{}));
-    try t.expectProbability(1, 1);
+            // Turn 3: Mirror Move copies Fissure in -Dshowdown, fails under -Dmod -Dshowdown=false
+            try t.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
+            if (showdown) {
+                try t.log.expected.move(.{
+                    P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,
+                });
+                try t.log.expected.lastmiss(.{});
+                try t.log.expected.miss(.{P2.ident(1)});
+            } else {
+                try t.log.expected.fail(.{ P2.ident(1), .None });
+            }
+            try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
+            try t.log.expected.activate(.{ P1.ident(2), .Splash });
+            try t.log.expected.turn(.{4});
 
-    const n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
-    try t.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 50;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
-    t.expected.p1.get(1).status = 0;
-    if (showdown) try t.log.expected.turn(.{4});
+            try expectEqual(Result.Default, try t.update(move(2), move(3)));
+            try if (showdown) t.expectProbability(45, 64) else t.expectProbability(1, 1);
+        }
 
-    // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
-    const result = if (showdown) Result.Default else Result.Error;
-    try expectEqual(result, try t.update(forced, move(2)));
-    if (showdown) try expectEqual(63, t.actual.p1.get(1).move(1).pp);
-    try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
-    try t.verify();
+        try t.verify();
+    }
 }
 
 test "Toxic counter glitches" {
@@ -7912,7 +8077,7 @@ test "Poison/Burn animation with 0 HP" {
         t.expected.p1.get(1).hp -= 136;
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         t.expected.p2.get(1).hp -= 30;
-        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(1) });
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
         if (!showdown) try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
         t.expected.p1.get(1).hp += 90;
         try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
@@ -8059,7 +8224,7 @@ test "Defrost move forcing" {
     var t = Test(
         if (showdown) .{
             HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, FRZ,
-            HIT, ~CRIT, MIN_DMG, NO_BRN,
+            HIT, ~CRIT, MIN_DMG, NO_BRN, HIT, ~CRIT, MIN_DMG,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ, ~CRIT, MIN_DMG, HIT,
         }
@@ -8106,12 +8271,22 @@ test "Defrost move forcing" {
     try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
     try t.log.expected.curestatus(.{ P2.ident(2), t.expected.p2.get(2).status, .Message });
     t.expected.p2.get(2).status = 0;
-    if (showdown) try t.log.expected.turn(.{4});
+    if (showdown) {
+        try t.log.expected.move(.{ P2.ident(2), Move.VineWhip, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 7;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{4});
+    }
 
     // After defrosting, Poliwrath will appear to use Surf to P1 and Vine Whip to P2
     const result = if (showdown) Result.Default else Result.Error;
     try expectEqual(result, try t.update(move(3), forced));
-    try t.expectProbability(18955, 851968); // (255/256) * (223/256) * (1/39)
+    // (255/256) * (223/256) * (1/39) * (255/256) * (221/256) * (1/39) vs.
+    // (255/256) * (223/256) * (1/39)
+    try if (showdown)
+        t.expectProbability(27389975, 55834574848)
+    else
+        t.expectProbability(18955, 851968);
     if (showdown) {
         try expectEqual(23, t.actual.p2.get(1).move(1).pp);
         n = t.battle.actual.choices(.P2, .Move, &choices);
@@ -8567,7 +8742,7 @@ test "Hyper Beam automatic selection glitch" {
         const hyper_beam = comptime metronome(.HyperBeam);
         // zig fmt: off
         var t = Test((if (showdown)
-            .{ ~HIT, hyper_beam, HIT, ~CRIT, MIN_DMG, ~HIT }
+            .{ ~HIT, hyper_beam, HIT, ~CRIT, MIN_DMG, ~HIT, HIT, ~CRIT, MIN_DMG }
         else
             .{ MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, hyper_beam, ~CRIT, MIN_DMG, HIT,
                 MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT })).init(
@@ -8597,21 +8772,15 @@ test "Hyper Beam automatic selection glitch" {
         try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P2.ident(1)});
-        if (!showdown) {
-            try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
-            t.expected.p2.get(1).hp -= 105;
-            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-            try t.log.expected.mustrecharge(.{P1.ident(1)});
-        }
+        try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 105;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.mustrecharge(.{P1.ident(1)});
         try t.log.expected.turn(.{3});
 
         // Missing should cause Hyper Beam to be automatically selected and underflow
         try expectEqual(Result.Default, try t.update(forced, move(1)));
-        if (showdown) {
-            try t.expectProbability(5, 32); // (40/256)
-        } else {
-            try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
-        }
+        try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
         try expectEqual(63, t.actual.p1.get(1).move(2).pp);
 
         try t.verify();
@@ -9242,7 +9411,7 @@ test "Partial trapping move Mirror Move glitch" {
     const MIN_WRAP = MIN;
 
     var t = Test((if (showdown)
-        .{ ~HIT, HIT, ~CRIT, MAX_DMG, MIN_WRAP }
+        .{ ~HIT, HIT, ~CRIT, MAX_DMG, MIN_WRAP, HIT, ~CRIT, MAX_DMG, MIN_WRAP }
     else
         .{ ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, ~HIT, ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, HIT })).init(
         &.{.{ .species = .Pidgeot, .moves = &.{ .Agility, .MirrorMove } }},
@@ -9276,13 +9445,20 @@ test "Partial trapping move Mirror Move glitch" {
 
     if (showdown) {
         try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.FireSpin, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 12;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
         try t.log.expected.turn(.{4});
     }
 
     const result = if (showdown) Result.Default else Result.Error;
     try expectEqual(result, try t.update(forced, swtch(2)));
-    if (showdown) try expectEqual(30, t.actual.p1.get(1).move(2).pp);
-    try t.expectProbability(1, 1);
+    if (showdown) {
+        try expectEqual(30, t.actual.p1.get(1).move(2).pp);
+        try t.expectProbability(18779, 1277952); // (178/256) * (211/256) * (1/39)
+    } else {
+        try t.expectProbability(1, 1);
+    }
 
     try t.verify();
 }
@@ -9822,12 +9998,7 @@ test "Transform + Mirror Move/Metronome PP error" {
             t.expected.p2.get(1).hp -= 34;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
             t.expected.p1.get(1).hp -= 17;
-            try t.log.expected.damage(.{
-                P1.ident(1),
-                t.expected.p1.get(1),
-                .RecoilOf,
-                P2.ident(1),
-            });
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Recoil });
             try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
             try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
             try t.log.expected.turn(.{6});

@@ -230,7 +230,11 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     /// The move slot index of the last move selected in the battle menu.
     index: if (showdown) u8 else u4 = 0,
     /// Whether the last move executed was counterable.
-    counterable: if (showdown) u8 else u4 = 0,
+    counterable: u1 = 0,
+    /// Whether the opponent perceives the last selected move as Counter.
+    counter: u1 = 0,
+
+    _: if (showdown) u6 else u2 = 0,
 };
 
 /// Bitfield representation of a Generation I & II Pokémon's major status condition.

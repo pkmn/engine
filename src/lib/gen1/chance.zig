@@ -837,7 +837,7 @@ pub fn Chance(comptime Rational: type) type {
         pub fn psywave(self: *Self, player: Player, power: u8, max: u8) Error!void {
             if (!enabled) return;
 
-            try self.probability.update(1, max);
+            try self.probability.update(1, max - @intFromBool(options.mod));
             self.actions.get(player).psywave = power + 1;
         }
 
@@ -1213,7 +1213,7 @@ test "Chance.psywave" {
     var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
 
     try chance.psywave(.P2, 100, 150);
-    try expectProbability(&chance.probability, 1, 150);
+    try expectProbability(&chance.probability, 1, if (options.mod) 149 else 150);
     try expectValue(101, chance.actions.p2.psywave);
 }
 

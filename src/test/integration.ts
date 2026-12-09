@@ -510,9 +510,6 @@ type Writeable<T> = {-readonly [P in keyof T]: T[P]};
 // Compare Pokémon Showdown vs. @pkmn/engine output, after parsing the protocol
 // and filtering out redundant messages / smoothing over any differences
 //
-//   - The engine sometimes sends out the `|-status|...|psn|[silent]` message in
-//     the wrong order relative to the `|switch|` message - we can detect those
-//     situations and simply swap the messages
 //   - The engine only adds `[from]` on `|move|` for Metronome/Mirror Move and
 //     so we also need to remove it from Pokémon Showdown's (we can't just
 //     always indiscriminately remove it because we want to ensure that it
@@ -528,11 +525,6 @@ function compare(chunk: string, actual: engine.ParsedLine[]) {
   for (const {args, kwArgs} of Protocol.parse(chunk)) {
     if (FILTER.has(args[0])) continue;
     if (i > actual.length) throw new Error(`Actual logs are missing messages: ${diff}`);
-    if (actual[i].args[0] === '-status' && actual[i].args[2] === 'psn' &&
-      (actual[i].kwArgs as Protocol.KWArgs['|-status|']).silent &&
-        actual[i + 1]?.args[0] === 'switch') {
-      [actual[i], actual[i + 1]] = [actual[i + 1], actual[i]];
-    }
     const a = args.slice() as Writeable<Protocol.ArgType>;
     const kw = {...kwArgs};
     switch (args[0]) {
@@ -547,28 +539,13 @@ function compare(chunk: string, actual: engine.ParsedLine[]) {
       case '-heal':
       case '-damage': {
         const keys = kwArgs as Protocol.KWArgs['|-heal|' | '|-damage|'];
-        if (keys.from && !['drain', 'Recoil'].includes(keys.from)) {
+        if (keys.from && keys.from !== 'drain') {
           delete (kw as any).of;
         }
         break;
       }
     }
-    try {
-      assert.deepEqual(actual[i], {args: a, kwArgs: kw});
-    } catch (err) {
-      // If both Pokémon that switched in have TOX degrading into PSN we may
-      // need to perform yet another swap because the `|switch|` order is based
-      // on the switched *out* Pokémon's speed and the ``|-status|` message is
-      // based off of the switched *in* Pokémon's speed.
-      if (actual[i].args[0] === '-status' && actual[i].args[2] === 'psn' &&
-      (actual[i].kwArgs as Protocol.KWArgs['|-status|']).silent &&
-        actual[i + 1]?.args[0] === '-status') {
-        [actual[i], actual[i + 1]] = [actual[i + 1], actual[i]];
-        assert.deepEqual(actual[i], {args: a, kwArgs: kw});
-      } else {
-        throw err;
-      }
-    }
+    assert.deepEqual(actual[i], {args: a, kwArgs: kw});
     i++;
   }
   if (i < actual.length) throw new Error(`Actual logs have additional messages: ${diff}`);

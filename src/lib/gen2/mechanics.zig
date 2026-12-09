@@ -222,6 +222,10 @@ fn switchIn(battle: anytype, player: Player, slot: u8, kind: SwitchIn, options: 
     assert(incoming.hp != 0);
     assert(slot != 1 or kind == .Initial);
 
+    if (showdown and kind != .Initial and side.stored().status == Status.TOX) {
+        side.stored().status = Status.init(.PSN);
+    }
+
     const out = side.pokemon[0].position;
     side.pokemon[0].position = side.pokemon[slot - 1].position;
     side.pokemon[slot - 1].position = out;
@@ -307,20 +311,7 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
             battle.rng.advance(1);
         }
 
-        const p1 = try Rolls.speedTie(battle, options);
-        if (!showdown) return if (p1) .P1 else .P2;
-
-        // Pokémon Showdown's "lockedmove" volatile's onBeforeTurn uses BattleQueue#changeAction,
-        // meaning that if a side is locked into a thrashing move and wins the speed tie, it
-        // actually uses its priority to simply insert its actual changed action into the queue,
-        // causing it to then execute *after* the side which should go second...
-        const t1 = battle.side(.P1).active.volatiles.Thrashing;
-        const t2 = battle.side(.P2).active.volatiles.Thrashing;
-        // If *both* sides are thrashing it really should be another speed tie, but we've patched
-        // that out and enforce host ordering of events, so P1 just goes first regardless of who
-        // won the original coin flip
-        if (t1 and t2) return .P1;
-        return if (p1) if (t1 and !t2) .P2 else .P1 else if (t2 and !t1) .P1 else .P2;
+        return if (try Rolls.speedTie(battle, options)) .P1 else .P2;
     }
 
     return if (spe1 > spe2) .P1 else .P2;
@@ -2245,7 +2236,7 @@ pub const Effects = struct {
         const damage: i16 = @intCast(@max(state.damage / 4, 1));
         stored.hp = @intCast(@max(@as(i16, @intCast(stored.hp)) - damage, 0));
 
-        try options.log.damage(.{ ident, stored, .RecoilOf, battle.active(player.foe()) });
+        try options.log.damage(.{ ident, stored, .Recoil });
     }
 
     pub fn reversal(battle: anytype, player: Player, state: *State, options: anytype) !void {

@@ -143,7 +143,7 @@ pub const Damage = enum(u8) {
     Burn,
     Confusion,
     LeechSeed,
-    RecoilOf,
+    Recoil,
 
     Bind,
     Wrap,
@@ -423,11 +423,9 @@ pub fn Log(comptime WriterT: type) type {
         }
 
         // ident: ID, pokemon: <Pokemon>, reason: Damage
-        // ident: ID, pokemon: <Pokemon>, reason: .RecoilOf, source: ID
         pub fn damage(self: Self, args: anytype) Error!void {
             if (!enabled) return;
 
-            assert(args[2] != .RecoilOf or args.len == 4);
             try self.writer.writeAll(&.{
                 @backingInt(ArgType.Damage),
                 @backingInt(args[0]),
@@ -435,7 +433,6 @@ pub fn Log(comptime WriterT: type) type {
             try self.writer.writeInt(u16, args[1].hp, endian);
             try self.writer.writeInt(u16, args[1].stats.hp, endian);
             try self.writer.writeAll(&.{ args[1].status, @backingInt(@as(Damage, args[2])) });
-            if (args.len == 4) try self.writer.writeByte(@backingInt(args[3]));
         }
 
         // ident: ID, pokemon: <Pokemon>, reason: Heal
@@ -1041,10 +1038,6 @@ pub fn format(
                 if (arg == .Damage) {
                     const reason: Damage = @fromBackingInt(a[i]);
                     printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                    if (reason == .RecoilOf) {
-                        id = .from(@intCast(a[i]));
-                        printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                    }
                 } else {
                     const reason: Heal = @fromBackingInt(a[i]);
                     printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
@@ -1494,12 +1487,12 @@ test "|-damage|" {
     writer.reset();
 
     chansey.status = gen1.Status.init(.PSN);
-    try log.damage(.{ p2.ident(2), &chansey, .RecoilOf, p1.ident(1) });
+    try log.damage(.{ p2.ident(2), &chansey, .Recoil });
     expected = switch (endian) {
-        .big => &.{ N(ArgType.Damage), 0b1010, 0, 100, 1, 0, 0b1000, N(Damage.RecoilOf), 1 },
-        .little => &.{ N(ArgType.Damage), 0b1010, 100, 0, 0, 1, 0b1000, N(Damage.RecoilOf), 1 },
+        .big => &.{ N(ArgType.Damage), 0b1010, 0, 100, 1, 0, 0b1000, N(Damage.Recoil) },
+        .little => &.{ N(ArgType.Damage), 0b1010, 100, 0, 0, 1, 0b1000, N(Damage.Recoil) },
     };
-    try expectLog1(expected, buf[0..9]);
+    try expectLog1(expected, buf[0..8]);
     writer.reset();
 }
 

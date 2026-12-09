@@ -816,10 +816,11 @@ pub const Rolls = struct {
         parent: Optional(bool),
     ) []const u8 {
         if (parent == .false) return &PSYWAVE_NONE;
+        const min: usize = @intFromBool(pkmn.options.mod);
         return if (action.psywave == 0)
             &PSYWAVE_NONE
         else
-            PSYWAVE[0 .. @as(u16, side.stored().level) * 3 / 2];
+            PSYWAVE[min .. @as(u16, side.stored().level) * 3 / 2];
     }
 
     const MOVE_NONE = [_]data.Move{.None};

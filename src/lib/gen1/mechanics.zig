@@ -49,6 +49,18 @@ const BOOSTS = &[_][2]u8{
 
 const MAX_STAT_VALUE = 999;
 
+// Glitch Move 0x00 (wPlayerSelectedMove == 0 after thawing before ever selecting a move):
+// pokered reads Moves + 255 * 6 inside base_stats.asm (102 BP, NO_ADDITIONAL_EFFECT, glitch type
+// 0x20 -> Special with no STAB and 1x effectiveness, 81/256 accuracy). Pokémon Showdown clones
+// Fissure with accuracy = 100 * 81 / 256 -> floor(31.640625 * 255 / 100) = 80.
+const GLITCH_MOVE: Move.Data = .{
+    .effect = .None,
+    .bp = 102,
+    .type = .Fire,
+    .accuracy = if (showdown) 80 else 81,
+    .target = .Other,
+};
+
 pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result {
     assert(c1.type != .Pass or c2.type != .Pass or battle.turn == 0);
     if (battle.turn == 0) return start(battle, options);
@@ -116,16 +128,19 @@ fn selectMove(
     // pre-battle menu
     if (volatiles.Recharging) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
+        setCounter(battle, player);
         return null;
     }
     if (volatiles.Rage) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
+        setCounter(battle, player);
         return null;
     }
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
     if (!showdown) volatiles.Flinch = false;
     if (volatiles.Thrashing or volatiles.Charging) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
+        setCounter(battle, player);
         return null;
     }
 
@@ -138,18 +153,17 @@ fn selectMove(
         if (showdown and volatiles.Bide and battle.foe(player).active.volatiles.Binding) {
             skip_turn.* = true;
         }
+        setCounter(battle, player);
         return null;
     }
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
+        setCounter(battle, player);
         // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
         if (foe_choice.type == .Switch) {
             const last = side.active.move(battle.lastMove(player).index);
             if (last.id == .Metronome) side.last_selected_move = last.id;
-            if (!showdown and last.id == .MirrorMove) {
-                if (!pkmn.options.mod) return .Error;
-                side.last_selected_move = last.id;
-            }
+            if (last.id == .MirrorMove and !pkmn.options.mod) return .Error;
         }
         return null;
     }
@@ -158,6 +172,7 @@ fn selectMove(
         assert(choice.data == @intFromBool(showdown));
         skip_turn.* = true;
         side.last_selected_move = .SKIP_TURN;
+        battle.lastMove(player).counter = 0;
         return null;
     }
 
@@ -177,12 +192,19 @@ fn selectMove(
     return null;
 }
 
+fn setCounter(battle: anytype, player: Player) void {
+    const index = battle.lastMove(player).index;
+    const id = if (index > 0) battle.side(player).active.moves[index - 1].id else .None;
+    battle.lastMove(player).counter = @intFromBool(id == .Counter);
+}
+
 fn saveMove(battle: anytype, player: Player, choice: Choice) void {
     var side = battle.side(player);
 
     assert(choice.type == .Move);
     if (choice.data == 0) {
         side.last_selected_move = .Struggle;
+        battle.lastMove(player).counter = 0;
     } else {
         assert(showdown or side.active.volatiles.disable_move != choice.data);
         const move = side.active.move(choice.data);
@@ -192,6 +214,7 @@ fn saveMove(battle: anytype, player: Player, choice: Choice) void {
 
         side.last_selected_move = move.id;
         battle.lastMove(player).index = @intCast(choice.data);
+        battle.lastMove(player).counter = @intFromBool(move.id == .Counter);
     }
 }
 
@@ -203,6 +226,10 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
 
     assert(incoming.hp != 0);
     assert(slot != 1 or initial);
+
+    if (showdown and !initial and side.stored().status == Status.TOX) {
+        side.stored().status = Status.init(.PSN);
+    }
 
     const out = side.order[0];
     side.order[0] = side.order[slot - 1];
@@ -227,13 +254,6 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
     foe.active.volatiles.Binding = false;
 
     try options.log.switched(.{ battle.active(player), incoming });
-
-    if (showdown and incoming.status == Status.TOX) {
-        incoming.status = Status.init(.PSN);
-        // Technically, Pokémon Showdown adds these after *both* Pokémon have switched, but we'd
-        // rather not clutter up turnOrder just for this (incorrect) log message
-        try options.log.status(.{ battle.active(player), incoming.status, .Silent });
-    }
 }
 
 fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player {
@@ -264,22 +284,7 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
 
     const spe1 = battle.side(.P1).active.stats.spe;
     const spe2 = battle.side(.P2).active.stats.spe;
-    if (spe1 == spe2) {
-        const p1 = try Rolls.speedTie(battle, options);
-        if (!showdown) return if (p1) .P1 else .P2;
-
-        // Pokémon Showdown's "lockedmove" volatile's onBeforeTurn uses BattleQueue#changeAction,
-        // meaning that if a side is locked into a thrashing move and wins the speed tie, it
-        // actually uses its priority to simply insert its actual changed action into the queue,
-        // causing it to then execute *after* the side which should go second...
-        const t1 = battle.side(.P1).active.volatiles.Thrashing;
-        const t2 = battle.side(.P2).active.volatiles.Thrashing;
-        // If *both* sides are thrashing it really should be another speed tie, but we've patched
-        // that out and enforce host ordering of events, so P1 just goes first regardless of who
-        // won the original coin flip
-        if (t1 and t2) return .P1;
-        return if (p1) if (t1 and !t2) .P2 else .P1 else if (t2 and !t1) .P1 else .P2;
-    }
+    if (spe1 == spe2) return if (try Rolls.speedTie(battle, options)) .P1 else .P2;
 
     return if (spe1 > spe2) .P1 else .P2;
 }
@@ -369,10 +374,12 @@ fn executeMove(
 
     assert(choice.type == .Move);
     var mslot: u4 = @intCast(choice.data);
-    var auto = showdown and side.last_selected_move != .None;
+    var auto = showdown;
 
     // GLITCH: Freeze top move selection desync & PP underflow shenanigans
-    if (mslot == 0 and side.last_selected_move != .None and side.last_selected_move != .Struggle) {
+    if (mslot == 0 and (pkmn.options.mod or side.last_selected_move != .None) and
+        side.last_selected_move != .Struggle)
+    {
         // choice.data == 0 only happens with Struggle on Pokémon Showdown
         assert(!showdown);
         mslot = @intCast(battle.lastMove(player).index);
@@ -408,21 +415,6 @@ fn executeMove(
         .skip_pp => skip_pp = true,
         .ok => {},
         .err => return .Error,
-    }
-
-    // Pokémon Showdown's Desync Clause Mod: if an unlocked move does not match the move in
-    // lastSelectedMoveSlot (e.g. thawed after switching, Mirror Move + Binding switch-out, or
-    // Metronome/Mirror Move + Hyper Beam auto-selection), deduct PP (unless two-turn) and abort
-    if (showdown and !skip_can and !skip_pp and side.last_selected_move != .Struggle and
-        !side.active.volatiles.Charging and !side.active.volatiles.Binding and
-        side.last_selected_move != side.active.moves[mslot - 1].id)
-    {
-        if (side.active.moves[mslot - 1].id != .None and
-            Move.get(side.last_selected_move).effect != .Charge)
-        {
-            decrementPP(side, mslot, true);
-        }
-        return null;
     }
 
     const can = skip_can or
@@ -521,11 +513,9 @@ fn beforeMove(
     if (showdown and try disabled(side, ident, options)) return .done;
 
     // This can only happen if a Pokémon started the battle frozen/sleeping and was thawed/woken
-    // before the side had a selected a move - we simply need to assume this leads to a desync
-    if (!showdown and side.last_selected_move == .None) {
-        assert(!pkmn.options.mod);
-        return .err;
-    }
+    // before the side had selected a move - on raw cartridge this leads to a desync, whereas
+    // under Desync Clause Mod (acting player's POV) Glitch Move 0x00 is executed
+    if (!pkmn.options.mod and side.last_selected_move == .None) return .err;
 
     if (volatiles.Confusion) {
         assert(volatiles.confusion > 0);
@@ -714,24 +704,26 @@ fn canMove(
 ) !bool {
     var side = battle.side(player);
     const player_ident = battle.active(player);
-    const move = Move.get(side.last_selected_move);
+    const glitch = pkmn.options.mod and side.last_selected_move == .None;
+    const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
     if (side.active.volatiles.Charging) {
         side.active.volatiles.Charging = false;
         side.active.volatiles.Invulnerable = false;
     } else if (move.effect == .Charge) {
         try options.log.move(.{ player_ident, side.last_selected_move, ID{}, from });
-        setCounterable(battle, player, side, move);
+        setCounterable(battle, player, move, false);
         try Effects.charge(battle, player, options);
         return false;
     }
 
-    side.last_used_move = side.last_selected_move;
+    const id = if (glitch) .Fissure else side.last_selected_move;
+    side.last_used_move = if (glitch and !showdown) .None else id;
     if (!skip_pp) decrementPP(side, mslot, auto);
 
     const target = if (move.target == .Self) player else player.foe();
-    try options.log.move(.{ player_ident, side.last_selected_move, battle.active(target), from });
-    setCounterable(battle, player, side, move);
+    try options.log.move(.{ player_ident, id, battle.active(target), from });
+    setCounterable(battle, player, move, glitch);
 
     if (move.effect.onBegin()) {
         try onBegin(battle, player, move, mslot, residual, options);
@@ -753,13 +745,13 @@ fn canMove(
     return true;
 }
 
-fn setCounterable(battle: anytype, player: Player, side: *Side, move: Move.Data) void {
+fn setCounterable(battle: anytype, player: Player, move: Move.Data, glitch: bool) void {
     // The Counter desync is caused by the cartridge not calling GetCurrentMove until now, meaning
-    // in cases where an early return happens the data for a players last selected move does not get
-    // reloaded and HandleCounterMove actually bases its success/failure off of stale information.
-    // This boolean state we track here doesn't exist on the cartridge because it instead manifests
-    // as the desync results from actually having two separate battle states that subtly disagree
-    const counterable = side.last_selected_move != .Counter and move.bp > 0 and
+    // in cases where an early return happens the data for a player's last selected move does not
+    // get reloaded and HandleCounterMove actually bases its success/failure off stale information.
+    // Counter itself has 1 BP and Fighting type, so its exclusion is tracked separately via
+    // lastMove(player).counter (wEnemySelectedMove != COUNTER).
+    const counterable = !glitch and move.bp > 0 and
         (move.type == .Normal or move.type == .Fighting);
     battle.lastMove(player).counterable = @intFromBool(counterable);
 }
@@ -813,7 +805,8 @@ fn doMove(
     var side = battle.side(player);
     const foe = battle.foe(player);
 
-    var move = Move.get(side.last_selected_move);
+    const glitch = pkmn.options.mod and side.last_selected_move == .None;
+    var move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
     const counter = side.last_selected_move == .Counter;
     const status = move.bp == 0 and move.effect != .OHKO;
 
@@ -835,7 +828,7 @@ fn doMove(
     // Pokémon Showdown runs invulnerability / immunity checks before checking accuracy - simply
     // calling moveHit early covers most of that but we also need to check type immunity first
     var miss = showdown and miss: {
-        immune = move.target != .Self and !status and !counter and
+        immune = move.target != .Self and !status and !counter and !glitch and
             (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
                 @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
         if (immune and move.effect != .Binding) break :miss true;
@@ -880,7 +873,7 @@ fn doMove(
             if (battle.last_damage == 0) {
                 immune = true;
                 effectiveness = 0;
-            } else {
+            } else if (!glitch) {
                 effectiveness = adjustDamage(battle, player);
                 immune = effectiveness == 0;
             }
@@ -1103,7 +1096,7 @@ fn calcDamage(
         def = @max((def / 4) & 255, if (pkmn.options.mod) 1 else 0);
     }
 
-    const lvl: u32 = side.stored().level * @as(u2, if (crit) 2 else 1);
+    const lvl: u32 = side.stored().level *% @as(u8, if (crit) 2 else 1);
 
     def = if (move.effect == .Explode) @max(def / 2, 1) else def;
 
@@ -1212,7 +1205,10 @@ fn specialDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
         else => unreachable,
     };
 
-    if (battle.last_damage == 0) return if (pkmn.options.mod) null else .Error;
+    if (battle.last_damage == 0) {
+        assert(!pkmn.options.mod);
+        return .Error;
+    }
 
     const sub = showdown and foe.active.volatiles.Substitute;
     _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
@@ -1229,29 +1225,33 @@ fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
         return null;
     }
 
-    // Pretend Splash was used as a stand-in when no move has been used to fail below with 0 BP
-    const foe_last_selected_move =
-        Move.get(if (foe.last_selected_move == .None or foe.last_selected_move == .SKIP_TURN)
-            .Splash
-        else
-            foe.last_selected_move);
+    const foe_last = battle.lastMove(player.foe());
+    const used = foe_last.counter == 0 and foe_last.counterable != 0;
 
-    const used = battle.lastMove(player.foe()).counterable != 0;
-    const selected = foe_last_selected_move.bp > 0 and
-        foe.last_selected_move != .Counter and
-        (foe_last_selected_move.type == .Normal or
-            foe_last_selected_move.type == .Fighting);
+    if (pkmn.options.mod) {
+        if (!used) {
+            try options.log.fail(.{ battle.active(player), .None });
+            return null;
+        }
+    } else {
+        // Pretend Splash was used as a stand-in when no move has been used to fail below with 0 BP
+        const foe_last_selected_move =
+            Move.get(if (foe.last_selected_move == .None or foe.last_selected_move == .SKIP_TURN)
+                .Splash
+            else
+                foe.last_selected_move);
+        const selected = foe_last_selected_move.bp > 0 and
+            foe.last_selected_move != .Counter and
+            (foe_last_selected_move.type == .Normal or
+                foe_last_selected_move.type == .Fighting);
 
-    if (!used and !selected) {
-        try options.log.fail(.{ battle.active(player), .None });
-        return null;
-    }
+        if (!used and !selected) {
+            try options.log.fail(.{ battle.active(player), .None });
+            return null;
+        }
 
-    if (!used or !selected) {
-        // GLITCH: Counter desync (covered by Desync Clause Mod on Pokémon Showdown)
-        if (!pkmn.options.mod) return .Error;
-        try options.log.fail(.{ battle.active(player), .None });
-        return null;
+        // GLITCH: Counter desync
+        if (!used or !selected) return .Error;
     }
 
     battle.last_damage *|= 2;
@@ -1321,6 +1321,7 @@ fn mirrorMove(
     } else if (!showdown or foe.last_used_move != .Struggle) {
         incrementPP(side, player, mslot, options);
     }
+    battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
 
     if (!try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
         return null;
@@ -1339,6 +1340,7 @@ fn metronome(
     var side = battle.side(player);
 
     side.last_selected_move = try Rolls.metronome(battle, player, options);
+    battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
     incrementPP(side, player, mslot, options);
 
     if (!try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
@@ -1501,9 +1503,9 @@ fn faint(battle: anytype, player: Player, done: bool, cap: bool, options: anytyp
 
     var foe_volatiles = &foe.active.volatiles;
     assert(!foe_volatiles.MultiHit);
-    if (foe_volatiles.Bide) {
+    if (!pkmn.options.mod and foe_volatiles.Bide) {
         assert(!foe_volatiles.Thrashing and !foe_volatiles.Rage);
-        foe_volatiles.state = if (pkmn.options.mod) 0 else foe_volatiles.state & 255;
+        foe_volatiles.state = foe_volatiles.state & 255;
         if (foe_volatiles.state != 0) return .Error;
     }
 
@@ -2015,6 +2017,7 @@ pub const Effects = struct {
                 if (p != player and Status.any(s.stored().status)) {
                     if (Status.is(s.stored().status, .FRZ) or Status.is(s.stored().status, .SLP)) {
                         s.last_selected_move = .SKIP_TURN;
+                        battle.lastMove(p).counter = 0;
                     }
                     try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                     s.stored().status = 0;
@@ -2029,6 +2032,7 @@ pub const Effects = struct {
             if (Status.any(foe_stored.status)) {
                 if (Status.is(foe_stored.status, .FRZ) or Status.is(foe_stored.status, .SLP)) {
                     foe.last_selected_move = .SKIP_TURN;
+                    battle.lastMove(player.foe()).counter = 0;
                     options.chance.haze(.sleep, player.foe());
                 }
                 try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
@@ -2105,7 +2109,8 @@ pub const Effects = struct {
         var side = battle.side(player);
         var foe = battle.foe(player);
 
-        assert(side.active.move(mslot).id == .Mimic or
+        assert(pkmn.options.mod or
+            side.active.move(mslot).id == .Mimic or
             side.active.move(mslot).id == .Metronome or
             side.active.move(mslot).id == .MirrorMove);
         if (!try checkHit(battle, player, move, options)) return;
@@ -2262,12 +2267,7 @@ pub const Effects = struct {
             @as(u8, if (side.last_selected_move == .Struggle) 2 else 4), 1));
         stored.hp = @intCast(@max(@as(i16, @intCast(stored.hp)) - damage, 0));
 
-        try options.log.damage(.{
-            battle.active(player),
-            stored,
-            .RecoilOf,
-            battle.active(player.foe()),
-        });
+        try options.log.damage(.{ battle.active(player), stored, .Recoil });
     }
 
     fn reflect(battle: anytype, player: Player, options: anytype) !void {
@@ -2904,20 +2904,21 @@ pub const Rolls = struct {
     }
 
     fn psywave(battle: anytype, player: Player, max: u8, options: anytype) !u8 {
+        const min: u8 = @intFromBool(pkmn.options.mod);
         const power = if (options.calc.overridden(player, .psywave)) |val|
             val - 1
         else if (@hasDecl(@TypeOf(battle.rng), "psywave"))
             battle.rng.psywave(player)
         else if (showdown)
-            battle.rng.range(u8, 0, max)
+            battle.rng.range(u8, min, max)
         else power: {
             while (true) {
                 const r = battle.rng.next();
-                if (r < max) break :power r;
+                if (r >= min and r < max) break :power r;
             }
         };
 
-        assert(power < max);
+        assert(power >= min and power < max);
         try options.chance.psywave(player, power, max);
         return power;
     }
