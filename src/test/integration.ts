@@ -205,6 +205,11 @@ function play(
       }, {
         p1: control.p1.active[0].moves.map(toID),
         p2: control.p2.active[0].moves.map(toID),
+      }, {
+        p1: Boolean(control.p1.active[0].volatiles['partiallytrapped'] ||
+          control.p1.active[0].volatiles['partialtrappinglock']),
+        p2: Boolean(control.p2.active[0].volatiles['partiallytrapped'] ||
+          control.p2.active[0].volatiles['partialtrappinglock']),
       });
     } else {
       for (const id of ['p1', 'p2'] as const) {
@@ -735,6 +740,7 @@ function fromInputLog(
   index: number,
   options: {p1: engine.Choice[]; p2: engine.Choice[]},
   moves: {p1: ID[]; p2: ID[]},
+  bound: {p1: boolean; p2: boolean},
 ) {
   // Players don't usually send "pass" on wait requests (they just wait) so we
   // need to determine when the player would have been forced to pass and fill
@@ -799,6 +805,12 @@ function fromInputLog(
           choices[player] = choice;
           break;
         }
+      }
+      // Pokémon Showdown's Gen 1 partiallytrapped/partialtrappinglock onLockMove logs
+      // `move struggle` (or the trapping move even if disabled) in the input log even though
+      // any legal move choice is accepted and overridden
+      if (!choices[player] && bound[player] && type === 'move') {
+        choices[player] = options[player].find(o => o.type === 'move');
       }
     }
 

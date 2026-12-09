@@ -322,6 +322,8 @@ TODO
 - PP Up + Disable freeze
 - Beat Up partyless should fail but should still be able to trigger Kings Rock
 - Beat Up desync
+- Beat Up uses defender's base species instead of Transformed species (smogon/pokemon-showdown#10986)
+- Thrash / Petal Dance / Outrage confusion delayed until end-of-turn residual (smogon/pokemon-showdown#11189)
 - Lock-on accuracy should be 100 not true, should be passed
 - Pain Split 100 accuracy not true
 - Foresight ignoring accuracy/evasiveness stages

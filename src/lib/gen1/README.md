@@ -575,8 +575,10 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   registered) can erroneously cause Counter to trigger Desync Clause Mod behavior. Additionally,
   because Pokémon Showdown neglects to zero the last battle damage if a move misses due to immunity
   or invulnerability Counter occasionally works on Pokémon Showdown when it should fail.
-- **Leech Seed**: Leech Seed fails to heal its source side if a seeded target faints due to
-  recoil/crash damage on Pokémon Showdown.
+- **Leech Seed**: Leech Seed fails to heal its source side if a seeded target faints due to the
+  Substitute 1/4 HP glitch (since `target === pokemon` has 0 HP, skipping `AfterMoveSelf`) and
+  erroneously heals its source side if a seeded target uses Self-Destruct or Explosion against a
+  surviving foe on Pokémon Showdown.
 - **Pay Day**: Pay Day should still scatter coins if it hits (but doesn't break) and opponent's
   Substitute but doesn't on Pokémon Showdown.
 - **Flinch**: Flinching doesn't get cleared during move selection on Pokémon Showdown and is
@@ -688,11 +690,10 @@ the correct control flow):
 
 - **Wrap**: Binding moves like Wrap are implemented on Pokémon Showdown with an artificial
   `partialtrappinglock` volatile as opposed to how it works on the cartridge which simply relies on
-  the `Binding` volatile of the opponent. This mistake results in choice locking not being reported
-  properly when the binding move was initiated via another move such as Metronome or Mirror Move.
-  Binding moves also have some local implementation issues - on Pokémon Showdown a bound Pokémon
-  still gets a turn under the [trapping sleep
-  glitch](https://glitchcity.wiki/Trapping_move_and_sleep_glitch), Wrap does 0 damage against
+  the `Binding` volatile of the opponent. Binding moves also have several local implementation
+  issues - on Pokémon Showdown `maybeLocked` allows switching out of hard-locked moves (Rage,
+  Thrash, Charging, Recharging) while trapped, a bound Pokémon still gets a turn under the [trapping
+  sleep glitch](https://glitchcity.wiki/Trapping_move_and_sleep_glitch), Wrap does 0 damage against
   Ghost-type Pokémon instead of properly respecting immunity, and binding effects are handled in the
   wrong order in the code which results in either out of order messaging or, more consequentially,
   Pokémon using Rage/Bide or Thrashing/Charging moves being incorrectly forced to skip a turn when
@@ -703,9 +704,9 @@ the correct control flow):
   the Mimic move slot instead of the Metronome / Mirror Move move slot). Furthermore, because
   Pokémon Showdown deducts PP based on a move's name instead of slot, if Mimic copies a move the
   Pokémon already knows, PP deduction for using either the original move of the mimicked move
-  instead deducts PP for whichever appears at the lower move slot index and the PP is allowed to go
-  negative (effectively allowing for infinite PP use). Pokémon Showdown also doesn't deduct PP from
-  using Transform if it was copied by Mimic.
+  instead deducts PP for whichever appears at the lower move slot index and underflows PP to 63
+  (effectively allowing for infinite PP use). Pokémon Showdown also doesn't deduct PP from using
+  Transform if it was copied by Mimic.
 - **Mirror Move**: As covered earlier, both Substitute and Binding moves misbehave when used via
   Mirror Move (though Pokémon Showdown has its own weird behavior and doesn't implement the [partial
   trapping move Mirror Move

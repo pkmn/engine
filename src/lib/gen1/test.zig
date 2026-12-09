@@ -3058,7 +3058,10 @@ test "Binding effect" {
     try t.expectProbability(243, 13312); // (216/256) * (216/256) * (1/39)
     try expectEqual(pp - 1, t.actual.p1.active.move(1).pp);
 
-    const p1_choices = &[_]Choice{ swtch(2), forced };
+    const p1_choices = if (showdown)
+        &[_]Choice{ swtch(2), move(1), move(2) }
+    else
+        &[_]Choice{ swtch(2), forced };
     const all_choices = &[_]Choice{ swtch(2), swtch(3), move(1), move(2) };
     const p2_choices = if (showdown)
         all_choices
@@ -5361,7 +5364,6 @@ test "Metronome effect" {
     var t = Test(
         if (showdown) .{
             wrap, HIT, ~CRIT, MIN_DMG, MIN_WRAP,
-            // BUG: tackle, HIT,
             petal_dance, THRASH_3, HIT, ~CRIT, MIN_DMG,
             ~HIT, CFZ_2, ~HIT,
             CFZ_CAN, mimic, HIT, MIMIC_2, disable, HIT,
@@ -5389,7 +5391,6 @@ test "Metronome effect" {
     try t.log.expected.cant(.{ P1.ident(1), .Bound });
     try t.log.expected.turn(.{2});
 
-    // Pokémon Showdown partial trapping lock doesn't work with Metronome...
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(1881, 17358848); // (1/163) * (216/256) * (209/256) * (1/39)
 
@@ -5400,14 +5401,7 @@ test "Metronome effect" {
         choices[0..n],
     );
 
-    if (showdown) {
-        // try t.log.expected.move(.{ P2.ident(1), Move.Metronome, P2.ident(1) });
-        // try t.log.expected.move(.{ P2.ident(1), Move.Tackle, P1.ident(1), Move.Metronome });
-        // BUG: can't implement Pokémon Showdown's broken partialtrappinglock mechanics
-        try t.log.expected.move(.{ P2.ident(1), Move.Metronome, P1.ident(1) });
-    } else {
-        try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
-    }
+    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
     t.expected.p1.get(1).hp -= 14;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     try t.log.expected.cant(.{ P1.ident(1), .Bound });
@@ -6886,16 +6880,24 @@ test "Mimic infinite PP bug" {
         try expectEqual(8, battle.side(.P2).active.move(2).pp);
         try expectEqual(8, battle.side(.P2).get(1).move(2).pp);
 
-        // BUG: can't implement Pokémon Showdown's negative PP so need to stop iterating early
-        for (1..16) |_| try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
-        try expectEqual(0, battle.side(.P2).active.move(1).pp);
-        try expectEqual(0, battle.side(.P2).get(1).move(1).pp);
+        for (0..(if (showdown) 18 else 15)) |_| {
+            try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
+        }
+        if (showdown) {
+            try expectEqual(61, battle.side(.P2).active.move(1).pp);
+            // BUG: not implementing Pokémon Showdown's Mimic rollover issues
+            // try expectEqual(15, battle.side(.P2).get(1).move(1).pp);
+            try expectEqual(61, battle.side(.P2).get(1).move(1).pp);
+        } else {
+            try expectEqual(0, battle.side(.P2).active.move(1).pp);
+            try expectEqual(0, battle.side(.P2).get(1).move(1).pp);
+        }
         try expectEqual(8, battle.side(.P2).active.move(2).pp);
         try expectEqual(8, battle.side(.P2).get(1).move(2).pp);
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
-        try expectEqual(0, battle.side(.P2).get(2).move(1).pp);
+        try expectEqual(if (showdown) 61 else 0, battle.side(.P2).get(2).move(1).pp);
         try expectEqual(8, battle.side(.P2).get(2).move(2).pp);
 
         try expect(battle.rng.exhausted());
@@ -6921,18 +6923,32 @@ test "Mimic infinite PP bug" {
         try expectEqual(15, battle.side(.P2).active.move(2).pp);
         try expectEqual(15, battle.side(.P2).get(1).move(2).pp);
 
-        // BUG: can't implement Pokémon Showdown's negative PP so need to stop iterating early
-        for (1..16) |_| try expectEqual(Result.Default, try battle.update(move(1), move(2), &NULL));
+        for (0..(if (showdown) 18 else 15)) |_| {
+            try expectEqual(Result.Default, try battle.update(move(1), move(2), &NULL));
+        }
         // BUG: Pokémon Showdown decrements the wrong slot here
-        try expectEqual(8, battle.side(.P2).active.move(1).pp);
-        try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
-        try expectEqual(0, battle.side(.P2).active.move(2).pp);
-        try expectEqual(0, battle.side(.P2).get(1).move(2).pp);
+        if (showdown) {
+            // try expectEqual(54, battle.side(.P2).active.move(1).pp);
+            // try expectEqual(54, battle.side(.P2).get(1).move(1).pp);
+            // try expectEqual(15, battle.side(.P2).active.move(2).pp);
+            // try expectEqual(15, battle.side(.P2).get(1).move(2).pp);
+            try expectEqual(8, battle.side(.P2).active.move(1).pp);
+            try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
+            try expectEqual(61, battle.side(.P2).active.move(2).pp);
+            try expectEqual(61, battle.side(.P2).get(1).move(2).pp);
+        } else {
+            try expectEqual(8, battle.side(.P2).active.move(1).pp);
+            try expectEqual(8, battle.side(.P2).get(1).move(1).pp);
+            try expectEqual(0, battle.side(.P2).active.move(2).pp);
+            try expectEqual(0, battle.side(.P2).get(1).move(2).pp);
+        }
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
+        // try expectEqual(54, battle.side(.P2).get(2).move(1).pp);
+        // try expectEqual(15, battle.side(.P2).get(2).move(2).pp);
         try expectEqual(8, battle.side(.P2).get(2).move(1).pp);
-        try expectEqual(0, battle.side(.P2).get(2).move(2).pp);
+        try expectEqual(if (showdown) 61 else 0, battle.side(.P2).get(2).move(2).pp);
 
         try expect(battle.rng.exhausted());
     }
@@ -6943,7 +6959,6 @@ test "Mirror Move + Wrap bug" {
 
     var t = Test((if (showdown)
         .{ ~HIT, HIT, ~CRIT, MIN_DMG, MIN_WRAP }
-        // BUG: .{ ~HIT, HIT, ~CRIT, MIN_DMG, MIN_WRAP, HIT }
     else
         .{ MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_WRAP, ~CRIT, MIN_DMG, HIT })).init(
         &.{.{ .species = .Tentacruel, .moves = &.{ .Wrap, .Surf } }},
@@ -6970,11 +6985,7 @@ test "Mirror Move + Wrap bug" {
     try expectEqualSlices(Choice, expected, choices[0..n]);
 
     try t.log.expected.cant(.{ P1.ident(1), .Bound });
-    if (showdown) {
-        try t.log.expected.move(.{ P2.ident(1), Move.Gust, P1.ident(1) });
-    } else {
-        try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
-    }
+    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
     t.expected.p1.get(1).hp -= 20;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     try t.log.expected.turn(.{3});
@@ -7900,8 +7911,9 @@ test "Toxic counter glitches" {
 
 test "Poison/Burn animation with 0 HP" {
     // https://pkmn.cc/bulba/List_of_graphical_quirks_(Generation_I)
+    // https://glitchcity.wiki/wiki/Poison/Burn_animation_with_0_HP_glitch
 
-    // Faint from Recoil (no healing on Pokémon Showdown)
+    // Faint from Recoil
     {
         var t = Test(if (showdown)
             .{ HIT, HIT, HIT, ~CRIT, MAX_DMG }
@@ -7938,18 +7950,16 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         t.expected.p2.get(1).hp -= 30;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .RecoilOf, P1.ident(1) });
-        if (!showdown) {
-            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
-            t.expected.p1.get(1).hp += 90;
-            try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
-        }
+        if (!showdown) try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+        t.expected.p1.get(1).hp += 90;
+        try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });
 
         try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), move(2)));
         try t.expectProbability(175185, 8388608); // (229/256) * (255/256) * (234/256) * (1/39)
         try t.verify();
     }
-    // Faint from Crash (no healing on Pokémon Showdown)
+    // Faint from Crash
     {
         var t = Test(if (showdown)
             .{ HIT, HIT, ~HIT }
@@ -7986,11 +7996,9 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.miss(.{P2.ident(1)});
         t.expected.p2.get(1).hp -= 1;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-        if (!showdown) {
-            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
-            t.expected.p1.get(1).hp += 90;
-            try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
-        }
+        if (!showdown) try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+        t.expected.p1.get(1).hp += 90;
+        try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });
 
         try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), move(2)));
@@ -9156,7 +9164,14 @@ test "Struggle bypassing / Switch PP underflow" {
         try expectEqual(0, t.actual.p1.get(1).move(1).pp);
 
         const n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{ swtch(2), forced }, choices[0..n]);
+        try expectEqualSlices(
+            Choice,
+            if (showdown)
+                &[_]Choice{ swtch(2), move(1), move(2) }
+            else
+                &[_]Choice{ swtch(2), forced },
+            choices[0..n],
+        );
 
         try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
         try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(2) });
@@ -9249,8 +9264,8 @@ test "Trapping sleep glitch" {
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
     try t.expectProbability(2061, 106496); // (216/256) * (229/256) * (1/39)
 
-    const p1_choices = &[_]Choice{ swtch(2), forced };
     const all_choices = &[_]Choice{ swtch(2), move(1), move(2) };
+    const p1_choices = if (showdown) all_choices else &[_]Choice{ swtch(2), forced };
     const p2_choices = if (showdown) all_choices else &[_]Choice{ swtch(2), move(0) };
 
     var n = t.battle.actual.choices(.P1, .Move, &choices);
@@ -9315,7 +9330,7 @@ test "Partial trapping move Mirror Move glitch" {
     const MIN_WRAP = MIN;
 
     var t = Test((if (showdown)
-        .{ ~HIT, HIT, ~CRIT, MAX_DMG, MIN_WRAP }
+        .{ ~HIT, HIT, ~CRIT, MAX_DMG, MIN_WRAP, HIT, ~CRIT, MAX_DMG, MIN_WRAP }
     else
         .{ ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, ~HIT, ~CRIT, MIN_WRAP, ~CRIT, MAX_DMG, HIT })).init(
         &.{.{ .species = .Pidgeot, .moves = &.{ .Agility, .MirrorMove } }},
@@ -9349,14 +9364,15 @@ test "Partial trapping move Mirror Move glitch" {
 
     if (showdown) {
         try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
-        try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
-        try t.log.expected.fail(.{ P1.ident(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.FireSpin, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 12;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
         try t.log.expected.turn(.{4});
     }
 
     const result = if (showdown) Result.Default else Result.Error;
     try expectEqual(result, try t.update(move(if (showdown) 2 else 0), swtch(2)));
-    try t.expectProbability(1, 1);
+    try if (showdown) t.expectProbability(18779, 1277952) else t.expectProbability(1, 1);
 
     try t.verify();
 }

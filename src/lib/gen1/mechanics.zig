@@ -62,13 +62,10 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
     var p1 = battle.side(.P1);
     var p2 = battle.side(.P2);
 
-    const r1 = showdown and p1.active.volatiles.Binding and c2.type == .Switch;
-    const r2 = showdown and p2.active.volatiles.Binding and c1.type == .Switch;
-
     if (try turnOrder(battle, c1, c2, options) == .P1) {
-        if (try doTurn(battle, .P1, c1, r1, s1, .P2, c2, r2, s2, options)) |r| return r;
+        if (try doTurn(battle, .P1, c1, s1, .P2, c2, s2, options)) |r| return r;
     } else {
-        if (try doTurn(battle, .P2, c2, r2, s2, .P1, c1, r1, s1, options)) |r| return r;
+        if (try doTurn(battle, .P2, c2, s2, .P1, c1, s1, options)) |r| return r;
     }
 
     if (p1.active.volatiles.attacks == 0) p1.active.volatiles.Binding = false;
@@ -114,7 +111,13 @@ fn selectMove(
     const stored = side.stored();
 
     assert(!isForced(side.active) or
+        (showdown and battle.foe(player).active.volatiles.Binding) or
         (choice.type == .Move and choice.data == @intFromBool(showdown)));
+
+    // Pokémon Showdown's maybeLocked suppresses hard locks while trapped, allowing switches
+    if (showdown and choice.type == .Switch and battle.foe(player).active.volatiles.Binding) {
+        return null;
+    }
 
     // pre-battle menu
     if (volatiles.Recharging) {
@@ -122,19 +125,13 @@ fn selectMove(
         return null;
     }
     if (volatiles.Rage) {
-        if (showdown) {
-            if (battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-            saveMove(battle, player, null);
-        }
+        if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         return null;
     }
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
     if (!showdown) volatiles.Flinch = false;
     if (volatiles.Thrashing or volatiles.Charging) {
-        if (showdown) {
-            if (battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-            saveMove(battle, player, null);
-        }
+        if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         return null;
     }
 
@@ -151,15 +148,7 @@ fn selectMove(
         return null;
     }
     if (volatiles.Binding) {
-        if (showdown) {
-            // Pokémon Showdown overwrites Mirror Move with whatever was selected - really this
-            // should set side.last_selected_move = last.id to reuse Mirror Move and fail in order
-            // to satisfy the conditions of the Desync Clause Mod. However, because Binding is still
-            // set the selected move will not actually be used, it will just be reported as having
-            // been used (this differs from how Pokémon Showdown works, but its impossible to
-            // replicate the incorrect behavior with the correct mechanisms)
-            saveMove(battle, player, choice);
-        } else {
+        if (!showdown) {
             assert(choice.data == 0);
             // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
             if (foe_choice.type == .Switch) {
@@ -201,23 +190,21 @@ fn selectMove(
     return null;
 }
 
-fn saveMove(battle: anytype, player: Player, choice: ?Choice) void {
+fn saveMove(battle: anytype, player: Player, choice: Choice) void {
     var side = battle.side(player);
 
-    if (choice) |c| {
-        assert(c.type == .Move);
-        if (c.data == 0) {
-            side.last_selected_move = .Struggle;
-        } else {
-            assert(showdown or side.active.volatiles.disable_move != c.data);
-            const move = side.active.move(c.data);
-            // You cannot *select* a move with 0 PP (except on Pokémon Showdown where that is
-            // sometimes required...), but a 0 PP move can be used automatically
-            assert(showdown or move.pp != 0);
+    assert(choice.type == .Move);
+    if (choice.data == 0) {
+        side.last_selected_move = .Struggle;
+    } else {
+        assert(showdown or side.active.volatiles.disable_move != choice.data);
+        const move = side.active.move(choice.data);
+        // You cannot *select* a move with 0 PP (except on Pokémon Showdown where that is
+        // sometimes required...), but a 0 PP move can be used automatically
+        assert(showdown or move.pp != 0);
 
-            side.last_selected_move = move.id;
-            battle.lastMove(player).index = @intCast(c.data);
-        }
+        side.last_selected_move = move.id;
+        battle.lastMove(player).index = @intCast(choice.data);
     }
 }
 
@@ -318,11 +305,9 @@ fn doTurn(
     battle: anytype,
     player: Player,
     player_choice: Choice,
-    player_rewrap: bool,
     player_skip: bool,
     foe_player: Player,
     foe_choice: Choice,
-    foe_rewrap: bool,
     foe_skip: bool,
     options: anytype,
 ) !?Result {
@@ -334,7 +319,6 @@ fn doTurn(
         battle,
         player,
         player_choice,
-        player_rewrap,
         player_skip,
         &residual,
         options,
@@ -356,7 +340,6 @@ fn doTurn(
         battle,
         foe_player,
         foe_choice,
-        foe_rewrap,
         foe_skip,
         &residual,
         options,
@@ -383,7 +366,6 @@ fn executeMove(
     battle: anytype,
     player: Player,
     choice: Choice,
-    rewrap: bool,
     skip: bool,
     residual: *bool,
     options: anytype,
@@ -436,9 +418,9 @@ fn executeMove(
                 auto = true;
             }
         }
-    } else if (showdown and side.active.volatiles.Charging) {
-        // Incorrect mslot with Pokémon Showdown choice semantics so we need to recover from index
-        assert(mslot == 1);
+    } else if (showdown and side.last_selected_move != .Struggle) {
+        // Incorrect mslot with Pokémon Showdown choice semantics (e.g. Charging or maybeLocked
+        // during Binding) so we need to recover from index
         mslot = @intCast(battle.lastMove(player).index);
     }
 
@@ -452,30 +434,31 @@ fn executeMove(
         .err => return .Error,
     }
 
-    // Pokémon Showdown incorrectly implements PP deduction when handling the Hyper Beam automatic
-    // selection glitch - if the move was proced due to Metronome / Mirror Move it either subtracts
-    // from the Hyper Beam slot if present or skips PP deduction entirely...
-    if (showdown and !skip_pp and side.last_selected_move == .HyperBeam and
+    // Pokémon Showdown incorrectly implements PP deduction when handling forced moves (Hyper Beam
+    // automatic selection glitch or partial trapping switch-out) - if the move was proced due to
+    // Metronome / Mirror Move it either subtracts from that move's slot if present or skips PP
+    // deduction entirely...
+    if (showdown and !skip_pp and (side.last_selected_move == .HyperBeam or
+        Move.get(side.last_selected_move).effect == .Binding) and
         side.last_selected_move != side.active.move(mslot).id)
     {
-        assert(mslot == 1);
-        const has_beam = has_beam: {
+        const has_move = has_move: {
             for (side.active.moves, 0..) |m, i| {
-                if (m.id == .HyperBeam) {
+                if (m.id == side.last_selected_move) {
                     mslot = @intCast(i + 1);
-                    break :has_beam true;
+                    break :has_move true;
                 }
             }
-            break :has_beam false;
+            break :has_move false;
         };
-        if (!has_beam) skip_pp = true;
+        if (!has_move) skip_pp = true;
     }
 
     const can = skip_can or
         try canMove(battle, player, mslot, auto, skip_pp, .None, residual, options);
     if (!can) return null;
 
-    return doMove(battle, player, mslot, rewrap, auto, residual, options);
+    return doMove(battle, player, mslot, auto, residual, options);
 }
 
 const BeforeMove = enum { done, skip_can, skip_pp, ok, err };
@@ -791,7 +774,7 @@ fn canMove(
         if (showdown) {
             battle.foe(player).active.volatiles.Recharging = false;
         } else {
-            try Effects.binding(battle, player, false, options);
+            try Effects.binding(battle, player, options);
         }
     }
 
@@ -849,7 +832,6 @@ fn doMove(
     battle: anytype,
     player: Player,
     mslot: u4,
-    rewrap: bool,
     auto: bool,
     residual: *bool,
     options: anytype,
@@ -946,9 +928,9 @@ fn doMove(
 
     if (!showdown or !miss) {
         if (move.effect == .MirrorMove) {
-            return mirrorMove(battle, player, mslot, rewrap, auto, residual, options);
+            return mirrorMove(battle, player, mslot, auto, residual, options);
         } else if (move.effect == .Metronome) {
-            return metronome(battle, player, mslot, rewrap, auto, residual, options);
+            return metronome(battle, player, mslot, auto, residual, options);
         } else if (move.effect.onEnd()) {
             try onEnd(battle, player, move, options);
             return null;
@@ -999,7 +981,6 @@ fn doMove(
             assert(showdown or battle.last_damage == 0);
             battle.last_damage = 1;
             _ = try applyDamage(battle, player, player.foe(), .None, options);
-            if (showdown and side.stored().hp == 0) residual.* = false;
         } else if (move.effect == .Explode) {
             try Effects.explode(battle, player);
             try buildRage(battle, player.foe(), options);
@@ -1054,7 +1035,7 @@ fn doMove(
         try log.hitcount(.{ battle.active(player.foe()), @as(u4, @intCast(hit)) });
     } else if (showdown and move.effect == .Binding) {
         // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
-        try Effects.binding(battle, player, rewrap, options);
+        try Effects.binding(battle, player, options);
         if (immune) {
             battle.last_damage = 0;
             assert(foe.stored().hp > 0);
@@ -1076,7 +1057,7 @@ fn doMove(
     // On the cartridge, "always happen" effect handlers are called in the applyDamage loop above,
     // but this is only done to setup the MultiHit looping in the first place. Moving the MultiHit
     // setup before the loop means we can avoid having to waste time doing no-op handler searches
-    if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, residual, options);
+    if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, options);
 
     if (foe.stored().hp == 0) return null;
 
@@ -1352,7 +1333,6 @@ fn mirrorMove(
     battle: anytype,
     player: Player,
     mslot: u4,
-    rewrap: bool,
     auto: bool,
     residual: *bool,
     options: anytype,
@@ -1372,14 +1352,13 @@ fn mirrorMove(
     if (!try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
         return null;
     }
-    return doMove(battle, player, mslot, rewrap, auto, residual, options);
+    return doMove(battle, player, mslot, auto, residual, options);
 }
 
 fn metronome(
     battle: anytype,
     player: Player,
     mslot: u4,
-    rewrap: bool,
     auto: bool,
     residual: *bool,
     options: anytype,
@@ -1392,7 +1371,7 @@ fn metronome(
     if (!try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
         return null;
     }
-    return doMove(battle, player, mslot, rewrap, auto, residual, options);
+    return doMove(battle, player, mslot, auto, residual, options);
 }
 
 fn checkHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
@@ -1786,7 +1765,6 @@ fn alwaysHappens(
     battle: anytype,
     player: Player,
     move: Move.Data,
-    residual: *bool,
     options: anytype,
 ) !void {
     return switch (move.effect) {
@@ -1794,7 +1772,7 @@ fn alwaysHappens(
         .Explode => Effects.explode(battle, player),
         .PayDay => Effects.payDay(battle, player, options),
         .Rage => Effects.rage(battle, player),
-        .Recoil => Effects.recoil(battle, player, residual, options),
+        .Recoil => Effects.recoil(battle, player, options),
         .JumpKick, .Binding => {},
         else => unreachable,
     };
@@ -1984,9 +1962,12 @@ pub const Effects = struct {
 
         stored.hp = 0;
         // Pokémon Showdown sets the status to 0 on faint(), and we need to do the same to be able
-        // to correctly implement Pokémon Showdown's dumb speed-based switch mechanics
-        if (!showdown) stored.status = 0;
-        side.active.volatiles.LeechSeed = false;
+        // to correctly implement Pokémon Showdown's dumb speed-based switch mechanics (and it
+        // leaves Leech Seed active so AfterMoveSelf still heals the foe if the foe survived)
+        if (!showdown) {
+            stored.status = 0;
+            side.active.volatiles.LeechSeed = false;
+        }
     }
 
     fn flinchChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
@@ -2314,7 +2295,7 @@ pub const Effects = struct {
         volatiles.Rage = true;
     }
 
-    fn recoil(battle: anytype, player: Player, residual: *bool, options: anytype) !void {
+    fn recoil(battle: anytype, player: Player, options: anytype) !void {
         var side = battle.side(player);
         var stored = side.stored();
 
@@ -2331,7 +2312,6 @@ pub const Effects = struct {
             .RecoilOf,
             battle.active(player.foe()),
         });
-        if (showdown and stored.hp == 0) residual.* = false;
     }
 
     fn reflect(battle: anytype, player: Player, options: anytype) !void {
@@ -2464,7 +2444,7 @@ pub const Effects = struct {
         try options.log.transform(.{ battle.active(player), foe_ident });
     }
 
-    fn binding(battle: anytype, player: Player, rewrap: bool, options: anytype) !void {
+    fn binding(battle: anytype, player: Player, options: anytype) !void {
         var side = battle.side(player);
         var foe = battle.foe(player);
 
@@ -2474,7 +2454,7 @@ pub const Effects = struct {
         // (Pokémon Showdown clears Recharging in onTryMove instead)
         if (!showdown) {
             foe.active.volatiles.Recharging = false;
-        } else if (foe.stored().hp == 0) return if (!rewrap) battle.rng.advance(1);
+        } else if (foe.stored().hp == 0) return battle.rng.advance(1);
 
         side.active.volatiles.attacks =
             try Rolls.distribution(battle, .Binding, player, options) - 1;
@@ -3174,7 +3154,7 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             // we simply repurpose Move with no move slot, even though pedantically this is not
             // strictly correct as the player would not have been presented the option to move or
             // switch at all
-            if (isForced(active)) {
+            if (isForced(active) and (!showdown or !foe.active.volatiles.Binding)) {
                 out[n] = .{ .type = .Move, .data = @intFromBool(showdown) };
                 n += 1;
                 return n;
@@ -3188,11 +3168,11 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
                 n += 1;
             }
 
-            const limited = active.volatiles.Bide or active.volatiles.Binding;
+            const limited = active.volatiles.Bide or (!showdown and active.volatiles.Binding);
             // On the cartridge, all of these happen after "FIGHT" (indicating you are not
             // switching) but before you are allowed to select a move. Pokémon Showdown instead
-            // either disables all other moves in the case of limited or requires you to select a
-            // move normally if sleeping/frozen/bound
+            // disables all other moves in the case of Bide or requires you to select a move
+            // normally if sleeping/frozen/bound/binding
             if (!showdown and (limited or foe.active.volatiles.Binding or
                 Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP)))
             {
@@ -3202,20 +3182,20 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             }
 
             slot = 1;
-            // Pokémon Showdown handles Bide and Binding moves by checking if the move in question
-            // is present in the Pokémon's moveset (which means moves called via Metronome / Mirror
-            // Move will not result in forcing the subsequent use unless the user also had the
-            // proc-ed move in their moveset) and disabling all other moves
+            // Pokémon Showdown handles Bide by checking if it is present in the Pokémon's moveset
+            // (which means Bide called via Metronome / Mirror Move will not result in forcing the
+            // subsequent use unless the user also had Bide in their moveset) and disabling all
+            // other moves
             if (limited) {
                 assert(showdown);
+                assert(active.volatiles.Bide);
                 assert(side.last_selected_move != .None);
                 while (slot <= 4) : (slot += 1) {
                     const m = active.moves[slot - 1];
                     if (m.id == .None) break;
-                    if (m.id == if (active.volatiles.Bide) .Bide else side.last_selected_move) {
+                    if (m.id == .Bide) {
                         // Pokémon Showdown displays Struggle if limited to Bide but unable to pick
-                        const struggle =
-                            m.id == .Bide and (m.pp == 0 or active.volatiles.disable_move == slot);
+                        const struggle = m.pp == 0 or active.volatiles.disable_move == slot;
                         const s = if (struggle) 0 else slot;
                         out[n] = .{ .type = .Move, .data = @intCast(s) };
                         n += 1;
@@ -3229,7 +3209,7 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             while (slot <= 4) : (slot += 1) {
                 const m = active.moves[slot - 1];
                 if (m.id == .None) break;
-                if (m.pp == 0) continue;
+                if (m.pp == 0 and (!showdown or !active.volatiles.Binding)) continue;
                 if (active.volatiles.disable_move == slot) continue;
                 out[n] = .{ .type = .Move, .data = @intCast(slot) };
                 n += 1;
