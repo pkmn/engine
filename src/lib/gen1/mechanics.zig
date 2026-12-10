@@ -2914,7 +2914,11 @@ pub const Rolls = struct {
     const uN = if (pkmn.options.miss) u8 else u9;
     fn hit(battle: anytype, player: Player, accuracy: u8, options: anytype) !bool {
         const acc: uN = if (pkmn.options.miss) accuracy else @as(uN, accuracy) + 1;
-        const ok = if (options.calc.overridden(player, .hit)) |val|
+        const overridden = if (!pkmn.options.miss and acc == 256)
+            null
+        else
+            options.calc.overridden(player, .hit);
+        const ok = if (overridden) |val|
             val == .true
         else if (@hasDecl(@TypeOf(battle.rng), "hit"))
             battle.rng.hit(player, acc)

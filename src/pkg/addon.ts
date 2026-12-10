@@ -37,12 +37,16 @@ export async function initialize(showdown: boolean, addon?: Argument) {
   return loading[+showdown]?.then(() => {});
 }
 
-export function check(showdown: boolean) {
-  if (!addons(showdown)[+showdown]) {
-    const opts = ADDONS[+!showdown]!.options.log ? ['-log'] : [];
+export function check(showdown: boolean, get = addons) {
+  if (!get(showdown)[+showdown]) {
+    const other = get(!showdown)[+!showdown];
+    const opts = other?.options.log ? ['-Dlog'] : [];
     if (showdown) opts.push('-Dshowdown');
+    const reason = other
+      ? `${showdown ? 'not' : 'only'} been configured to support Pokémon Showdown`
+      : 'not been configured';
     throw new Error(
-      `@pkmn/engine has ${showdown ? 'not' : 'only'} been configured to support Pokémon Showdown.` +
+      `@pkmn/engine has ${reason}.` +
       `\n(running \`npx install-pkmn-engine --options='${opts.join(' ')}'\` can fix this issue).`
     );
   }

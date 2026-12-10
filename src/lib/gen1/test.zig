@@ -11582,6 +11582,32 @@ test "transitions" {
         .seed = seed,
         .cap = true,
     });
+
+    if (!pkmn.options.miss) {
+        var tie = Battle.init(
+            seed,
+            &.{.{
+                .species = .Charmander,
+                .hp = 5,
+                .level = 5,
+                .stats = .{},
+                .moves = &.{.Scratch},
+            }},
+            &.{.{
+                .species = .Charmander,
+                .hp = 5,
+                .level = 5,
+                .stats = .{},
+                .moves = &.{.SandAttack},
+            }},
+        );
+        try expectEqual(Result.Default, try tie.update(.{}, .{}, &data.NULL));
+        _ = try calc.transitions(tie, move(1), move(1), allocator, drop, drop, .{
+            .durations = Durations{},
+            .seed = seed,
+            .cap = true,
+        });
+    }
 }
 
 fn Test(comptime rolls: anytype) type {

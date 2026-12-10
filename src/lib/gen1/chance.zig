@@ -540,6 +540,7 @@ pub fn Chance(comptime Rational: type) type {
 
         pub fn hit(self: *Self, player: Player, ok: bool, accuracy: uN) Error!void {
             if (!enabled) return;
+            if (!options.miss and accuracy == 256) return assert(ok);
 
             const p = if (ok) accuracy else @as(u8, @intCast(256 - @as(u9, accuracy)));
             if (showdown) {
@@ -899,6 +900,15 @@ test "Chance.hit" {
     }
     try expectValue(Optional(bool).false, chance.actions.p2.hit);
     try expectProbability(&chance.probability, 1, 256);
+
+    if (!options.miss) {
+        chance.reset();
+
+        try chance.hit(.P1, true, 256);
+        if (!showdown) try chance.commit(.P1, .hit);
+        try expectValue(Optional(bool).None, chance.actions.p1.hit);
+        try expectProbability(&chance.probability, 1, 1);
+    }
 }
 
 test "Chance.criticalHit" {
