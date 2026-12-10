@@ -4,7 +4,7 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const node_headers = b.option([]const u8, "node-headers", "Path to node-headers");
+    const node = b.option(bool, "node", "Build a Node addon") orelse false;
     const node_import_lib =
         b.option([]const u8, "node-import-library", "Path to node import library (Windows)");
     const demo = if (try exists(b, "src/tools/demo.zig"))
@@ -68,13 +68,7 @@ pub fn build(b: *std.Build) !void {
     });
 
     var c = false;
-    if (node_headers) |headers| {
-        const translate_c = b.addTranslateC(.{
-            .root_source_file = b.path("src/lib/napi.h"),
-            .target = target,
-            .optimize = optimize,
-        });
-        translate_c.addSystemIncludePath(b.path(headers));
+    if (node) {
         const addon = b.fmt("{s}.node", .{name});
         const path = b.path("src/lib/node.zig");
         const lib = b.addLibrary(.{
@@ -91,7 +85,9 @@ pub fn build(b: *std.Build) !void {
         });
         lib.discard_local_symbols = strip orelse false;
         lib.root_module.addOptions("build_options", options);
-        lib.root_module.addImport("napi", translate_c.createModule());
+        lib.root_module.addImport("napi", b.createModule(.{
+            .root_source_file = b.path("src/lib/common/napi.zig"),
+        }));
         lib.root_module.link_libc = true;
         if (node_import_lib) |il| {
             lib.root_module.addObjectFile(b.path(il));

@@ -75,6 +75,20 @@ This directory contains miscellaneous scripts and tools useful for working on th
       $ zig build serde -- <GEN> <SEED?>
       $ npm run compile && node build/tools/serde 1
 
+- [`translate-c.ts`](translate-c.ts): Fetches and builds upstream
+  [`ziglang/translate-c`](https://codeberg.org/ziglang/translate-c) into `.cache/translate-c` to
+  regenerate [`src/lib/common/napi.zig`](../lib/common/napi.zig) from the installed Node's
+  `node_api.h`:
+
+      $ npm run translate-c
+
+  Pass `--ref <rev>` to pin a `translate-c` revision matching an older Zig build, or pass a header
+  path (with optional compiler flags after `--`) to write a full one-off translation to standard
+  out:
+
+      $ npm run translate-c -- --ref <rev>
+      $ npm run --silent translate-c -- <header> [-- <cc-args...>] > out.zig
+
 - [`transitions.zig`](transitions.zig): Runs the specified generation's "transitions" function to
   make it easier to debug or visualize:
 
