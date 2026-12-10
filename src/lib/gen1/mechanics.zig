@@ -904,10 +904,7 @@ fn doMove(
             (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
                 @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
         if (immune and move.effect != .Binding) break :miss true;
-        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
-            battle.last_damage = 0;
-            break :miss true;
-        }
+        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) break :miss true;
         break :miss (move.target != .Self and
             !try moveHit(battle, player, move, &immune, &mist, options));
     };
@@ -934,11 +931,11 @@ fn doMove(
         assert(move.effect != .MultiHit or move.bp > 0);
         if (!skip) {
             if (move.effect == .OHKO) {
-                ohko = if (!showdown) side.active.stats.spe >= foe.active.stats.spe else true;
-                if (!ohko) {
+                if (!showdown and side.active.stats.spe < foe.active.stats.spe) {
                     miss = true;
                     break :damage;
                 }
+                ohko = true;
                 // This can overflow after adjustDamage, but will still be sufficient to OHKO
                 battle.last_damage = 65535;
                 if (showdown) break :damage; // skip adjustDamage / randomizeDamage
