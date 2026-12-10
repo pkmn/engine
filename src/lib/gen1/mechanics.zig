@@ -127,18 +127,25 @@ fn selectMove(
         (choice.type == .Move and choice.data == @intFromBool(showdown)));
 
     // pre-battle menu
-    if (volatiles.Recharging) {
-        if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-        setCounter(battle, player);
-        return null;
-    }
-    if (volatiles.Rage) {
+    if (volatiles.Recharging or volatiles.Rage) {
+        // GLITCH: MainInBattleLoop skips clearing FLINCHED for both sides when the local player
+        // is Recharging or using Rage, causing a desync if the other player is not
+        if (!pkmn.options.mod and volatiles.Flinch) {
+            const foe_volatiles = &battle.foe(player).active.volatiles;
+            if (!foe_volatiles.Recharging and !foe_volatiles.Rage) return .Error;
+        }
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         setCounter(battle, player);
         return null;
     }
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
-    if (!showdown) volatiles.Flinch = false;
+    if (!showdown) {
+        if (!pkmn.options.mod and volatiles.Flinch) {
+            const foe_volatiles = &battle.foe(player).active.volatiles;
+            if (foe_volatiles.Recharging or foe_volatiles.Rage) return .Error;
+        }
+        volatiles.Flinch = false;
+    }
     if (volatiles.Thrashing or volatiles.Charging) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         setCounter(battle, player);
@@ -422,9 +429,13 @@ fn executeMove(
         .err => return .Error,
     }
 
-    const can = skip_can or
-        try canMove(battle, player, mslot, auto, skip_pp, .None, residual, options);
-    if (!can) return null;
+    if (!skip_can) {
+        switch (try canMove(battle, player, mslot, auto, skip_pp, .None, residual, options)) {
+            .done => return null,
+            .ok => {},
+            .err => return .Error,
+        }
+    }
 
     return doMove(battle, player, mslot, auto, residual, options);
 }
@@ -720,6 +731,8 @@ fn beforeMove(
     return if (volatiles.Rage) .skip_pp else .ok;
 }
 
+const CanMove = enum { done, ok, err };
+
 fn canMove(
     battle: anytype,
     player: Player,
@@ -729,7 +742,7 @@ fn canMove(
     from: Move,
     residual: *bool,
     options: anytype,
-) !bool {
+) !CanMove {
     var side = battle.side(player);
     const player_ident = battle.active(player);
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
@@ -745,7 +758,7 @@ fn canMove(
         try options.log.move(.{ player_ident, side.last_selected_move, ID{}, from });
         setCounterable(battle, player, move, false);
         try Effects.charge(battle, player, options);
-        return false;
+        return .done;
     }
 
     const id = if (glitch) .Fissure else side.last_selected_move;
@@ -762,8 +775,11 @@ fn canMove(
     setCounterable(battle, player, move, glitch);
 
     if (move.effect.onBegin()) {
-        try onBegin(battle, player, move, mslot, residual, options);
-        return false;
+        if (try onBegin(battle, player, move, mslot, residual, options)) |r| {
+            assert(r.type == .Error);
+            return .err;
+        }
+        return .done;
     }
 
     if (move.effect == .Thrashing) {
@@ -778,7 +794,7 @@ fn canMove(
         }
     }
 
-    return true;
+    return .ok;
 }
 
 fn isCounterable(move: Move.Data) bool {
@@ -1099,7 +1115,7 @@ fn doMove(
             if (showdown) try buildRage(battle, player.foe(), options);
             return result;
         } else {
-            try moveEffect(battle, player, move, options);
+            return moveEffect(battle, player, move, options);
         }
     }
 
@@ -1375,10 +1391,11 @@ fn mirrorMove(
     incrementPP(side, player, mslot, options);
     battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
 
-    if (!try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
-        return null;
+    switch (try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
+        .done => return null,
+        .ok => return doMove(battle, player, mslot, auto, residual, options),
+        .err => return .Error,
     }
-    return doMove(battle, player, mslot, auto, residual, options);
 }
 
 fn metronome(
@@ -1395,10 +1412,11 @@ fn metronome(
     battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
     incrementPP(side, player, mslot, options);
 
-    if (!try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
-        return null;
+    switch (try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
+        .done => return null,
+        .ok => return doMove(battle, player, mslot, auto, residual, options),
+        .err => return .Error,
     }
-    return doMove(battle, player, mslot, auto, residual, options);
 }
 
 fn checkHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
@@ -1750,26 +1768,27 @@ fn onBegin(
     mslot: u8,
     residual: *bool,
     options: anytype,
-) !void {
-    return switch (move.effect) {
-        .Confusion => Effects.confusion(battle, player, move, options),
-        .Conversion => Effects.conversion(battle, player, options),
-        .FocusEnergy => Effects.focusEnergy(battle, player, options),
-        .Haze => Effects.haze(battle, player, options),
-        .Heal => Effects.heal(battle, player, options),
-        .LeechSeed => Effects.leechSeed(battle, player, move, options),
-        .LightScreen => Effects.lightScreen(battle, player, options),
-        .Mimic => Effects.mimic(battle, player, move, mslot, options),
-        .Mist => Effects.mist(battle, player, options),
-        .Paralyze => Effects.paralyze(battle, player, move, options),
-        .Poison => Effects.poison(battle, player, move, options),
-        .Reflect => Effects.reflect(battle, player, options),
-        .Splash => Effects.splash(battle, player, options),
-        .Substitute => Effects.substitute(battle, player, residual, options),
-        .SwitchAndTeleport => Effects.switchAndTeleport(battle, player, move, options),
-        .Transform => Effects.transform(battle, player, options),
+) !?Result {
+    switch (move.effect) {
+        .Confusion => try Effects.confusion(battle, player, move, options),
+        .Conversion => try Effects.conversion(battle, player, options),
+        .FocusEnergy => try Effects.focusEnergy(battle, player, options),
+        .Haze => try Effects.haze(battle, player, options),
+        .Heal => try Effects.heal(battle, player, options),
+        .LeechSeed => try Effects.leechSeed(battle, player, move, options),
+        .LightScreen => try Effects.lightScreen(battle, player, options),
+        .Mimic => try Effects.mimic(battle, player, move, mslot, options),
+        .Mist => try Effects.mist(battle, player, options),
+        .Paralyze => try Effects.paralyze(battle, player, move, options),
+        .Poison => try Effects.poison(battle, player, move, options),
+        .Reflect => try Effects.reflect(battle, player, options),
+        .Splash => try Effects.splash(battle, player, options),
+        .Substitute => try Effects.substitute(battle, player, residual, options),
+        .SwitchAndTeleport => try Effects.switchAndTeleport(battle, player, move, options),
+        .Transform => return Effects.transform(battle, player, options),
         else => unreachable,
-    };
+    }
+    return null;
 }
 
 fn onEnd(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
@@ -1804,22 +1823,28 @@ fn alwaysHappens(
     };
 }
 
-fn moveEffect(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-    return switch (move.effect) {
-        .BurnChance1, .BurnChance2 => Effects.burnChance(battle, player, move, options),
-        .ConfusionChance => Effects.confusion(battle, player, move, options),
-        .FlinchChance1, .FlinchChance2 => Effects.flinchChance(battle, player, move, options),
-        .FreezeChance => Effects.freezeChance(battle, player, move, options),
-        .HyperBeam => Effects.hyperBeam(battle, player, options),
+fn moveEffect(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+    switch (move.effect) {
+        .BurnChance1, .BurnChance2 => try Effects.burnChance(battle, player, move, options),
+        .ConfusionChance => try Effects.confusion(battle, player, move, options),
+        .FlinchChance1, .FlinchChance2 => try Effects.flinchChance(battle, player, move, options),
+        .FreezeChance => return Effects.freezeChance(battle, player, move, options),
+        .HyperBeam => try Effects.hyperBeam(battle, player, options),
         .MultiHit, .DoubleHit, .Twineedle => unreachable,
-        .ParalyzeChance1, .ParalyzeChance2 => Effects.paralyzeChance(battle, player, move, options),
-        .PoisonChance1, .PoisonChance2 => Effects.poison(battle, player, move, options),
+        .ParalyzeChance1, .ParalyzeChance2 => try Effects.paralyzeChance(
+            battle,
+            player,
+            move,
+            options,
+        ),
+        .PoisonChance1, .PoisonChance2 => try Effects.poison(battle, player, move, options),
         // zig fmt: off
         .AttackDownChance, .DefenseDownChance, .SpecialDownChance, .SpeedDownChance =>
-            Effects.unboost(battle, player, move, options),
+            try Effects.unboost(battle, player, move, options),
         // zig fmt: on
         else => {},
-    };
+    }
+    return null;
 }
 
 pub const Effects = struct {
@@ -2024,26 +2049,33 @@ pub const Effects = struct {
         try options.log.start(.{ battle.active(player), .FocusEnergy });
     }
 
-    fn freezeChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    fn freezeChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
         var foe = battle.foe(player);
         var foe_stored = foe.stored();
         const foe_ident = battle.active(player.foe());
 
-        if (foe.active.volatiles.Substitute) return;
+        if (foe.active.volatiles.Substitute) return null;
 
         if (Status.any(foe_stored.status)) {
-            return if (showdown and !foe.active.types.includes(move.type)) battle.rng.advance(1);
+            if (showdown and !foe.active.types.includes(move.type)) battle.rng.advance(1);
+            return null;
         }
 
-        if (foe.active.types.includes(move.type)) return;
-        if (!try Rolls.secondaryChance(battle, player, true, options)) return;
+        if (foe.active.types.includes(move.type)) return null;
+        if (!try Rolls.secondaryChance(battle, player, true, options)) return null;
         // Freeze Clause Mod
-        if (pkmn.options.mod) for (foe.pokemon) |p| if (Status.is(p.status, .FRZ)) return;
+        if (pkmn.options.mod) for (foe.pokemon) |p| if (Status.is(p.status, .FRZ)) return null;
 
         foe_stored.status = Status.init(.FRZ);
-        // GLITCH: Hyper Beam recharging status is not cleared
+        // GLITCH: .freeze1 (attacker's device) calls ClearHyperBeam, whereas .freeze2 (victim's
+        // device) does not, causing a link-battle desync (Pokémon Showdown leaves Recharging set)
+        if (foe.active.volatiles.Recharging) {
+            if (!pkmn.options.mod) return .Error;
+            if (!showdown) foe.active.volatiles.Recharging = false;
+        }
 
         try options.log.status(.{ foe_ident, foe_stored.status, .None });
+        return null;
     }
 
     fn haze(battle: anytype, player: Player, options: anytype) !void {
@@ -2440,10 +2472,19 @@ pub const Effects = struct {
         options.chance.observe(.attacking, player, .started);
     }
 
-    fn transform(battle: anytype, player: Player, options: anytype) !void {
+    fn transform(battle: anytype, player: Player, options: anytype) !?Result {
         var side = battle.side(player);
         const foe = battle.foe(player);
         const foe_ident = battle.active(player.foe());
+
+        // GLITCH: TransformEffect_ checks wPlayerBattleStatus1.INVULNERABLE on the user's device
+        // (failing) while overwriting `a` with hWhoseTurn (1) on the opponent's device (succeeding)
+        if (!showdown and side.active.volatiles.Invulnerable) {
+            if (!pkmn.options.mod) return .Error;
+            battle.lastMove(player).index = 1;
+            try options.log.fail(.{ battle.active(player), .None });
+            return null;
+        }
 
         side.active.volatiles.Transform = true;
         // foe could themselves be transformed
@@ -2468,6 +2509,7 @@ pub const Effects = struct {
         }
 
         try options.log.transform(.{ battle.active(player), foe_ident });
+        return null;
     }
 
     fn binding(battle: anytype, player: Player, options: anytype) !void {

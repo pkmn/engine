@@ -4988,6 +4988,129 @@ test "Rage effect" {
     try expectEqual(31, t.actual.p1.active.move(1).pp);
 
     try t.verify();
+
+    // Slower flinch on a Rage user desyncs on cartridge (Raging device skips clearing Flinch)
+    {
+        const PROC = comptime ranged(77, 256) - 1;
+
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PROC,
+                HIT, ~CRIT, MIN_DMG,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, PROC,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Charmeleon, .moves = &.{.Rage} }},
+            &.{.{ .species = .Marowak, .moves = &.{ .Headbutt, .Splash } }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 11;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.move(.{ P2.ident(1), Move.Headbutt, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 62;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        // (255/256) ** 2 * (216/256) * (234/256) * (1/39) ** 2 * (77/256)
+        try s.expectProbability(135186975, 893353197568);
+        try expectEqual(!showdown, s.actual.p1.active.volatiles.Flinch);
+
+        if (showdown) {
+            try s.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+            s.expected.p2.get(1).hp -= 16;
+            try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+            try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+            try s.log.expected.activate(.{ P2.ident(1), .Splash });
+            try s.log.expected.turn(.{3});
+        }
+
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try s.update(forced, move(2)));
+        try if (showdown)
+            s.expectProbability(2295, 106496) // (255/256) * (216/256) * (1/39)
+        else
+            s.expectProbability(1, 1);
+        try s.verify();
+    }
+
+    // Flinching a Raging foe and fainting from residual desyncs at the next turn's move selection
+    {
+        const PROC = comptime ranged(77, 256) - 1;
+        const PSN = Status.init(.PSN);
+
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG,
+                HIT, ~CRIT, MIN_DMG, PROC,
+            } else .{
+                ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT, PROC,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{
+                    .species = .Persian,
+                    .hp = 40,
+                    .status = PSN,
+                    .moves = &.{ .Splash, .Headbutt },
+                },
+                .{ .species = .Squirtle, .moves = &.{.Splash} },
+            },
+            &.{.{ .species = .Marowak, .level = 50, .moves = &.{.Rage} }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try s.log.expected.activate(.{ P1.ident(1), .Splash });
+        s.expected.p1.get(1).hp -= 20;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .Poison });
+        try s.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 5;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(765, 32768); // (255/256) * (234/256) * (1/39)
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Headbutt, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 112;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        s.expected.p1.get(1).hp = 0;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .Poison });
+        try s.log.expected.faint(.{ P1.ident(1), true });
+
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try s.update(move(2), forced));
+        // (255/256) * (199/256) * (1/39) * (77/256)
+        try s.expectProbability(1302455, 218103808);
+
+        try s.log.expected.switched(.{ P1.ident(2), s.expected.p1.get(2) });
+        try s.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try s.update(swtch(2), .{}));
+        try s.expectProbability(1, 1);
+
+        if (showdown) {
+            try s.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
+            try s.log.expected.activate(.{ P1.ident(2), .Splash });
+            try s.log.expected.cant(.{ P2.ident(1), .Flinch });
+            try s.log.expected.turn(.{4});
+        }
+
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try s.update(move(1), forced));
+        try s.expectProbability(1, 1);
+        try s.verify();
+    }
 }
 
 // Move.Mimic
@@ -6263,6 +6386,63 @@ test "Transform effect" {
         try expectEqual(result, try s.update(forced, move(2)));
         try s.expectProbability(1899, 212992); // (1/2) * (216/256) * (211/256) * (1/39)
         try expectEqual(0, s.actual.p1.active.moves[3].pp);
+        try s.verify();
+    }
+
+    // Invulnerable user using Transform desyncs on cartridge (user's device fails, foe's succeeds)
+    {
+        const PAR_CAN = MAX;
+        const PAR_CANT = MIN;
+
+        var s = Test(.{ HIT, PAR_CAN, PAR_CANT, PAR_CAN }).init(
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Fly, .Transform } }},
+            &.{.{ .species = .Chansey, .moves = &.{ .ThunderWave, .Splash } }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try s.log.expected.activate(.{ P1.ident(1), .Splash });
+        try s.log.expected.move(.{ P2.ident(1), Move.ThunderWave, P1.ident(1) });
+        s.expected.p1.get(1).status = Status.init(.PAR);
+        try s.log.expected.status(.{ P1.ident(1), s.expected.p1.get(1).status, .None });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(255, 256);
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.move(.{ P1.ident(1), Move.Fly, ID{} });
+        try s.log.expected.laststill(.{});
+        try s.log.expected.prepare(.{ P1.ident(1), Move.Fly });
+        try s.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try s.update(move(2), move(2)));
+        try s.expectProbability(3, 4);
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.cant(.{ P1.ident(1), .Paralysis });
+        try s.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try s.update(forced, move(2)));
+        try s.expectProbability(1, 4);
+        try expect(s.actual.p1.active.volatiles.Invulnerable);
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        if (showdown) {
+            try s.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+            try s.log.expected.turn(.{5});
+        }
+
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try s.update(move(3), move(2)));
+        try s.expectProbability(3, 4);
+        try expect(s.actual.p1.active.volatiles.Invulnerable);
+        try expectEqual(showdown, s.actual.p1.active.volatiles.Transform);
+        try expectEqual(if (showdown) Species.Chansey else Species.Mew, s.actual.p1.active.species);
         try s.verify();
     }
 }
@@ -9129,7 +9309,6 @@ test "Hyper Beam + Freeze permanent helplessness" {
             HIT, ~CRIT, MIN_DMG, NO_BRN,
         } else .{
             ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ,
-            ~CRIT, MIN_DMG, HIT, NO_BRN, ~CRIT, MIN_DMG, HIT, NO_BRN,
         }
     // zig fmt: on
     ).init(
@@ -9152,61 +9331,68 @@ test "Hyper Beam + Freeze permanent helplessness" {
     t.expected.p1.get(1).hp -= 39;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     t.expected.p1.get(1).status = Status.init(.FRZ);
-    try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
-    try t.log.expected.turn(.{2});
+    if (showdown) {
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.turn(.{2});
+    }
 
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
+    // Freezing a recharging target desyncs on cartridge (.freeze1 clears Recharging, .freeze2 does
+    // not); Pokémon Showdown leaves Recharging set
+    const result = if (showdown) Result.Default else Result.Error;
+    try expectEqual(result, try t.update(move(1), move(1)));
     // (229/256) ** 2 (231/256) * (226/256) * (1/39) ** 2 * (26/256)
     try t.expectProbability(456289141, 10720238370816);
     try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
 
-    var n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+    if (showdown) {
+        var n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.cant(.{ P1.ident(1), .Freeze });
-    try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Haze });
-    try t.log.expected.clearallboost(.{});
-    try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Silent });
-    t.expected.p1.get(1).status = 0;
-    try t.log.expected.turn(.{3});
+        try t.log.expected.cant(.{ P1.ident(1), .Freeze });
+        try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Haze });
+        try t.log.expected.clearallboost(.{});
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Silent });
+        t.expected.p1.get(1).status = 0;
+        try t.log.expected.turn(.{3});
 
-    // After thawing Chansey should still be stuck recharging
-    try expectEqual(Result.Default, try t.update(forced, move(2)));
-    try t.expectProbability(1, 1);
-    try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
+        // After thawing Chansey should still be stuck recharging
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try t.expectProbability(1, 1);
+        try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
 
-    n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
-    try t.log.expected.turn(.{4});
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.turn(.{4});
 
-    try expectEqual(Result.Default, try t.update(forced, swtch(2)));
-    try t.expectProbability(1, 1);
+        try expectEqual(Result.Default, try t.update(forced, swtch(2)));
+        try t.expectProbability(1, 1);
 
-    n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
-    t.expected.p1.get(1).hp -= 90;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{5});
+        try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 90;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{5});
 
-    // Using a Fire-type move after should do nothing to fix the problem
-    try expectEqual(Result.Default, try t.update(forced, move(1)));
-    try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
+        // Using a Fire-type move after should do nothing to fix the problem
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+        try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
 
-    n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
-    t.expected.p1.get(1).hp -= 90;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{6});
+        try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 90;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{6});
 
-    try expectEqual(Result.Default, try t.update(forced, move(1)));
-    try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+        try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
+    }
 
     try t.verify();
 }

@@ -596,7 +596,9 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
 - **Flinch**: Flinching doesn't get cleared during move selection on Pokémon Showdown and is
   instead cleared in Pokémon Showdown's "residual" phase, meaning the flinch status gets erroneously
   preserved across fainting (as fainting triggers Pokémon Showdown's "instaswitch" behavior which
-  skips end-of-turn residuals).
+  skips end-of-turn residuals), and conversely gets cleared instead of persisting on a slower flinch
+  against a Rage user (which desyncs on cartridge because the Raging player's device skips
+  clearing flinch while the opponent's clears it).
 - **Rage**: Rage boosts should still result in burn/paralysis [stat modification
   errors](https://pkmn.cc/bulba-glitch-1#Stat_modification_errors) but don't on Pokémon Showdown.
   Furthermore, Pokémon Showdown only builds Rage for Disable/Explosion (hit/miss) when attacking
@@ -610,14 +612,18 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Showdown clones `Fissure` (setting `lastMove` to `Fissure` so Mirror Move copies Fissure instead
   of failing) and sets `accuracy: 100 * 81 / 256`, which truncates to `80/256` instead of `81/256`.
 - **Freeze** / **Sleep**: Thrashing volatiles shouldn't be cleared if the user misses a turn due to
-  freeze / sleep.
+  freeze / sleep. Freezing a Hyper Beam recharging target also leaves `Recharging` set on Pokémon
+  Showdown (matching the victim's device `.freeze2`), whereas on cartridge the freezer's device
+  (`.freeze1`) calls `ClearHyperBeam`, causing a link-battle desync.
 - **Roar** / **Whirlwind**: these moves can miss on Pokémon Showdown (and advance the RNG when
   checking) which is incorrect (these moves should always fail, but don't check accuracy or advance
   the RNG). More importantly, these moves should *not* cause the tracked last battle damage to be
   zeroed, but on Pokémon Showdown they do. These should also `|-fail|...|[still]` instead of doing
   nothing.
 - **Transform**: Pokémon Showdown uses the untransformed species's base Speed instead of the
-  transformed species's base Speed when computing critical hit probability.
+  transformed species's base Speed when computing critical hit probability. Additionally, Pokémon
+  Showdown allows a Fly/Dig-invulnerable user to Transform, whereas on cartridge the user's device
+  fails (`wPlayerBattleStatus1.INVULNERABLE`) while the opponent's succeeds (desyncing).
 - **Substitute**: the [Substitute 1/4 glitch](https://glitchcity.wiki/Substitute_%C2%BC_HP_glitch)
   fails in many cases due to Pokémon Showdown implementing the health check based on floating point
   division instead of integer division like on the cartridge (meaning the Substitute 1/4 glitch only
@@ -653,10 +659,13 @@ called out in the `|rule|` section at the beginning of a battle's log):
 - **Desync Clause Mod**: When an action would cause a link-battle desync, the battle instead follows
   the perspective of the acting player (`smogon/pokemon-showdown#12159`: Psywave rolls `[1, max)`
   and fails on level 0/1/171 softlocks, Bide preserves the low byte of accumulated damage when a
-  foe faints (Pokémon Showdown preserves all of it), Counter
-  uses the Counter user's `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial
-  trapping restarts the trapping move on target switch, and thawing before selecting a move executes
-  `lastSelectedMove` or Glitch Move `0x00`). However, for [**division by
+  foe faints (Pokémon Showdown preserves all of it), Counter uses the Counter user's
+  `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial trapping restarts the
+  trapping move on target switch, thawing before selecting a move executes `lastSelectedMove` or
+  Glitch Move `0x00`, freezing a recharging target clears `Recharging` (Pokémon Showdown leaves it
+  set), an invulnerable user fails `Transform` (Pokémon Showdown lets it succeed), and a slower
+  flinch on a `Rage` user persists to the next turn (Pokémon Showdown clears it at end of turn)).
+  However, for [**division by
   zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), Pokémon Showdown
   silently patches the damage calculation to divide by 1 instead of 0.
 - **Endless Battle Clause**: Prematurely ends the battle in a tie after 1000 turns or in certain

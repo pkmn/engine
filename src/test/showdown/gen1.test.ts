@@ -3730,6 +3730,79 @@ describe('Gen 1', () => {
       '|-damage|p1a: Charmeleon|0 fnt',
       '|faint|p1a: Charmeleon',
     ]);
+
+    // Slower flinch on a Rage user (clears flinch at EOT on Showdown, desyncs on cartridge)
+    {
+      const proc = SECONDARY(ranged(77, 256) - 1);
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, proc,
+        HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Charmeleon', evs, moves: ['Rage']},
+      ], [
+        {species: 'Marowak', evs, moves: ['Headbutt', 'Splash']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      expect(b.p1.pokemon[0].volatiles['flinch']).toBeUndefined();
+
+      b.makeChoices('move 1', 'move 2');
+
+      verify(b, [
+        '|move|p1a: Charmeleon|Rage|p2a: Marowak',
+        '|-damage|p2a: Marowak|312/323',
+        '|move|p2a: Marowak|Headbutt|p1a: Charmeleon',
+        '|-damage|p1a: Charmeleon|257/319',
+        '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
+        '|turn|2',
+        '|move|p1a: Charmeleon|Rage|p2a: Marowak|[from] move: Rage',
+        '|-damage|p2a: Marowak|296/323',
+        '|move|p2a: Marowak|Splash|p2a: Marowak',
+        '|-nothing',
+        '|turn|3',
+      ]);
+    }
+
+    // Flinching a Raging foe and fainting from residual (persists on Showdown, desyncs on cart)
+    {
+      const proc = SECONDARY(ranged(77, 256) - 1);
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG,
+        HIT, NO_CRIT, MIN_DMG, proc,
+      ], [
+        {species: 'Persian', evs, moves: ['Splash', 'Headbutt']},
+        {species: 'Squirtle', evs, moves: ['Splash']},
+      ], [
+        {species: 'Marowak', level: 50, evs, moves: ['Rage']},
+      ]);
+      b.p1.pokemon[0].hp = 40;
+      b.p1.pokemon[0].status = 'psn' as any;
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 2', 'move 1');
+      b.makeChoices('switch 2', '');
+      b.makeChoices('move 1', 'move 1');
+
+      verify(b, [
+        '|move|p1a: Persian|Splash|p1a: Persian',
+        '|-nothing',
+        '|-damage|p1a: Persian|20/333 psn|[from] psn',
+        '|move|p2a: Marowak|Rage|p1a: Persian',
+        '|-damage|p1a: Persian|15/333 psn',
+        '|turn|2',
+        '|move|p1a: Persian|Headbutt|p2a: Marowak',
+        '|-damage|p2a: Marowak|54/166',
+        '|-boost|p2a: Marowak|atk|1|[from] Rage',
+        '|-damage|p1a: Persian|0 fnt|[from] psn|[of] p2a: Marowak',
+        '|faint|p1a: Persian',
+        '|switch|p1a: Squirtle|Squirtle|291/291',
+        '|turn|3',
+        '|move|p1a: Squirtle|Splash|p1a: Squirtle',
+        '|-nothing',
+        '|cant|p2a: Marowak|flinch',
+        '|turn|4',
+      ]);
+    }
   });
 
   test('Mimic effect', () => {
@@ -4669,6 +4742,48 @@ describe('Gen 1', () => {
         '|move|p1a: Mew|Transform|p2a: Poliwag',
         '|-transform|p1a: Mew|p2a: Poliwag',
         '|turn|3',
+      ]);
+    }
+
+    // Invulnerable user using Transform (succeeds on Showdown, desyncs on cartridge)
+    {
+      const b = startBattle([HIT, PAR_CAN, PAR_CANT, PAR_CAN], [
+        {species: 'Mew', evs, moves: ['Splash', 'Fly', 'Transform']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Thunder Wave', 'Splash']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      expect(b.p1.pokemon[0].status).toBe('par');
+
+      b.makeChoices('move 2', 'move 2');
+      b.makeChoices('move 1', 'move 2');
+      expect(b.p1.pokemon[0].volatiles['invulnerability']).toBeDefined();
+
+      b.makeChoices('move 3', 'move 2');
+      expect(b.p1.pokemon[0].volatiles['invulnerability']).toBeDefined();
+      expect(b.p1.pokemon[0].species.name).toBe('Chansey');
+
+      verify(b, [
+        '|move|p1a: Mew|Splash|p1a: Mew',
+        '|-nothing',
+        '|move|p2a: Chansey|Thunder Wave|p1a: Mew',
+        '|-status|p1a: Mew|par',
+        '|turn|2',
+        '|move|p2a: Chansey|Splash|p2a: Chansey',
+        '|-nothing',
+        '|move|p1a: Mew|Fly||[still]',
+        '|-prepare|p1a: Mew|Fly',
+        '|turn|3',
+        '|move|p2a: Chansey|Splash|p2a: Chansey',
+        '|-nothing',
+        '|cant|p1a: Mew|par',
+        '|turn|4',
+        '|move|p2a: Chansey|Splash|p2a: Chansey',
+        '|-nothing',
+        '|move|p1a: Mew|Transform|p2a: Chansey',
+        '|-transform|p1a: Mew|p2a: Chansey',
+        '|turn|5',
       ]);
     }
   });
