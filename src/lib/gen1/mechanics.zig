@@ -3155,12 +3155,10 @@ pub const Rolls = struct {
         options: anytype,
     ) !u4 {
         // TODO: consider throwing error instead of rerolling?
-        const slot: u4 = (if (!spurious)
-            if (options.calc.overridden(player, .move_slot)) |val|
-                if (moves[val - 1].id != .None and (check_pp == 0 or moves[val - 1].pp > 0))
-                    val
-                else
-                    null
+        const overridden = if (spurious) null else options.calc.overridden(player, .move_slot);
+        const slot: u4 = (if (overridden) |val|
+            if (moves[val - 1].id != .None and (check_pp == 0 or moves[val - 1].pp > 0))
+                val
             else
                 null
         else
