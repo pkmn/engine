@@ -269,61 +269,66 @@ as an exercise to the reader.
 ### Results
 
 The results for the table below come from running the benchmarks against
-[pkmn/engine@9ce6e379](https://github.com/pkmn/engine/commit/9ce6e379) on an `n2d-standard-48` Google
-Cloud Compute Engine machine with 192 GB of memory and an AMD EPYC 7B12 CPU running 64-bit x86 Linux
-which has undergone the pre-benchmark tuning detailed below via the command `npm run benchmark --
---battles=10000`:
+[pkmn/engine@5c39e86b](https://github.com/pkmn/engine/commit/5c39e86b) on a `c4-standard-8` Google
+Cloud Compute Engine machine with 30 GB of memory and an Intel Xeon 6985P-C CPU running 64-bit x86
+Linux (Ubuntu 26.04.1 LTS, Node v26.15.0) which has undergone the pre-benchmark tuning detailed below
+via the command `npm run benchmark -- --battles=10000`:
 
 | Generation | `libpkmn` | `@pkmn/engine` | `DirectBattle` |
 | ---------- | --------- | -------------- | -------------- |
-| **RBY**    | 195 ms    | 737 ms (3.78×) | 618 s (3167×)  |
+| **RBY**    | 99.6 ms   | 386 ms (3.87×) | 141 s (1414×)  |
 
 *It's important to note that the relative performance differences between the various
 configurations depend on the exact choice of machine used for testing (though the orders of
 magnitude seen here are expected to hold).*
 
 <details><summary>CPU Details</summary><pre>
-Architecture:            x86_64
-  CPU op-mode(s):        32-bit, 64-bit
-  Address sizes:         48 bits physical, 48 bits virtual
-  Byte Order:            Little Endian
-CPU(s):                  48
-  On-line CPU(s) list:   0-47
-Vendor ID:               AuthenticAMD
-  Model name:            AMD EPYC 7B12
-    CPU family:          23
-    Model:               49
-    Thread(s) per core:  2
-    Core(s) per socket:  12
-    Socket(s):           2
-    Stepping:            0
-    BogoMIPS:            4499.99
-    Flags:               fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl nonstop_tsc cp
-                         uid extd_apicid tsc_known_freq pni pclmulqdq ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy cr8_legacy abm sse4a misalignsse 3dnowprefet
-                         ch osvw topoext ssbd ibrs ibpb stibp vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 clzero xsaveerptr arat npt nrip_save um
-                         ip rdpid
-Virtualization features:
-  Hypervisor vendor:     KVM
-  Virtualization type:   full
-Caches (sum of all):
-  L1d:                   768 KiB (24 instances)
-  L1i:                   768 KiB (24 instances)
-  L2:                    12 MiB (24 instances)
-  L3:                    96 MiB (6 instances)
-NUMA:
-  NUMA node(s):          2
-  NUMA node0 CPU(s):     0-11,24-35
-  NUMA node1 CPU(s):     12-23,36-47
-Vulnerabilities:
-  Itlb multihit:         Not affected
-  L1tf:                  Not affected
-  Mds:                   Not affected
-  Meltdown:              Not affected
-  Spec store bypass:     Mitigation; Speculative Store Bypass disabled via prctl
-  Spectre v1:            Mitigation; usercopy/swapgs barriers and __user pointer sanitization
-  Spectre v2:            Mitigation; Retpolines, IBPB conditional, IBRS_FW, STIBP conditional, RSB filling
-  Srbds:                 Not affected
-  Tsx async abort:       Not affected
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           52 bits physical, 57 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  8
+On-line CPU(s) list:                     0-7
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Xeon(R) 6985P-C CPU @ 2.30GHz
+CPU family:                              6
+Model:                                   173
+Thread(s) per core:                      2
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                1
+CPU(s) scaling MHz:                      117%
+CPU max MHz:                             2300.0000
+CPU min MHz:                             2300.0000
+BogoMIPS:                                4600.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq monitor ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip pku ospke waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq la57 rdpid bus_lock_detect cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               192 KiB (4 instances)
+L1i cache:                               256 KiB (4 instances)
+L2 cache:                                8 MiB (4 instances)
+L3 cache:                                504 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-7
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
 </pre></details>
 <details><summary>Setup</summary>
 
@@ -340,9 +345,11 @@ into it:
 #
 gcloud compute instances create pkmn-engine-benchmark \
 	--zone=us-central1-a \
-	--machine-type=n2d-standard-48 \
+	--machine-type=c4-standard-8 \
+	--min-cpu-platform="Intel Granite Rapids" \
+	--boot-disk-type=hyperdisk-balanced \
 	--image-project=ubuntu-os-cloud \
-	--image-family=ubuntu-minimal-2204-lts \
+	--image-family=ubuntu-minimal-2604-lts-amd64 \
 	--max-run-duration=30m \
 	--provisioning-model=SPOT \
 	--instance-termination-action=DELETE
@@ -383,7 +390,7 @@ set -euo pipefail
 
 function cleanup() {
     # Turn back on hyperthreading
-    for cpu in {1..47}
+    for cpu in {1..7}
     do
       echo 1 > /sys/devices/system/cpu/cpu$cpu/online || true
     done
@@ -391,23 +398,23 @@ function cleanup() {
     # Remove CPU shielding
     for unit in init.scope system.slice user.slice
     do
-      systemctl set-property --runtime -- "$unit" AllowedCPUs=0-47 || true
+      systemctl set-property --runtime -- "$unit" AllowedCPUs=0-7 || true
     done
 }
 trap cleanup EXIT
 
-# Turn off hyperthreading based on /sys/devices/system/cpu/cpu*/topology/thread_siblings
-for cpu in {24..47}
+# Turn off hyperthreading based on /sys/devices/system/cpu/cpu*/topology/thread_siblings_list
+for cpu in {4..7}
 do
   echo 0 > /sys/devices/system/cpu/cpu$cpu/online
 done
 
 # Sadly we are unable to disable CPU boosting or change the CPU governor to performance
 
-# Move userspace systemd units off CPUs 1-9 (cset shield does not support cgroup v2)
+# Move userspace systemd units off CPUs 1-3 (cset shield does not support cgroup v2)
 for unit in init.scope system.slice user.slice
 do
-  systemctl set-property --runtime -- "$unit" AllowedCPUs=0,10-23
+  systemctl set-property --runtime -- "$unit" AllowedCPUs=0
 done
 
 # Drop filesystem cache
@@ -416,7 +423,7 @@ echo 3 > /proc/sys/vm/drop_caches
 
 # Run benchmark command within shield at highest possible priority
 # (can pass '--battles=100000 --iterations=50' flags to execute regression benchmark)
-systemd-run --scope --quiet --slice=benchmark.slice -p AllowedCPUs=1-9 -- \
+systemd-run --scope --quiet --slice=benchmark.slice -p AllowedCPUs=1-3 -- \
   nice -n -19 node build/test/benchmark "$@"
 ```
 </details>
