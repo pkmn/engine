@@ -16,8 +16,8 @@ export interface Bindings<T extends boolean> {
 export interface Binding {
   CHOICES_SIZE: number;
   LOGS_SIZE: number;
-  update(battle: Uint8Array, c1: number, c2: number, log: Uint8Array | undefined): number;
-  choices(battle: Uint8Array, player: number, request: number, out: Uint8Array): number;
+  update(battle: Uint8Array, encoded: number, log: Uint8Array | undefined): number;
+  choices(battle: Uint8Array, encoded: number, out: Uint8Array): number;
 }
 
 const ADDONS: [Bindings<false>?, Bindings<true>?] = [];
@@ -76,7 +76,7 @@ export function update(
   c2?: Choice,
   log?: Uint8Array,
 ) {
-  return Result.decode(binding.update(battle, Choice.encode(c1), Choice.encode(c2), log));
+  return Result.decode(binding.update(battle, Choice.encode(c1) | (Choice.encode(c2) << 8), log));
 }
 
 export function choices(
@@ -87,7 +87,7 @@ export function choices(
   out: Uint8Array,
 ) {
   const request = choice[0] === 'p' ? 0 : choice[0] === 'm' ? 1 : 2;
-  const n = binding.choices(battle, +(player !== 'p1'), request, out);
+  const n = binding.choices(battle, +(player !== 'p1') | (request << 1), out);
   // The top-level API signature means our hands our tied with respect to
   // writing really fast bindings here. The simplest approach would be to return
   // the ArrayBuffer the bindings populate as well as its size and only decode a

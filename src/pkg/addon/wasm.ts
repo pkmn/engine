@@ -34,18 +34,17 @@ function toBinding(gen: number, w: WebAssembly.Exports): Binding {
     LOGS_SIZE,
     update(
       battle: Uint8Array,
-      c1: number,
-      c2: number,
+      encoded: number,
       log: Uint8Array | undefined
     ): number {
       memory.set(battle, 0);
 
       let result: number;
       if (log) {
-        result = update(0, c1, c2, size);
+        result = update(0, encoded & 0xff, encoded >> 8, size);
         log.set(logView);
       } else {
-        result = update(0, c1, c2, 0);
+        result = update(0, encoded & 0xff, encoded >> 8, 0);
       }
 
       battle.set(battleView);
@@ -53,12 +52,11 @@ function toBinding(gen: number, w: WebAssembly.Exports): Binding {
     },
     choices(
       battle: Uint8Array,
-      player: number,
-      request: number,
+      encoded: number,
       options: Uint8Array
     ): number {
       memory.set(battle);
-      const n = choices(0, player, request, size);
+      const n = choices(0, encoded & 1, encoded >> 1, size);
       for (let i = 0; i < n; i++) options[i] = memory[size + i];
       return n;
     },

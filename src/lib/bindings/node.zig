@@ -50,10 +50,10 @@ fn bind(env: c.napi_env, gen: anytype) c.napi_value {
 fn update(gen: anytype) c.napi_callback {
     return struct {
         fn call(env: c.napi_env, info: c.napi_callback_info) callconv(.c) c.napi_value {
-            var argc: usize = 4;
-            var argv: [4]c.napi_value = undefined;
+            var argc: usize = 3;
+            var argv: [3]c.napi_value = undefined;
             assert(c.napi_get_cb_info(env, info, &argc, &argv, null, null) == c.napi_ok);
-            assert(argc == 4);
+            assert(argc == 3);
 
             var data: ?*anyopaque = undefined;
             var len: usize = 0;
@@ -69,21 +69,22 @@ fn update(gen: anytype) c.napi_callback {
             assert(len == @sizeOf(gen.Battle(gen.PRNG)));
 
             var battle: *gen.Battle(gen.PRNG) = @ptrCast(@alignCast(data.?));
-            const c1: pkmn.Choice = @fromBackingInt(js.Number.get(env, argv[1], u8));
-            const c2: pkmn.Choice = @fromBackingInt(js.Number.get(env, argv[2], u8));
+            const encoded = js.Number.get(env, argv[1], u16);
+            const c1: pkmn.Choice = @fromBackingInt(@as(u8, @truncate(encoded)));
+            const c2: pkmn.Choice = @fromBackingInt(@as(u8, @truncate(encoded >> 8)));
 
             if (!pkmn.options.log) {
                 const result = battle.update(c1, c2, &gen.NULL) catch unreachable;
                 return js.Number.init(env, @backingInt(result));
             }
             var vtype: c.napi_valuetype = undefined;
-            assert(c.napi_typeof(env, argv[3], &vtype) == c.napi_ok);
+            assert(c.napi_typeof(env, argv[2], &vtype) == c.napi_ok);
             const result = switch (vtype) {
                 c.napi_undefined, c.napi_null => battle.update(c1, c2, &gen.NULL),
                 else => result: {
                     assert(c.napi_get_typedarray_info(
                         env,
-                        argv[3],
+                        argv[2],
                         null,
                         &len,
                         &data,
@@ -112,10 +113,10 @@ fn update(gen: anytype) c.napi_callback {
 fn choices(gen: anytype) c.napi_callback {
     return struct {
         fn call(env: c.napi_env, info: c.napi_callback_info) callconv(.c) c.napi_value {
-            var argc: usize = 4;
-            var argv: [4]c.napi_value = undefined;
+            var argc: usize = 3;
+            var argv: [3]c.napi_value = undefined;
             assert(c.napi_get_cb_info(env, info, &argc, &argv, null, null) == c.napi_ok);
-            assert(argc == 4);
+            assert(argc == 3);
 
             var data: ?*anyopaque = undefined;
             var len: usize = 0;
@@ -131,12 +132,13 @@ fn choices(gen: anytype) c.napi_callback {
             assert(len == @sizeOf(gen.Battle(gen.PRNG)));
 
             var battle: *gen.Battle(gen.PRNG) = @ptrCast(@alignCast(data.?));
-            const player: pkmn.Player = @fromBackingInt(js.Number.get(env, argv[1], u1));
-            const request: pkmn.Choice.Type = @fromBackingInt(js.Number.get(env, argv[2], u2));
+            const encoded = js.Number.get(env, argv[1], u3);
+            const player: pkmn.Player = @fromBackingInt(@as(u1, @truncate(encoded)));
+            const request: pkmn.Choice.Type = @fromBackingInt(@as(u2, @truncate(encoded >> 1)));
 
             assert(c.napi_get_typedarray_info(
                 env,
-                argv[3],
+                argv[2],
                 null,
                 &len,
                 &data,
