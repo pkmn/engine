@@ -179,11 +179,7 @@ fn selectMove(
     if (battle.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         // executeMove returns early on SKIP_TURN before beforeMove checks skip_turn
-        if (!pkmn.options.mod and selectedMoveCounterable(side, battle.lastMove(player))) {
-            battle.lastMove(player).overwritten = 1;
-        }
-        side.last_selected_move = .SKIP_TURN;
-        battle.lastMove(player).counter = 0;
+        setSkipTurn(battle, player);
         return null;
     }
 
@@ -201,6 +197,14 @@ fn selectMove(
     saveMove(battle, player, choice);
 
     return null;
+}
+
+fn setSkipTurn(battle: anytype, player: Player) void {
+    const side = battle.side(player);
+    const last = battle.lastMove(player);
+    if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = 1;
+    side.last_selected_move = .SKIP_TURN;
+    last.counter = 0;
 }
 
 fn setCounter(battle: anytype, player: Player) void {
@@ -2127,8 +2131,7 @@ pub const Effects = struct {
                 const p: Player = @fromBackingInt(@intCast(i));
                 if (p != player and Status.any(s.stored().status)) {
                     if (Status.is(s.stored().status, .FRZ) or Status.is(s.stored().status, .SLP)) {
-                        s.last_selected_move = .SKIP_TURN;
-                        battle.lastMove(p).counter = 0;
+                        setSkipTurn(battle, p);
                     }
                     try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                     s.stored().status = 0;
@@ -2142,13 +2145,7 @@ pub const Effects = struct {
         } else {
             if (Status.any(foe_stored.status)) {
                 if (Status.is(foe_stored.status, .FRZ) or Status.is(foe_stored.status, .SLP)) {
-                    if (!pkmn.options.mod and
-                        selectedMoveCounterable(foe, battle.lastMove(player.foe())))
-                    {
-                        battle.lastMove(player.foe()).overwritten = 1;
-                    }
-                    foe.last_selected_move = .SKIP_TURN;
-                    battle.lastMove(player.foe()).counter = 0;
+                    setSkipTurn(battle, player.foe());
                     options.chance.haze(.sleep, player.foe());
                 }
                 try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
