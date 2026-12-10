@@ -609,6 +609,8 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   the RNG). More importantly, these moves should *not* cause the tracked last battle damage to be
   zeroed, but on Pokémon Showdown they do. These should also `|-fail|...|[still]` instead of doing
   nothing.
+- **Transform**: Pokémon Showdown uses the untransformed species's base Speed instead of the
+  transformed species's base Speed when computing critical hit probability.
 - **Substitute**: the [Substitute 1/4 glitch](https://glitchcity.wiki/Substitute_%C2%BC_HP_glitch)
   fails in many cases due to Pokémon Showdown implementing the health check based on floating point
   division instead of integer division like on the cartridge (meaning the Substitute 1/4 glitch only

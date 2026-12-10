@@ -1082,8 +1082,9 @@ fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: a
     assert(move.bp > 0 or move.effect == .OHKO);
     const side = battle.side(player);
 
-    // Base speed is used for the critical hit calculation, even when Transform-ed
-    var rate: u16 = Species.chance(side.stored().species);
+    // Pokémon Showdown erroneously uses the untransformed species' base speed after Transform
+    const species = if (showdown) side.stored().species else side.active.species;
+    var rate: u16 = Species.chance(species);
     // GLITCH: Focus Energy reduces critical hit rate instead of increasing it
     rate = if (side.active.volatiles.FocusEnergy) rate / 2 else @min(rate * 2, 255);
     rate = if (move.effect == .HighCritical) @min(rate * 4, 255) else rate / 2;

@@ -4423,8 +4423,13 @@ describe('Gen 1', () => {
       ...CRIT,
       value: ranged(Math.floor(gen.species.get('Articuno')!.baseStats.spe / 2), 256),
     };
+    const no_crit_ditto = {
+      ...CRIT,
+      value: ranged(Math.floor(gen.species.get('Ditto')!.baseStats.spe / 2), 256),
+    };
     const battle = startBattle([
       TIE(1), MISS, TIE(2), HIT, no_crit, MIN_DMG, HIT, no_crit, MIN_DMG, TIE(2),
+      TIE(2), HIT, no_crit_ditto, MIN_DMG,
     ], [
       {species: 'Mew', level: 50, evs, moves: ['Swords Dance', 'Transform']},
       {species: 'Ditto', ivs: IVS, evs, moves: ['Transform']},
@@ -4479,6 +4484,10 @@ describe('Gen 1', () => {
     battle.makeChoices('move 1', 'move 1');
     expect(battle.p1.pokemon[0].modifiedStats).toEqual(battle.p2.pokemon[0].modifiedStats);
 
+    // Ditto transformed into Articuno still retains Ditto's crit rate on Pokémon Showdown
+    battle.makeChoices('move 3', 'move 1');
+    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 35);
+
     battle.makeChoices('switch 2', 'move 1');
     expect(battle.p1.pokemon[1].modifiedStats).toEqual(stats);
 
@@ -4518,10 +4527,15 @@ describe('Gen 1', () => {
       '|move|p1a: Ditto|Transform|p2a: Articuno',
       '|-transform|p1a: Ditto|p2a: Articuno',
       '|turn|8',
+      '|move|p2a: Articuno|Agility|p2a: Articuno',
+      '|-fail|p2a: Articuno',
+      '|move|p1a: Ditto|Peck|p2a: Articuno',
+      '|-damage|p2a: Articuno|328/383',
+      '|turn|9',
       '|switch|p1a: Mew|Mew, L50|171/206',
       '|move|p2a: Articuno|Agility|p2a: Articuno',
       '|-fail|p2a: Articuno',
-      '|turn|9',
+      '|turn|10',
     ]);
 
     // Transform resets last selected move slot (smogon/pokemon-showdown#12447)

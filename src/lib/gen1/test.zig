@@ -5894,16 +5894,19 @@ test "Transform effect" {
     const TIE_1 = MIN;
     const TIE_2 = MAX;
     const no_crit = if (showdown) comptime ranged(Species.chance(.Articuno), 256) else 6;
+    const no_crit_ditto = if (showdown) comptime ranged(Species.chance(.Ditto), 256) else 4;
     const DVS: data.DVs = .{ .atk = 0, .def = 0, .spe = 0, .spc = 0 };
 
     // zig fmt: off
     var t = Test(
         if (showdown) .{
             TIE_1, ~HIT, TIE_2, HIT, no_crit, MIN_DMG, HIT, no_crit, MIN_DMG, TIE_2,
+            TIE_2, HIT, no_crit_ditto, MIN_DMG,
         } else .{
             TIE_1, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, ~HIT,
             TIE_2, no_crit, MIN_DMG, HIT, no_crit, MIN_DMG, HIT,
             TIE_2,
+            TIE_2, no_crit_ditto, MIN_DMG, HIT,
         }
     // zig fmt: on
     ).init(
@@ -5979,15 +5982,22 @@ test "Transform effect" {
     t.expected.p1.get(1).hp -= 35;
     try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1) });
-    try t.log.expected.crit(.{P2.ident(1)});
-    t.expected.p2.get(1).hp -= 20; // crit = uses untransformed stats
+    if (showdown) {
+        try t.log.expected.crit(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 20; // crit = uses untransformed stats
+    } else {
+        t.expected.p2.get(1).hp -= 18;
+    }
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
     try t.log.expected.turn(.{5});
 
-    // Transformed Pokémon should retain their original crit rate (and this should speed tie)
+    // Cartridge uses the transformed species' crit rate; Showdown retains the original crit rate
     try expectEqual(Result.Default, try t.update(move(3), move(3)));
-    // (1/2) * (255/256) ** 2 * (214/256) * (50/256) * (1/39) ** 2
-    try t.expectProbability(19326875, 362924736512);
+    // (1/2) * (255/256) ** 2 * (214/256) * ((50/256) or (214/256)) * (1/39) ** 2
+    try if (showdown)
+        t.expectProbability(19326875, 362924736512)
+    else
+        t.expectProbability(82719025, 362924736512);
 
     try t.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
     try t.log.expected.boost(.{ P2.ident(1), .Speed, 2 });
@@ -6038,10 +6048,30 @@ test "Transform effect" {
         }
     }
 
+    try t.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
+    try t.log.expected.fail(.{ P2.ident(1), .None });
+    try t.log.expected.move(.{ P1.ident(2), Move.Peck, P2.ident(1) });
+    if (showdown) {
+        t.expected.p2.get(1).hp -= 35;
+    } else {
+        try t.log.expected.crit(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 41; // crit = uses Ditto's untransformed stats
+    }
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+    try t.log.expected.turn(.{9});
+
+    // Ditto transformed into Articuno: cartridge crits (42/256), Showdown does not (24/256)
+    try expectEqual(Result.Default, try t.update(move(3), move(1)));
+    // (1/2) * (255/256) * ((232/256) or (42/256)) * (1/39)
+    try if (showdown)
+        t.expectProbability(2465, 212992)
+    else
+        t.expectProbability(1785, 851968);
+
     try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
     try t.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
     try t.log.expected.fail(.{ P2.ident(1), .None });
-    try t.log.expected.turn(.{9});
+    try t.log.expected.turn(.{10});
 
     try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
     try t.expectProbability(1, 1);
@@ -10220,8 +10250,11 @@ test "Transform + Mirror Move/Metronome PP error" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(move(3), move(0)));
-        // (1/2) * (255/256) ** 2 * (206/256) * (221/256) * (1/39) ** 2
-        try t.expectProbability(12650975, 55834574848);
+        // (1/2) * (255/256) ** 2 * ((206/256) or (221/256)) * (221/256) * (1/39) ** 2
+        try if (showdown)
+            t.expectProbability(12650975, 55834574848)
+        else
+            t.expectProbability(2088025, 8589934592);
         try expectEqual(if (showdown) 4 else 5, t.actual.p1.active.move(3).pp);
         try expectEqual(17, t.actual.p1.get(1).move(3).pp);
         try t.verify();
