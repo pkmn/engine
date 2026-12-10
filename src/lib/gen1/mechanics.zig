@@ -2110,17 +2110,8 @@ pub const Effects = struct {
         side.active.boosts = .{};
         foe.active.boosts = .{};
 
-        const side_unmodified = unmodifiedStats(battle, side);
-        side.active.stats.atk = side_unmodified.atk;
-        side.active.stats.def = side_unmodified.def;
-        side.active.stats.spe = side_unmodified.spe;
-        side.active.stats.spc = side_unmodified.spc;
-
-        const foe_unmodified = unmodifiedStats(battle, foe);
-        foe.active.stats.atk = foe_unmodified.atk;
-        foe.active.stats.def = foe_unmodified.def;
-        foe.active.stats.spe = foe_unmodified.spe;
-        foe.active.stats.spc = foe_unmodified.spc;
+        copyStats(&side.active.stats, unmodifiedStats(battle, side));
+        copyStats(&foe.active.stats, unmodifiedStats(battle, foe));
 
         try log.activate(.{ player_ident, .Haze });
         try log.clearallboost(.{});
@@ -2510,10 +2501,7 @@ pub const Effects = struct {
             foe_ident.int();
 
         // HP is not copied by Transform
-        side.active.stats.atk = foe.active.stats.atk;
-        side.active.stats.def = foe.active.stats.def;
-        side.active.stats.spe = foe.active.stats.spe;
-        side.active.stats.spc = foe.active.stats.spc;
+        copyStats(&side.active.stats, &foe.active.stats);
 
         side.active.species = foe.active.species;
         side.active.types = foe.active.types;
@@ -2770,6 +2758,13 @@ pub const Effects = struct {
         statusModify(foe.stored().status, stats);
     }
 };
+
+fn copyStats(dst: *Stats(u16), src: *const Stats(u16)) void {
+    dst.atk = src.atk;
+    dst.def = src.def;
+    dst.spe = src.spe;
+    dst.spc = src.spc;
+}
 
 fn unmodifiedStats(battle: anytype, side: *Side) *Stats(u16) {
     if (!side.active.volatiles.Transform) return &side.stored().stats;
