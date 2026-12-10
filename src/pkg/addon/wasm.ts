@@ -26,40 +26,40 @@ function toBinding(gen: number, w: WebAssembly.Exports): Binding {
   const update = w[`${prefix}_update`] as CallableFunction;
   const choices = w[`${prefix}_choices`] as CallableFunction;
   const memory = new Uint8Array(buf);
+  const battleView = memory.subarray(0, size);
+  const logView = memory.subarray(size, size + LOGS_SIZE);
 
   return {
     CHOICES_SIZE,
     LOGS_SIZE,
     update(
-      battle: ArrayBufferLike,
+      battle: Uint8Array,
       c1: number,
       c2: number,
-      log: ArrayBufferLike | undefined
+      log: Uint8Array | undefined
     ): number {
-      const bytes = new Uint8Array(battle);
-      memory.set(bytes, 0);
+      memory.set(battle, 0);
 
       let result: number;
       if (log) {
         result = update(0, c1, c2, size);
-        new Uint8Array(log).set(memory.subarray(size, size + LOGS_SIZE));
+        log.set(logView);
       } else {
         result = update(0, c1, c2, 0);
       }
 
-      bytes.set(memory.subarray(0, size));
+      battle.set(battleView);
       return result;
     },
     choices(
-      battle: ArrayBufferLike,
+      battle: Uint8Array,
       player: number,
       request: number,
-      options: ArrayBufferLike
+      options: Uint8Array
     ): number {
-      const opts = new Uint8Array(options);
-      memory.set(new Uint8Array(battle));
+      memory.set(battle);
       const n = choices(0, player, request, size);
-      opts.set(memory.subarray(size, size + n));
+      for (let i = 0; i < n; i++) options[i] = memory[size + i];
       return n;
     },
   };

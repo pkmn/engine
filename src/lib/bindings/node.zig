@@ -57,7 +57,15 @@ fn update(gen: anytype) c.napi_callback {
 
             var data: ?*anyopaque = undefined;
             var len: usize = 0;
-            assert(c.napi_get_arraybuffer_info(env, argv[0], &data, &len) == c.napi_ok);
+            assert(c.napi_get_typedarray_info(
+                env,
+                argv[0],
+                null,
+                &len,
+                &data,
+                null,
+                null,
+            ) == c.napi_ok);
             assert(len == @sizeOf(gen.Battle(gen.PRNG)));
 
             var battle: *gen.Battle(gen.PRNG) = @ptrCast(@alignCast(data.?));
@@ -73,7 +81,15 @@ fn update(gen: anytype) c.napi_callback {
             const result = switch (vtype) {
                 c.napi_undefined, c.napi_null => battle.update(c1, c2, &gen.NULL),
                 else => result: {
-                    assert(c.napi_get_arraybuffer_info(env, argv[3], &data, &len) == c.napi_ok);
+                    assert(c.napi_get_typedarray_info(
+                        env,
+                        argv[3],
+                        null,
+                        &len,
+                        &data,
+                        null,
+                        null,
+                    ) == c.napi_ok);
                     assert(len == gen.LOGS_SIZE);
 
                     const buf = @as([*]u8, @ptrCast(data.?))[0..gen.LOGS_SIZE];
@@ -103,14 +119,30 @@ fn choices(gen: anytype) c.napi_callback {
 
             var data: ?*anyopaque = undefined;
             var len: usize = 0;
-            assert(c.napi_get_arraybuffer_info(env, argv[0], &data, &len) == c.napi_ok);
+            assert(c.napi_get_typedarray_info(
+                env,
+                argv[0],
+                null,
+                &len,
+                &data,
+                null,
+                null,
+            ) == c.napi_ok);
             assert(len == @sizeOf(gen.Battle(gen.PRNG)));
 
             var battle: *gen.Battle(gen.PRNG) = @ptrCast(@alignCast(data.?));
             const player: pkmn.Player = @fromBackingInt(js.Number.get(env, argv[1], u1));
             const request: pkmn.Choice.Type = @fromBackingInt(js.Number.get(env, argv[2], u2));
 
-            assert(c.napi_get_arraybuffer_info(env, argv[3], &data, &len) == c.napi_ok);
+            assert(c.napi_get_typedarray_info(
+                env,
+                argv[3],
+                null,
+                &len,
+                &data,
+                null,
+                null,
+            ) == c.napi_ok);
             assert(len == gen.CHOICES_SIZE);
 
             const out = @as([*]pkmn.Choice, @ptrCast(data.?))[0..gen.CHOICES_SIZE];
