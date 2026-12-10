@@ -178,7 +178,7 @@ fn selectMove(
 
     if (battle.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
-        skip_turn.* = true;
+        // executeMove returns early on SKIP_TURN before beforeMove checks skip_turn
         if (!pkmn.options.mod and selectedMoveCounterable(side, battle.lastMove(player))) {
             battle.lastMove(player).overwritten = 1;
         }
