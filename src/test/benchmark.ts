@@ -379,7 +379,9 @@ if (require.main === module) {
   (async () => {
     const gens = new Generations(Dex as any);
     const argv = minimist(process.argv.slice(2), {default: {battles: 10000}});
-    const seed = argv.seed ? argv.seed.split(',').map((s: string) => Number(s)) : [1, 2, 3, 4];
+    const seed: number[] = argv.seed
+      ? argv.seed.split(',').map((s: string) => Number(s))
+      : [1, 2, 3, 4];
     const previous = argv._.length ? parse(argv._[0]) : undefined;
 
     if (argv._.length > 1) {
@@ -409,7 +411,7 @@ if (require.main === module) {
       if (argv.summary) {
         summary(data);
       } else if (previous) {
-        const prng = new PRNG(seed);
+        const prng = PRNG.get(seed.join(',') as PRNGSeed);
         regression(previous, data, (min, max) => prng.random(min, max));
       } else {
         for (const [name, samples] of Object.entries(data)) {

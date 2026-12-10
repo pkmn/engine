@@ -335,10 +335,10 @@ into it:
 ```sh
 # Configure to auto-terminate for safety; when done we can also manually run:
 #
-#    $ gcloud compute instances stop pkmn-engine-benchmark
-#    $ gcloud compute instances delete pkmn-engine-benchmark
+#    $ gcloud compute instances stop pkmn-engine-benchmark --zone=us-central1-a
+#    $ gcloud compute instances delete pkmn-engine-benchmark --zone=us-central1-a
 #
-gcloud beta compute instances create pkmn-engine-benchmark \
+gcloud compute instances create pkmn-engine-benchmark \
 	--zone=us-central1-a \
 	--machine-type=n2d-standard-48 \
 	--image-project=ubuntu-os-cloud \
@@ -349,7 +349,7 @@ gcloud beta compute instances create pkmn-engine-benchmark \
 
 # Need to wait a bit before SSH will succeed...
 sleep 15
-gcloud compute ssh pkmn-engine-benchmark
+gcloud compute ssh pkmn-engine-benchmark --zone=us-central1-a
 ```
 
 On the VM, install dependencies:
@@ -357,37 +357,42 @@ On the VM, install dependencies:
 ```sh
 # Install system packages
 sudo apt update
-sudo apt --assume-yes install git cpuset
+sudo apt --assume-yes install curl git libatomic1 xz-utils
 # Shallow clone the pkmn engine code
 git clone --depth 1 https://github.com/pkmn/engine.git
 cd engine
 # Set up Node
 curl -fsSL https://raw.githubusercontent.com/tj/n/master/bin/n | sudo bash -s lts
-# Install package dependencies + put the locally installed Zig on the PATH
+# Install package dependencies, compile TypeScript, and put the locally installed Zig on the PATH
 npm install
+npm run compile
 export PATH="$(pwd)/build/bin/zig:$PATH"
 ```
 
 The tuning script can then be run as root to perform the benchmark:
 
 ```sh
-sudo --preserve-env=PATH env ./benchmark.sh
+sudo env "PATH=$PATH" bash ./benchmark.sh
 ```
 </details>
 <details><summary>Tuning</summary>
 
 ```sh
 #!/bin/bash
+set -euo pipefail
 
 function cleanup() {
     # Turn back on hyperthreading
     for cpu in {1..47}
     do
-      echo 1 > /sys/devices/system/cpu/cpu$cpu/online
+      echo 1 > /sys/devices/system/cpu/cpu$cpu/online || true
     done
 
-    # remove CPU shielding
-    cset shield --reset >/dev/null 2>&1
+    # Remove CPU shielding
+    for unit in init.scope system.slice user.slice
+    do
+      systemctl set-property --runtime -- "$unit" AllowedCPUs=0-47 || true
+    done
 }
 trap cleanup EXIT
 
@@ -399,16 +404,20 @@ done
 
 # Sadly we are unable to disable CPU boosting or change the CPU governor to performance
 
-# Set up a shield and move all threads (including kernel threads) out
-cset shield -c 1-9 -k on >/dev/null 2>&1
+# Move userspace systemd units off CPUs 1-9 (cset shield does not support cgroup v2)
+for unit in init.scope system.slice user.slice
+do
+  systemctl set-property --runtime -- "$unit" AllowedCPUs=0,10-23
+done
 
 # Drop filesystem cache
-echo 3 > /proc/sys/vm/drop_caches
 sync
+echo 3 > /proc/sys/vm/drop_caches
 
 # Run benchmark command within shield at highest possible priority
-# (can add '--battles=100000 --iterations=50' flags to execute regression benchmark)
-cset shield --exec -- nice -n -19 node build/test/benchmark
+# (can pass '--battles=100000 --iterations=50' flags to execute regression benchmark)
+systemd-run --scope --quiet --slice=benchmark.slice -p AllowedCPUs=1-9 -- \
+  nice -n -19 node build/test/benchmark "$@"
 ```
 </details>
 
