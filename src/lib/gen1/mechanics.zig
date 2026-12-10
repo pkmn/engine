@@ -1268,7 +1268,7 @@ fn specialDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
         .SeismicToss, .NightShade => side.stored().level,
         .SonicBoom => 20,
         .DragonRage => 40,
-        // GLITCH: if power = 0 then a desync occurs (or a miss on Pokémon Showdown)
+        // GLITCH: if power = 0 then a desync occurs (mod rolls [1, max) and fails when max <= 1)
         .Psywave => power: {
             const max: u8 = @truncate(@as(u16, side.stored().level) * 3 / 2);
             // GLITCH: Psywave infinite glitch loop
