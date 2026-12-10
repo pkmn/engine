@@ -221,11 +221,10 @@ fn saveMove(battle: anytype, player: Player, choice: Choice) void {
         side.last_selected_move = .Struggle;
         battle.lastMove(player).counter = 0;
     } else {
-        assert(showdown or side.active.volatiles.disable_move != choice.data);
+        assert(side.active.volatiles.disable_move != choice.data);
         const move = side.active.move(choice.data);
-        // You cannot *select* a move with 0 PP (except on Pokémon Showdown where that is
-        // sometimes required...), but a 0 PP move can be used automatically
-        assert(showdown or move.pp != 0);
+        // You cannot *select* a move with 0 PP, though a 0 PP move can be used automatically
+        assert(move.pp != 0);
 
         side.last_selected_move = move.id;
         battle.lastMove(player).index = @intCast(choice.data);
