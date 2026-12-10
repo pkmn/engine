@@ -299,7 +299,7 @@ fn buildWasm(
     exe.discard_local_symbols = strip orelse false;
 
     b.dependOnFileContents(path);
-    var file = try b.root.root_dir.handle.openFile(b.graph.io, root_src_file, .{});
+    var file = try b.package.root.root_dir.handle.openFile(b.graph.io, root_src_file, .{});
     defer file.close(b.graph.io);
     var reader = file.reader(b.graph.io, &.{});
     const bytes = try reader.interface.allocRemaining(b.allocator, .unlimited);
@@ -429,7 +429,7 @@ fn tool(b: *std.Build, path: []const u8, config: ToolConfig) !?*std.Build.Step.R
 }
 
 fn exists(b: *std.Build, path: []const u8) !bool {
-    b.root.root_dir.handle.access(b.graph.io, path, .{}) catch |err| switch (err) {
+    b.package.root.root_dir.handle.access(b.graph.io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => |e| return e,
     };

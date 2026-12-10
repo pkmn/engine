@@ -10,9 +10,7 @@ const path = require('path');
 const {pipeline} = require('stream/promises');
 const tty = require('tty');
 
-// TODO: unpin once ziglang/translate-c (arocc) supports latest Zig master and
-// std.Build.lazyImport works for non-root packages (regression from ziglang/zig#37435)
-const ZIG_VERSION = {major: 0, minor: 18, patch: 0, dev: '1005+75d48dfff'};
+const ZIG_VERSION = {major: 0, minor: 18, patch: 0, dev: '1708+99ab0934a'};
 const DEV = ZIG_VERSION.dev ? `-dev.${ZIG_VERSION.dev}` : '';
 const VERSION = `${ZIG_VERSION.major}.${ZIG_VERSION.minor}.${ZIG_VERSION.patch}${DEV}`;
 const INDEX = 'https://ziglang.org/download/index.json';
@@ -132,20 +130,18 @@ const parse = s => {
 const find = zig => {
   try {
     const {zig_exe, version} = parse(sh(zig, ['env']));
-    const [major, minor, patch] = version.split('.').map(n => parseInt(n, 10));
+    const [major, minor, patch, dev] = version.split('.').map(n => parseInt(n, 10));
 
-    const compatible = ZIG_VERSION.dev
-      ? version === VERSION
-      : major > ZIG_VERSION.major ||
-        (major >= ZIG_VERSION.major && minor > ZIG_VERSION.minor) ||
-        (major >= ZIG_VERSION.major && minor >= ZIG_VERSION.minor && patch >= ZIG_VERSION.patch);
+    const compatible = major > ZIG_VERSION.major ||
+      (major >= ZIG_VERSION.major && minor > ZIG_VERSION.minor) ||
+      (major >= ZIG_VERSION.major && minor >= ZIG_VERSION.minor && patch >= ZIG_VERSION.patch &&
+        (!ZIG_VERSION.dev || (dev && dev >= parseInt(ZIG_VERSION.dev, 10))));
 
     if (compatible) {
       log('Found existing compatible Zig executable:', zig_exe);
       return zig_exe;
     } else {
-      const cmp = ZIG_VERSION.dev ? '!=' : '<';
-      log(`Existing Zig executable is not compatible (${version} ${cmp} ${VERSION}):`, zig_exe);
+      log(`Existing Zig executable is not compatible (${version} < ${VERSION}):`, zig_exe);
     }
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
@@ -186,19 +182,14 @@ const install = async () => {
   const version = Object.keys(index)[+!ZIG_VERSION.dev];
   // const version = VERSION; // TODO
   const release = index[version][`${arch}-${platform}`];
-  const pinned = ZIG_VERSION.dev && index.master?.version !== VERSION;
-  const ext = platform === 'windows' ? 'zip' : 'tar.xz';
-  const url = pinned
-    ? `https://ziglang.org/builds/zig-${arch}-${platform}-${VERSION}.${ext}`
-    : release.tarball;
-  const shasum = pinned ? undefined : release.shasum;
+  const url = release.tarball;
 
   let base = path.basename(url);
   const archive = path.join(dir, path.basename(url));
 
   log(`Downloading Zig tarball from ${url} to ${archive}`);
   try {
-    await download(url, archive, shasum);
+    await download(url, archive, release.shasum);
 
     log(`Extracting tarball and installing to ${dir}`);
     await unpack(archive, dir);
@@ -215,7 +206,7 @@ const install = async () => {
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
-    log(`Zig${version === 'master' && !pinned ? '' : ` v${VERSION}`} executable:`, zig,
+    log(`Zig${version === 'master' ? '' : ` v${version}`} executable:`, zig,
       '(this version of Zig will be retained to speed up future updates)');
     const [pre, post] = tty.isatty(1) ? ['\x1b[1m\x1b[35m', '\x1b[0m'] : ['', ''];
     log(

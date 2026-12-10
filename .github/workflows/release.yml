@@ -19,8 +19,9 @@ jobs:
           node-version: 26
           registry-url: 'https://registry.npmjs.org'
           scope: '@pkmn'
-      # TODO: restore `version: master` once unpinned in src/bin/install-pkmn-engine
       - uses: mlugg/setup-zig@v2
+        with:
+          version: master
       - run: npm install --ignore-scripts
       - run: npm run release
         env:
