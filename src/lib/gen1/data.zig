@@ -109,10 +109,9 @@ pub fn Battle(comptime RNG: anytype) type {
         }
 
         /// Fills in `out` with the possible choices for the `player` given the `request` and
-        /// Generation I battle state and returns the number of choices written. `out` must be large
-        /// enough to hold all available choices for the current state (`MAX_CHOICES` /
-        /// `CHOICES_SIZE` is always sufficient). Note that reading values in `out` at indexes >=
-        /// the return value of this function could result in reading potentially garbage data.
+        /// Generation I battle state and returns the number of choices written. `out` must have
+        /// length at least `MAX_CHOICES` (`CHOICES_SIZE` is recommended) as slots at indexes >= the
+        /// return value may be written speculatively and contain garbage data.
         ///
         /// This function may return 0 due to how the Transform + Mirror Move/Metronome PP error
         /// interacts with Disable, in which case there are no possible choices for the player to
