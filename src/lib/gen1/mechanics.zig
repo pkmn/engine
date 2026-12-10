@@ -1367,9 +1367,10 @@ fn applyDamage(
         }
     }
 
-    if (battle.last_damage > target.stored().hp) battle.last_damage = target.stored().hp;
-    target.stored().hp -= battle.last_damage;
-    try options.log.damage(.{ battle.active(target_player), target.stored(), reason });
+    const stored = target.stored();
+    battle.last_damage = @min(battle.last_damage, stored.hp);
+    stored.hp -= battle.last_damage;
+    try options.log.damage(.{ battle.active(target_player), stored, reason });
     return false;
 }
 
