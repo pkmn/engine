@@ -491,7 +491,7 @@ pub fn Chance(comptime Rational: type) type {
                 action.critical_hit = if (self.pending.crit) .true else .false;
             } else assert(!self.pending.glitch);
 
-            if (self.pending.damage_roll > 0 and (!self.pending.glitch or self.pending.hit)) {
+            if (kind == .hit and self.pending.damage_roll > 0) {
                 try self.probability.update(1, 39);
                 action.damage = self.pending.damage_roll;
             }
@@ -966,6 +966,28 @@ test "Chance.damage" {
 
         try expectProbability(&chance.probability, 1, 39);
         try expectValue(217, chance.actions.p1.damage);
+
+        // Swift skips Rolls.hit; a div-by-zero glitch branch must still commit damage on .hit
+        chance.reset();
+        try chance.criticalHit(.P1, true, 28);
+        chance.glitch();
+        try chance.damage(.P1, 255);
+        try chance.commit(.P1, .hit);
+        try expectProbability(&chance.probability, 7, 2496); // (28/256) * (1/39)
+        try expectValue(Optional(bool).true, chance.actions.p1.critical_hit);
+        try expectValue(255, chance.actions.p1.damage);
+
+        // A missed move on a div-by-zero glitch branch commits crit + hit, but not damage
+        chance.reset();
+        try chance.criticalHit(.P1, true, 28);
+        chance.glitch();
+        try chance.damage(.P1, 255);
+        try chance.hit(.P1, false, 255);
+        try chance.commit(.P1, .miss);
+        try expectProbability(&chance.probability, 7, 16384); // (1/256) * (28/256)
+        try expectValue(Optional(bool).false, chance.actions.p1.hit);
+        try expectValue(Optional(bool).true, chance.actions.p1.critical_hit);
+        try expectValue(0, chance.actions.p1.damage);
     }
 }
 

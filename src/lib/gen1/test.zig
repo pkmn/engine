@@ -9512,6 +9512,48 @@ test "Division by 0" {
         try t.expectProbability(4845, 212992); // (255/256) * (228/256) * (1/39)
         try t.verify();
     }
+    // Swift crit when non-crit would divide by zero must still commit damage roll
+    {
+        var t = Test(.{ CRIT, MAX_DMG }).init(
+            &.{.{
+                .species = .Cloyster,
+                .level = 64,
+                .stats = .{ .def = 12 * 12 },
+                .moves = &.{ .Barrier, .Reflect },
+            }},
+            &.{.{
+                .species = .Pidgey,
+                .level = 5,
+                .stats = .{},
+                .moves = &.{ .Swift, .Splash },
+            }},
+        );
+        defer t.deinit();
+
+        try expectEqual(256, t.actual.p1.get(1).stats.def);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Barrier, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Defense, 2 });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        try t.expectProbability(1, 1);
+        try expectEqual(512, t.actual.p1.active.stats.def);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Reflect, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Reflect });
+        try t.log.expected.move(.{ P2.ident(1), Move.Swift, P1.ident(1) });
+        try t.log.expected.crit(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 3;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(1)));
+        try t.expectProbability(7, 2496); // (28/256) * (1/39)
+        try t.verify();
+    }
 }
 
 test "Hyper Beam + Freeze permanent helplessness" {
