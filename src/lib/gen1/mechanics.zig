@@ -75,8 +75,8 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
     var s1 = false;
     var s2 = false;
 
-    if (selectMove(battle, .P1, c1, c2, &s1)) |r| return r;
-    if (selectMove(battle, .P2, c2, c1, &s2)) |r| return r;
+    if (!selectMove(battle, .P1, c1, c2, &s1)) return .Error;
+    if (!selectMove(battle, .P2, c2, c1, &s2)) return .Error;
 
     var p1 = battle.side(.P1);
     var p2 = battle.side(.P2);
@@ -122,8 +122,8 @@ fn selectMove(
     choice: Choice,
     foe_choice: Choice,
     skip_turn: *bool,
-) ?Result {
-    if (choice.type == .Pass) return null;
+) bool {
+    if (choice.type == .Pass) return true;
 
     var side = battle.side(player);
     var volatiles = &side.active.volatiles;
@@ -138,28 +138,28 @@ fn selectMove(
         // is Recharging or using Rage, causing a desync if the other player is not
         if (!pkmn.options.mod and volatiles.Flinch) {
             const foe_volatiles = &battle.foe(player).active.volatiles;
-            if (!foe_volatiles.Recharging and !foe_volatiles.Rage) return .Error;
+            if (!foe_volatiles.Recharging and !foe_volatiles.Rage) return false;
         }
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         setCounter(battle, player);
-        return null;
+        return true;
     }
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
     if (!showdown) {
         if (!pkmn.options.mod and volatiles.Flinch) {
             const foe_volatiles = &battle.foe(player).active.volatiles;
-            if (foe_volatiles.Recharging or foe_volatiles.Rage) return .Error;
+            if (foe_volatiles.Recharging or foe_volatiles.Rage) return false;
         }
         volatiles.Flinch = false;
     }
     if (volatiles.Thrashing or volatiles.Charging) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
         setCounter(battle, player);
-        return null;
+        return true;
     }
 
     // battle menu
-    if (choice.type == .Switch) return null;
+    if (choice.type == .Switch) return true;
 
     // pre-move select
     if (Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP) or volatiles.Bide) {
@@ -168,7 +168,7 @@ fn selectMove(
             skip_turn.* = true;
         }
         setCounter(battle, player);
-        return null;
+        return true;
     }
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
@@ -177,16 +177,16 @@ fn selectMove(
         if (foe_choice.type == .Switch) {
             const last = side.active.move(battle.lastMove(player).index);
             if (last.id == .Metronome) side.last_selected_move = last.id;
-            if (last.id == .MirrorMove and !pkmn.options.mod) return .Error;
+            if (last.id == .MirrorMove and !pkmn.options.mod) return false;
         }
-        return null;
+        return true;
     }
 
     if (battle.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         // executeMove returns early on SKIP_TURN before beforeMove checks skip_turn
         setSkipTurn(battle, player);
-        return null;
+        return true;
     }
 
     // move select
@@ -202,7 +202,7 @@ fn selectMove(
     }
     saveMove(battle, player, choice);
 
-    return null;
+    return true;
 }
 
 fn setSkipTurn(battle: anytype, player: Player) void {
