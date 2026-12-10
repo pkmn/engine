@@ -798,7 +798,7 @@ fn canMove(
 }
 
 fn isCounterable(move: Move.Data) bool {
-    return (move.bp > 0 or (!showdown and move.effect == .OHKO)) and
+    return move.bp > 0 and (!showdown or move.effect != .OHKO) and
         (move.type == .Normal or move.type == .Fighting);
 }
 
@@ -877,7 +877,7 @@ fn doMove(
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
     var move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
     const counter = side.last_selected_move == .Counter;
-    const status = move.bp == 0 and move.effect != .OHKO;
+    const status = move.bp == 0;
 
     var crit = false;
     var ohko = false;
@@ -1123,7 +1123,7 @@ fn doMove(
 }
 
 fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
-    assert(move.bp > 0 or move.effect == .OHKO);
+    assert(move.bp > 0);
     const side = battle.side(player);
 
     // Pokémon Showdown erroneously uses the untransformed species' base speed after Transform

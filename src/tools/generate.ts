@@ -779,7 +779,7 @@ const GEN: {[gen in GenerationNum]?: GenerateFn} = {
     const HIGH_CRIT = ['KARATE_CHOP', 'RAZOR_LEAF', 'CRABHAMMER', 'SLASH'];
     let url = `${pret}/data/moves/moves.asm`;
     const moves = await getOrUpdate('moves', dirs.cache, url, update, (line, _, i) => {
-      const match = /move (\w+),\W+(\w+),/.exec(line);
+      const match = /move (\w+),\W+(\w+),\W+(\d+),/.exec(line);
       if (!match) return undefined;
       const move = gen.moves.get(match[1] === 'PSYCHIC_M' ? 'PSYCHIC' : match[1])!;
       const effect = HIGH_CRIT.includes(match[1]) ? 'HIGH_CRITICAL_EFFECT'
@@ -788,7 +788,7 @@ const GEN: {[gen in GenerationNum]?: GenerateFn} = {
       if (move.num !== i + 1) {
         throw new Error(`Expected ${move.num} for ${move.name} and received ${i + 1}`);
       }
-      return `${nameToEnum(move.name)} ${constToEffectEnum(effect)}`;
+      return `${nameToEnum(move.name)} ${constToEffectEnum(effect)} ${match[3]}`;
     });
 
     const MOVES: string[] = [];
@@ -801,10 +801,9 @@ const GEN: {[gen in GenerationNum]?: GenerateFn} = {
       other: new Set(),
     };
     for (const m of moves) {
-      const [name, effect] = m.split(' ');
+      const [name, effect, bp] = m.split(' ');
       if (effect !== 'None') EFFECTS[effectToGroup(effect)].add(effect);
       const move = gen.moves.get(name)!;
-      const bp = move.basePower;
       const accuracy = move.accuracy === true ? 100 : move.accuracy;
       MOVES.push(`// ${name}\n` +
         '        .{\n' +

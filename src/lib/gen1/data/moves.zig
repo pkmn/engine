@@ -285,7 +285,7 @@ pub const Move = enum(u8) {
         // Guillotine
         .{
             .effect = .OHKO,
-            .bp = 0,
+            .bp = 1,
             .type = .Normal,
             .accuracy = percent(30),
             .target = .Other,
@@ -445,7 +445,7 @@ pub const Move = enum(u8) {
         // HornDrill
         .{
             .effect = .OHKO,
-            .bp = 0,
+            .bp = 1,
             .type = .Normal,
             .accuracy = percent(30),
             .target = .Other,
@@ -909,7 +909,7 @@ pub const Move = enum(u8) {
         // Fissure
         .{
             .effect = .OHKO,
-            .bp = 0,
+            .bp = 1,
             .type = .Ground,
             .accuracy = percent(30),
             .target = .Other,
@@ -997,7 +997,7 @@ pub const Move = enum(u8) {
         // NightShade
         .{
             .effect = .SpecialDamage,
-            .bp = 1,
+            .bp = 0,
             .type = .Ghost,
             .accuracy = percent(100),
             .target = .Other,
