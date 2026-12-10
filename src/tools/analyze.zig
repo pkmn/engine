@@ -62,7 +62,7 @@ pub fn main(init: std.process.Init) !void {
             }
             current_function_size += 1;
             if (tool == .copies) {
-                if (cut(line, "@llvm.memmove")) |c| {
+                if (cut(line, "@llvm.memmove") orelse cut(line, "@llvm.memcpy")) |c| {
                     const size = extractMemcpySize(c[1]) orelse
                         errorAndExit(&err.interface, "can't memcpy parse line=", line, args[0]);
                     if (size > tool.copies) {
