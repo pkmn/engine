@@ -1497,6 +1497,34 @@ test "Poison effect" {
         try expectEqual(Result.Win, try battle.update(move(2), move(2), &NULL));
         try expect(battle.rng.exhausted());
     }
+    // Toxic counter reaches 32 on lethal PSN + Leech Seed turn without overflowing u5
+    {
+        var battle = Battle.fixed(
+            .{ HIT, HIT, HIT },
+            &.{.{ .species = .Chansey, .moves = &.{ .Toxic, .Recover, .LeechSeed } }},
+            &.{.{
+                .species = .Diglett,
+                .level = 14,
+                .stats = .{},
+                .moves = &.{ .LeechSeed, .Recover },
+            }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
+        try expectEqual(703, battle.side(.P1).active.stats.hp);
+        try expectEqual(31, battle.side(.P2).active.stats.hp);
+
+        try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
+        for (0..29) |_| try expectEqual(Result.Default, try battle.update(move(2), move(2), &NULL));
+        try expectEqual(30, battle.side(.P2).active.volatiles.toxic);
+        try expectEqual(660, battle.side(.P1).stored().hp);
+
+        // Chansey seeds Diglett (drops 660 -> 617 from Diglett's Leech Seed, healing Diglett to
+        // 31/31); Diglett takes 31 from Toxic (31 -> 0) and 32 from Leech Seed (617 + 32 = 649)
+        try expectEqual(Result.Win, try battle.update(move(3), move(2), &NULL));
+        try expectEqual(649, battle.side(.P1).stored().hp);
+        try expectEqual(0, battle.side(.P2).stored().hp);
+        try expect(battle.rng.exhausted());
+    }
 }
 
 // Move.PoisonSting

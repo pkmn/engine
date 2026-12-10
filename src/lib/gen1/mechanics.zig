@@ -1612,13 +1612,18 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
     var stored = side.stored();
     const ident = battle.active(player);
     var volatiles = &side.active.volatiles;
+    // Toxic counter can reach 32 on a lethal PSN/BRN + Leech Seed turn (at maxhp == 31) before
+    // faint() clears volatiles; track locally in u8 so Leech Seed heals the full 32 HP without
+    // overflowing the 5-bit Volatiles.toxic field.
+    var toxic: u8 = volatiles.toxic;
 
     const brn = Status.is(stored.status, .BRN);
     if (brn or Status.is(stored.status, .PSN)) {
         var damage = @max(stored.stats.hp / 16, 1);
         if (volatiles.Toxic) {
-            volatiles.toxic += 1;
-            damage *= volatiles.toxic;
+            toxic += 1;
+            volatiles.toxic +|= 1;
+            damage *= toxic;
         }
         damage = @min(damage, stored.hp);
 
@@ -1643,8 +1648,9 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
 
         // GLITCH: Leech Seed + Toxic glitch
         if (volatiles.Toxic) {
-            volatiles.toxic += 1;
-            damage *= volatiles.toxic;
+            toxic += 1;
+            volatiles.toxic +|= 1;
+            damage *= toxic;
         }
 
         const amount = @min(damage, stored.hp);

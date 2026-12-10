@@ -1162,6 +1162,33 @@ describe('Gen 1', () => {
 
       expect((battle.prng as FixedRNG).exhausted()).toBe(true);
     }
+    // Toxic counter reaches 32 on lethal PSN + Leech Seed turn
+    {
+      const battle = startBattle([HIT, HIT, HIT], [
+        {species: 'Chansey', evs, moves: ['Toxic', 'Recover', 'Leech Seed']},
+      ], [
+        {species: 'Diglett', level: 14, moves: ['Leech Seed', 'Recover']},
+      ]);
+
+      expect(battle.p1.active[0].maxhp).toBe(703);
+      expect(battle.p2.active[0].maxhp).toBe(31);
+
+      battle.makeChoices('move 1', 'move 1');
+      for (let i = 0; i < 29; i++) {
+        battle.makeChoices('move 2', 'move 2');
+      }
+
+      expect(battle.ended).toBe(false);
+      expect(battle.p1.active[0].hp).toBe(660);
+      expect(battle.p2.active[0].volatiles.residualdmg.counter).toBe(30);
+
+      battle.makeChoices('move 3', 'move 2');
+      expect(battle.ended).toBe(true);
+      expect(battle.p1.active[0].hp).toBe(649);
+      expect(battle.p2.active[0].hp).toBe(0);
+
+      expect((battle.prng as FixedRNG).exhausted()).toBe(true);
+    }
   });
 
   test('PoisonChance effect', () => {
