@@ -2867,7 +2867,8 @@ pub const Rolls = struct {
         spurious: bool,
         options: anytype,
     ) !bool {
-        const crit = if (options.calc.overridden(player, .critical_hit)) |val|
+        const overridden = if (spurious) null else options.calc.overridden(player, .critical_hit);
+        const crit = if (overridden) |val|
             val == .true
         else if (@hasDecl(@TypeOf(battle.rng), "criticalHit"))
             battle.rng.criticalHit(player, rate)
