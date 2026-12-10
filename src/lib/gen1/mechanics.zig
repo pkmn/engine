@@ -1936,28 +1936,32 @@ pub const Effects = struct {
         }
 
         var n: u4 = 0;
-        var err = true;
+        var err = false;
         for (foe.active.moves) |m| {
             if (m.pp > 0) {
-                n += 1;
-                if (m.id != .None) err = false;
+                if (m.id != .None) n += 1 else err = true;
             }
         }
 
         // Technically this is still considered simply a "miss" on the cartridge,
         // but diverging from Pokémon Showdown here would mostly just be pedantic
-        if (n == 0 or (pkmn.options.mod and err)) {
+        if (n == 0) {
+            if (!pkmn.options.mod and err) {
+                // GLITCH: Transform + Mirror Move / Metronome PP softlock
+                return .Error;
+            }
+            // DisableEffect rolls BattleRandom for a non-empty slot before checking total PP
+            if (!showdown) {
+                _ = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, true, options);
+            }
             try options.log.fail(.{ foe_ident, .None });
             return null;
-        } else if (err) {
-            // GLITCH: Transform + Mirror Move / Metronome PP softlock
-            return .Error;
         }
         // Pokémon Showdown's addVolatile('disable') returns false without emitting |-fail|
         if (showdown and volatiles.disable_move != 0) return null;
 
         volatiles.disable_move =
-            @intCast(try Rolls.moveSlot(battle, player, &foe.active.moves, n, options));
+            @intCast(try Rolls.moveSlot(battle, player, &foe.active.moves, n, false, options));
         volatiles.disable_duration = Rolls.disableDuration(battle, player, options);
         options.chance.observe(.disable, player.foe(), .started);
 
@@ -2180,7 +2184,7 @@ pub const Effects = struct {
             side.active.move(mslot).id == .MirrorMove);
         if (!try checkHit(battle, player, move, options)) return;
 
-        const rslot = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, options);
+        const rslot = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, false, options);
         side.active.move(mslot).id = foe.active.move(rslot).id;
 
         try options.log.start(.{ battle.active(player), .Mimic, side.active.move(mslot).id });
@@ -3093,12 +3097,16 @@ pub const Rolls = struct {
         player: Player,
         moves: []MoveSlot,
         check_pp: u4,
+        spurious: bool,
         options: anytype,
     ) !u4 {
         // TODO: consider throwing error instead of rerolling?
-        const slot: u4 = (if (options.calc.overridden(player, .move_slot)) |val|
-            if (moves[val - 1].id != .None and (check_pp == 0 or moves[val - 1].pp > 0))
-                val
+        const slot: u4 = (if (!spurious)
+            if (options.calc.overridden(player, .move_slot)) |val|
+                if (moves[val - 1].id != .None and (check_pp == 0 or moves[val - 1].pp > 0))
+                    val
+                else
+                    null
             else
                 null
         else
@@ -3118,7 +3126,7 @@ pub const Rolls = struct {
                     var r = battle.rng.range(u4, 0, check_pp) + 1;
                     var i: usize = 0;
                     while (i < moves.len and r > 0) : (i += 1) {
-                        if (moves[i].pp > 0) {
+                        if (moves[i].id != .None and moves[i].pp > 0) {
                             r -= 1;
                             if (r == 0) break :slot @intCast(i + 1);
                         }
@@ -3132,6 +3140,7 @@ pub const Rolls = struct {
             }
         };
 
+        if (spurious) return 0;
         try options.chance.moveSlot(player, slot, moves, check_pp);
         return slot;
     }

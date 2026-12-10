@@ -2961,6 +2961,31 @@ describe('Gen 1', () => {
       '|-damage|p1a: Golduck|229/363',
       '|turn|7',
     ]);
+
+    // Disable fails when all target moves have 0 PP without consuming a slot roll
+    {
+      const b = startBattle([HIT, HIT, NO_CRIT, MIN_DMG], [
+        {species: 'Golduck', evs, moves: ['Disable']},
+      ], [
+        {species: 'Vaporeon', evs, moves: ['Splash']},
+      ], battle2 => {
+        battle2.p2.pokemon[0].moveSlots[0].pp = 0;
+      });
+
+      b.makeChoices('move 1', 'move 1');
+
+      verify(b, [
+        '|switch|p1a: Golduck|Golduck|363/363',
+        '|switch|p2a: Vaporeon|Vaporeon|463/463',
+        '|turn|1',
+        '|move|p1a: Golduck|Disable|p2a: Vaporeon',
+        '|-fail|p2a: Vaporeon',
+        '|move|p2a: Vaporeon|Struggle|p1a: Golduck',
+        '|-damage|p1a: Golduck|330/363',
+        '|-damage|p2a: Vaporeon|447/463|[from] Recoil',
+        '|turn|2',
+      ]);
+    }
   });
 
   test('Mist effect', () => {
@@ -7982,6 +8007,49 @@ describe('Gen 1', () => {
         '|switch|p1a: Ditto|Ditto, L34|108/108',
         '|move|p2a: Drowzee|Disable|p1a: Ditto',
         '|-fail|p1a: Ditto',
+        '|turn|5',
+      ]);
+    }
+    // Disable ignores empty move slots when another move still has PP
+    {
+      const battle = startBattle([
+        HIT, TIE(1), HIT, HIT, TIE(1), HIT, DISABLE_MOVE(1, 1), DISABLE_DURATION(5),
+      ], [
+        {species: 'Ditto', level: 34, evs, moves: ['Transform']},
+        {species: 'Koffing', evs, moves: ['Explosion']},
+      ], [
+        {species: 'Spearow', level: 23, evs, moves: ['Growl', 'Leer', 'Mirror Move']},
+        {species: 'Drowzee', level: 23, evs, moves: ['Disable']},
+      ], b => {
+        b.p1.pokemon[0].moveSlots[0].pp = 2;
+      });
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 3', 'move 1');
+      battle.makeChoices('switch 2', 'switch 2');
+      battle.makeChoices('switch 2', 'move 1');
+
+      verify(battle, [
+        '|switch|p1a: Ditto|Ditto, L34|108/108',
+        '|switch|p2a: Spearow|Spearow, L23|72/72',
+        '|turn|1',
+        '|move|p1a: Ditto|Transform|p2a: Spearow',
+        '|-transform|p1a: Ditto|p2a: Spearow',
+        '|move|p2a: Spearow|Growl|p1a: Ditto',
+        '|-unboost|p1a: Ditto|atk|1',
+        '|turn|2',
+        '|move|p1a: Ditto|Mirror Move|p1a: Ditto',
+        '|move|p1a: Ditto|Growl|p2a: Spearow|[from] move: Mirror Move',
+        '|-unboost|p2a: Spearow|atk|1',
+        '|move|p2a: Spearow|Growl|p1a: Ditto',
+        '|-unboost|p1a: Ditto|atk|1',
+        '|turn|3',
+        '|switch|p1a: Koffing|Koffing|283/283',
+        '|switch|p2a: Drowzee|Drowzee, L23|81/81',
+        '|turn|4',
+        '|switch|p1a: Ditto|Ditto, L34|108/108',
+        '|move|p2a: Drowzee|Disable|p1a: Ditto',
+        '|-start|p1a: Ditto|Disable|Transform',
         '|turn|5',
       ]);
     }

@@ -3987,6 +3987,37 @@ test "Disable effect" {
     try t.expectProbability(1676617775, 4355096838144);
 
     try t.verify();
+
+    // Disable fails when all target moves have 0 PP, but cartridge still rolls until a
+    // non-empty move slot is found before checking total PP
+    {
+        var t2 = Test(if (showdown)
+            .{ HIT, HIT, ~CRIT, MIN_DMG }
+        else
+            .{ HIT, 1, 2, 3, 0, ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{ .species = .Golduck, .moves = &.{.Disable} }},
+            &.{.{ .species = .Vaporeon, .moves = &.{.Splash} }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).move(1).pp = 0;
+        try t2.start();
+
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.fail(.{ P2.ident(1), .None });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+        t2.expected.p1.get(1).hp -= 33;
+        try t2.log.expected.damage(.{ P1.ident(1), t2.expected.p1.get(1), .None });
+        t2.expected.p2.get(1).hp -= 16;
+        try t2.log.expected.damage(.{ P2.ident(1), t2.expected.p2.get(1), .Recoil });
+        try t2.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t2.update(move(1), move(0)));
+        // (140/256) * (255/256) * (224/256) * (1/39)
+        try t2.expectProbability(20825, 1703936);
+
+        try t2.verify();
+    }
 }
 
 // Move.Mist
@@ -10690,6 +10721,64 @@ test "Transform + Mirror Move/Metronome PP error" {
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(swtch(2), move(1)));
         try t.expectProbability(35, 64); // (140/256)
+
+        try t.verify();
+    }
+    // Disable ignores empty move slots with non-zero PP when another move still has PP
+    {
+        const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
+        var t = Test(if (showdown)
+            .{ HIT, TIE_1, HIT, HIT, TIE_1, HIT, MAX, DISABLE_DURATION_5 }
+        else
+            .{ HIT, TIE_1, HIT, HIT, HIT, 2, 0, DISABLE_DURATION_5 }).init(
+            &.{
+                .{ .species = .Ditto, .level = 34, .moves = &.{.Transform} },
+                .{ .species = .Koffing, .moves = &.{.Explosion} },
+            },
+            &.{
+                .{ .species = .Spearow, .level = 23, .moves = &.{ .Growl, .Leer, .MirrorMove } },
+                .{ .species = .Drowzee, .level = 23, .moves = &.{.Disable} },
+            },
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).move(1).pp = 2;
+        try t.start();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        try t.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(255, 256);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Growl, P2.ident(1), Move.MirrorMove });
+        try t.log.expected.boost(.{ P2.ident(1), .Attack, -1 });
+        try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(1)));
+        try t.expectProbability(65025, 131072); // (1/2) * (255/256) ** 2
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), swtch(2)));
+        try t.expectProbability(1, if (showdown) 2 else 1);
+
+        // Slot 1 (Transform, 1 PP) is the only valid move even though slot 3 (.None) has 1 PP
+        try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1) });
+        try t.log.expected.move(.{ P2.ident(2), Move.Disable, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Disable, Move.Transform });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+        try t.expectProbability(35, 64); // (140/256) * (1/1)
 
         try t.verify();
     }
