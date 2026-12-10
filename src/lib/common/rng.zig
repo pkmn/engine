@@ -91,9 +91,11 @@ pub const Gen12 = extern struct {
     }
 
     pub fn next(self: *Gen12) u8 {
-        const val = self.seed[self.index];
-        self.seed[self.index] = 5 *% val +% 1;
-        self.index = (self.index + 1) % 9;
+        assert(self.index < 9);
+        const index = self.index;
+        const val = self.seed[index];
+        self.seed[index] = 5 *% val +% 1;
+        self.index = if (index == 8) 0 else index + 1;
         return val;
     }
 
