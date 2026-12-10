@@ -4,7 +4,7 @@ export type Player = 'p1' | 'p2';
 /** A choice made by a player during battle. */
 export interface Choice {
   /** The choice type. */
-  type: 'pass' | 'move' | 'switch';
+  readonly type: 'pass' | 'move' | 'switch';
   /**
    * The choice data:
    *
@@ -12,7 +12,7 @@ export interface Choice {
    *    - 0-4 for 'move'
    *    - 2-6 for 'switch'
    */
-  data: number;
+  readonly data: number;
 }
 
 /**
@@ -30,19 +30,19 @@ export interface Result {
    *
    * 'error' is not possible when in Pokémon Showdown compatibility mode.
    */
-  type: undefined | 'win' | 'lose' | 'tie' | 'error';
+  readonly type: undefined | 'win' | 'lose' | 'tie' | 'error';
   /** The choice type of the result for Player 1. */
-  p1: Choice['type'];
+  readonly p1: Choice['type'];
   /** The choice type of the result for Player 2. */
-  p2: Choice['type'];
+  readonly p2: Choice['type'];
 }
 
 /** Utilities for working with `Choice` objects. */
 export class Choice {
   /** Encoded values of the various choice types. */
-  static Encoding = {pass: 0, move: 1, switch: 2} as const;
+  static readonly Encoding = Object.freeze({pass: 0, move: 1, switch: 2} as const);
   /** All valid choices types. */
-  static Types = Object.keys(Choice.Encoding) as readonly Choice['type'][];
+  static readonly Types = Object.freeze(Object.keys(Choice.Encoding) as Choice['type'][]);
 
   protected static MATCH = /^(?:(pass)|((move) ([0-4]))|((switch) ([2-6])))$/;
 
@@ -50,7 +50,7 @@ export class Choice {
 
   /** Decode a choice from its binary representation. */
   static decode(byte: number): Choice {
-    return {type: Choice.Types[byte & 0b11], data: byte >> 2};
+    return CHOICES[byte];
   }
 
   /** Encode a choice to its binary representation. */
@@ -67,7 +67,7 @@ export class Choice {
     if (!m) throw new Error(`Invalid choice: '${choice}'`);
     const type = (m[1] ?? m[3] ?? m[6]) as Choice['type'];
     const data = +(m[4] ?? m[7] ?? 0);
-    return {type, data};
+    return CHOICES[data << 2 | Choice.Encoding[type]];
   }
 
   /** Formats a `Choice` into a Pokémon Showdown compatible choice string. */
@@ -76,35 +76,31 @@ export class Choice {
   }
 
   /** The canonical "pass" `Choice`. */
-  static pass: Choice = {type: 'pass', data: 0} as const;
+  static readonly pass: Choice = Object.freeze({type: 'pass', data: 0} as const);
 
   /** Returns a "move" `Choice` with the provided data. */
   static move(data: 0 | 1 | 2 | 3 | 4): Choice {
-    return {type: 'move', data};
+    return CHOICES[data << 2 | Choice.Encoding.move];
   }
 
   /** Returns a "switch" `Choice` with the provided data. */
   static switch(data: 2 | 3 | 4 | 5 | 6): Choice {
-    return {type: 'switch', data};
+    return CHOICES[data << 2 | Choice.Encoding.switch];
   }
 }
 
 /** Utilities for working with `Result` objects. */
 export class Result {
   /** Encoded values of non-empty various result types. */
-  static Encoding = {win: 1, lose: 2, tie: 3, error: 4} as const;
+  static readonly Encoding = Object.freeze({win: 1, lose: 2, tie: 3, error: 4} as const);
   /** All valid result types. */
-  static Types = [undefined, 'win', 'lose', 'tie', 'error'] as const;
+  static readonly Types = Object.freeze([undefined, 'win', 'lose', 'tie', 'error'] as const);
 
   private constructor() {}
 
   /** Decode a `Result` from its binary representation. */
   static decode(byte: number): Result {
-    return {
-      type: Result.Types[byte & 0b1111],
-      p1: Choice.Types[(byte >> 4) & 0b11],
-      p2: Choice.Types[byte >> 6],
-    };
+    return RESULTS[byte];
   }
 
   /** Encode a `Result`` to its binary representation. */
@@ -114,3 +110,13 @@ export class Result {
         Choice.Encoding[result.p2] << 6);
   }
 }
+
+const CHOICES: readonly Choice[] = Array.from({length: 256}, (_, byte) =>
+  byte === 0 ? Choice.pass : Object.freeze({type: Choice.Types[byte & 0b11], data: byte >> 2}));
+
+const RESULTS: readonly Result[] = Array.from({length: 256}, (_, byte) =>
+  Object.freeze({
+    type: Result.Types[byte & 0b1111],
+    p1: Choice.Types[(byte >> 4) & 0b11],
+    p2: Choice.Types[byte >> 6],
+  }));

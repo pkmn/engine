@@ -1,8 +1,10 @@
 import {Choice, Result} from './common';
 
 test('Choice.decode', () => {
-  expect(Choice.decode(0b0001_0001)).toEqual(Choice.move(4));
-  expect(Choice.decode(0b0001_0110)).toEqual(Choice.switch(5));
+  expect(Choice.decode(0)).toBe(Choice.pass);
+  expect(Choice.decode(0b0001_0001)).toBe(Choice.move(4));
+  expect(Choice.decode(0b0001_0110)).toBe(Choice.switch(5));
+  expect(Object.isFrozen(Choice.decode(0b0001_0001))).toBe(true);
 });
 
 test('Choice.encode', () => {
@@ -31,6 +33,7 @@ test('Choice.format', () => {
 test('Result.decode', () => {
   expect(Result.decode(0b0101_0000)).toEqual({type: undefined, p1: 'move', p2: 'move'});
   expect(Result.decode(0b1000_0000)).toEqual({type: undefined, p1: 'pass', p2: 'switch'});
+  expect(Object.isFrozen(Result.decode(0b0101_0000))).toBe(true);
 });
 
 test('Result.encode', () => {
