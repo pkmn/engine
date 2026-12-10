@@ -276,11 +276,12 @@ pkmn_result pkmn_gen1_battle_update(
   pkmn_choice c2,
   pkmn_gen1_battle_options *options);
 /**
- * Fills in out with at most len possible choices for the player given the
- * request and Generation I battle state and returns the number of choices
- * available. Note that reading values in out which occur at indexes > the
- * return value of this function could result in reading potentially garbage
- * data.
+ * Fills in out with the possible choices for the player given the request and
+ * Generation I battle state and returns the number of choices written. out
+ * must have capacity len large enough to hold all available choices for the
+ * current state (PKMN_GEN1_MAX_CHOICES / PKMN_GEN1_CHOICES_SIZE is always
+ * sufficient). Note that reading values in out at indexes >= the return value
+ * of this function could result in reading potentially garbage data.
  *
  * This function may return 0 due to how the Transform + Mirror Move/Metronome
  * PP error interacts with Disable, in which case there are no possible choices

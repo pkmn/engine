@@ -108,10 +108,11 @@ pub fn Battle(comptime RNG: anytype) type {
             return mechanics.update(self, c1, c2, options);
         }
 
-        /// Fills in at most `out.len` possible choices for the `player` given the previous `result`
-        /// of an `update` and Generation I battle state and returns the number of choices
-        /// available. Note that reading values in `out` which occur at indexes > the return value
-        /// of this function could result in reading potentially garbage data.
+        /// Fills in `out` with the possible choices for the `player` given the `request` and
+        /// Generation I battle state and returns the number of choices written. `out` must be large
+        /// enough to hold all available choices for the current state (`MAX_CHOICES` /
+        /// `CHOICES_SIZE` is always sufficient). Note that reading values in `out` at indexes >=
+        /// the return value of this function could result in reading potentially garbage data.
         ///
         /// This function may return 0 due to how the Transform + Mirror Move/Metronome PP error
         /// interacts with Disable, in which case there are no possible choices for the player to
