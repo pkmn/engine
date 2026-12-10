@@ -29,7 +29,7 @@ const BUFFER = Buffer.from([
   0x08, 0x0a, 0x82, 0x00, 0x00, 0x20, 0x33, 0x64, 0x19, 0x01, 0x86, 0x00, 0xa8, 0x00, 0x7c, 0x00,
   0x8a, 0x00, 0x07, 0x99, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x42, 0x64, 0x00, 0x00, 0x03, 0x00,
   0x35, 0x05, 0x32, 0x05, 0x83, 0x05, 0xa2, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x41, 0x79,
-  0x61, 0x02, 0x54, 0x00, 0x12, 0x21, 0x72, 0x9b, 0x2a, 0x4e, 0xfd, 0x13, 0x75, 0x25, 0xfd, 0x07,
+  0x61, 0x02, 0x54, 0x00, 0x52, 0x21, 0x72, 0x9b, 0x2a, 0x4e, 0xfd, 0x13, 0x75, 0x25, 0xfd, 0x07,
 ]);
 
 const P1_ORDER = LAYOUT[0].offsets.Battle.p1 + LAYOUT[0].offsets.Side.order;
@@ -56,6 +56,7 @@ describe('Gen 1', () => {
     expect(p1.lastMoveIndex).toBe(2);
     expect(p1.lastMoveCounterable).toBe(true);
     expect(p1.lastMoveCounter).toBe(false);
+    expect(p1.lastMoveOverwritten).toBe(true);
     expect(p1.slot(7)).toBeUndefined();
 
     const slot1 = p1.active!;
@@ -97,6 +98,7 @@ describe('Gen 1', () => {
     expect(p2.lastMoveIndex).toBe(1);
     expect(p2.lastMoveCounterable).toBe(false);
     expect(p2.lastMoveCounter).toBe(true);
+    expect(p2.lastMoveOverwritten).toBe(false);
     expect(p2.lastSelectedMove).toBe('drillpeck');
     expect(p2.active!.species).toBe('squirtle');
     expect(p2.active!.stored.species).toBe('scyther');
@@ -157,15 +159,29 @@ describe('Gen 1', () => {
     const restored = Battle.restore(gen, lookup, {
       ...data,
       sides: [
-        {...s1, lastMoveIndex: 2, lastMoveCounterable: true, lastMoveCounter: false},
-        {...s2, lastMoveIndex: 1, lastMoveCounterable: false, lastMoveCounter: true},
+        {
+          ...s1,
+          lastMoveIndex: 2,
+          lastMoveCounterable: true,
+          lastMoveCounter: false,
+          lastMoveOverwritten: true,
+        },
+        {
+          ...s2,
+          lastMoveIndex: 1,
+          lastMoveCounterable: false,
+          lastMoveCounter: true,
+          lastMoveOverwritten: false,
+        },
       ],
     }, {showdown: true});
     expect(restored.side('p1').lastMoveIndex).toBe(2);
     expect(restored.side('p1').lastMoveCounterable).toBe(true);
     expect(restored.side('p1').lastMoveCounter).toBe(false);
+    expect(restored.side('p1').lastMoveOverwritten).toBe(true);
     expect(restored.side('p2').lastMoveIndex).toBe(1);
     expect(restored.side('p2').lastMoveCounterable).toBe(false);
     expect(restored.side('p2').lastMoveCounter).toBe(true);
+    expect(restored.side('p2').lastMoveOverwritten).toBe(false);
   });
 });

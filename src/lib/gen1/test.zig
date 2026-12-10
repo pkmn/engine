@@ -8131,6 +8131,191 @@ test "Counter glitches" {
         try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
         try t.verify();
     }
+    // Horn Drill / Guillotine breaking Substitute can be Countered on cartridge (1 BP, Normal)
+    {
+        var t = Test(if (showdown)
+            .{ HIT, HIT }
+        else
+            .{ CRIT, MAX_DMG, HIT, ~CRIT, HIT }).init(
+            &.{.{ .species = .Tauros, .moves = &.{ .Splash, .HornDrill } }},
+            &.{.{ .species = .Chansey, .moves = &.{ .Substitute, .Counter } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 175;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.HornDrill, P2.ident(1) });
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.ohko(.{});
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+            try t.log.expected.turn(.{3});
+        } else {
+            t.expected.p1.get(1).hp = 0;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+            try t.log.expected.faint(.{ P1.ident(1), false });
+            try t.log.expected.win(.{.P2});
+        }
+
+        const result = if (showdown) Result.Default else Result.Lose;
+        try expectEqual(result, try t.update(move(2), move(2)));
+        // (76/256) * (255/256) vs. (76/256) * (1/39) * (255/256)
+        try if (showdown) t.expectProbability(4845, 16384) else t.expectProbability(1615, 212992);
+        try t.verify();
+    }
+    // Bide unleash sets MovePower = 1 (Normal), making it Counterable on cartridge without desync
+    {
+        const BIDE_2 = MIN;
+        var t = Test(if (showdown)
+            .{ BIDE_2, HIT, ~CRIT, MIN_DMG, HIT, HIT }
+        else
+            .{ BIDE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, ~CRIT, HIT }).init(
+            &.{.{ .species = .Tauros, .moves = &.{.Bide} }},
+            &.{.{ .species = .Chansey, .moves = &.{ .Tackle, .Counter } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Bide, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Bide });
+        try t.log.expected.move(.{ P2.ident(1), Move.Tackle, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 16;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(9317, 425984); // (242/256) * (231/256) * (1/39)
+
+        // While storing Bide (0 BP), Counter fails without desync
+        try t.log.expected.activate(.{ P1.ident(1), .Bide });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
+
+        // On Bide unleash, cartridge allows Counter (no desync); Showdown fails
+        try t.log.expected.end(.{ P1.ident(1), .Bide });
+        t.expected.p2.get(1).hp -= 64;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+        } else {
+            t.expected.p1.get(1).hp -= 128;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        }
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try t.expectProbability(255, 512); // (1/2) * (255/256)
+        try t.verify();
+    }
+    // Confusion self-hit overwrites MovePower = 40, MoveType = NORMAL on cartridge
+    {
+        const NO_PROC = MAX;
+        const CFZ_5 = MAX;
+        const CFZ_CAN = if (showdown) comptime ranged(128, 256) - 1 else MIN;
+        const CFZ_CANT = if (showdown) CFZ_CAN + 1 else MAX;
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, NO_PROC, HIT, CFZ_5,
+                CFZ_CANT, HIT,
+                CFZ_CANT, HIT,
+                CFZ_CANT, HIT,
+                CFZ_CAN, PAR_CANT, HIT,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, NO_PROC, HIT, CFZ_5,
+                CFZ_CANT, ~CRIT, HIT,
+                CFZ_CANT, ~CRIT,
+                CFZ_CANT, HIT,
+                CFZ_CAN, PAR_CANT, ~CRIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Jolteon, .moves = &.{ .Thunderbolt, .Counter } }},
+            &.{.{ .species = .Chansey, .moves = &.{ .ConfuseRay, .ThunderWave, .Counter } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Thunderbolt, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 105;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.ConfuseRay, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Confusion });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // (255/256) ** 2 * (191/256) * (1/39) * (230/256)
+        try t.expectProbability(476091375, 27917287424);
+
+        // Selecting Electric move and hitting self in confusion: Counter succeeds on cartridge
+        try t.log.expected.activate(.{ P1.ident(1), .Confusion });
+        t.expected.p1.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Confusion });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+        } else {
+            t.expected.p1.get(1).hp -= 74;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        }
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(3)));
+        try t.expectProbability(255, 512); // (1/2) * (255/256)
+
+        // Selecting Counter and hitting self in confusion: still fails because SelectedMove=Counter
+        try t.log.expected.activate(.{ P1.ident(1), .Confusion });
+        t.expected.p1.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Confusion });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(3)));
+        // (3/4) * (1/2) * (255/256) vs. (3/4) * (1/2)
+        try if (showdown) t.expectProbability(765, 2048) else t.expectProbability(3, 8);
+
+        // Self-hit sets counterable + overwritten; Thunder Wave preserves last_damage
+        try t.log.expected.activate(.{ P1.ident(1), .Confusion });
+        t.expected.p1.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Confusion });
+        try t.log.expected.move(.{ P2.ident(1), Move.ThunderWave, P1.ident(1) });
+        t.expected.p1.get(1).status = Status.init(.PAR);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        try t.expectProbability(85, 256); // (2/3) * (1/2) * (255/256)
+
+        // Selecting Thunderbolt reloads MovePower/MoveType (clearing overwritten); full para leaves
+        // opponent with stale confusion self-hit data -> real Counter desync on cartridge
+        try t.log.expected.activate(.{ P1.ident(1), .Confusion });
+        try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+            try t.log.expected.turn(.{6});
+        }
+
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(move(1), move(3)));
+        // (1/2) * (1/2) * (1/4) * (255/256) vs. (1/2) * (1/2) * (1/4)
+        try if (showdown) t.expectProbability(255, 4096) else t.expectProbability(1, 16);
+        try t.verify();
+    }
 }
 
 test "Freeze top move selection glitch" {

@@ -111,6 +111,8 @@ export namespace Gen1 {
     lastMoveCounterable: boolean;
     /** Whether the opponent perceives the last selected move as Counter. */
     lastMoveCounter: boolean;
+    /** Whether the player's own move data was overwritten to be counterable. */
+    lastMoveOverwritten: boolean;
   }
 
   /**

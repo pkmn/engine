@@ -172,6 +172,9 @@ fn selectMove(
     if (battle.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         skip_turn.* = true;
+        if (!pkmn.options.mod and selectedMoveCounterable(side, battle.lastMove(player))) {
+            battle.lastMove(player).overwritten = 1;
+        }
         side.last_selected_move = .SKIP_TURN;
         battle.lastMove(player).counter = 0;
         return null;
@@ -217,6 +220,7 @@ fn saveMove(battle: anytype, player: Player, choice: Choice) void {
         battle.lastMove(player).index = @intCast(choice.data);
         battle.lastMove(player).counter = @intFromBool(move.id == .Counter);
     }
+    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 0;
 }
 
 fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: anytype) !void {
@@ -573,7 +577,14 @@ fn beforeMove(
                 // Skipping adjustDamage / randomizeDamage / checkHit
                 _ = try applyDamage(battle, player, player.foe(), .Confusion, options);
                 // Pokémon Showdown thinks that confusion damage is uncapped ¯\_(ツ)_/¯
-                if (showdown) battle.last_damage = uncapped;
+                if (showdown) {
+                    battle.last_damage = uncapped;
+                } else {
+                    // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both
+                    // sides without restoring them
+                    battle.lastMove(player).counterable = 1;
+                    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+                }
 
                 return .done;
             }
@@ -619,6 +630,12 @@ fn beforeMove(
 
         volatiles.Bide = false;
         try log.end(.{ ident, .Bide });
+
+        // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
+        if (!showdown) {
+            battle.lastMove(player).counterable = 1;
+            if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+        }
 
         battle.last_damage = volatiles.state *% 2;
         volatiles.state = 0;
@@ -764,15 +781,26 @@ fn canMove(
     return true;
 }
 
+fn isCounterable(move: Move.Data) bool {
+    return (move.bp > 0 or (!showdown and move.effect == .OHKO)) and
+        (move.type == .Normal or move.type == .Fighting);
+}
+
+fn selectedMoveCounterable(side: *const Side, last: *const data.MoveDetails) bool {
+    if (last.overwritten != 0) return true;
+    if (side.last_selected_move == .None or side.last_selected_move == .SKIP_TURN) return false;
+    return isCounterable(Move.get(side.last_selected_move));
+}
+
 fn setCounterable(battle: anytype, player: Player, move: Move.Data, glitch: bool) void {
     // The Counter desync is caused by the cartridge not calling GetCurrentMove until now, meaning
     // in cases where an early return happens the data for a player's last selected move does not
     // get reloaded and HandleCounterMove actually bases its success/failure off stale information.
     // Counter itself has 1 BP and Fighting type, so its exclusion is tracked separately via
     // lastMove(player).counter (wEnemySelectedMove != COUNTER).
-    const counterable = !glitch and move.bp > 0 and
-        (move.type == .Normal or move.type == .Fighting);
+    const counterable = !glitch and isCounterable(move);
     battle.lastMove(player).counterable = @intFromBool(counterable);
+    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 0;
 }
 
 fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
@@ -1263,16 +1291,8 @@ fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
             return null;
         }
     } else {
-        // Pretend Splash was used as a stand-in when no move has been used to fail below with 0 BP
-        const foe_last_selected_move =
-            Move.get(if (foe.last_selected_move == .None or foe.last_selected_move == .SKIP_TURN)
-                .Splash
-            else
-                foe.last_selected_move);
-        const selected = foe_last_selected_move.bp > 0 and
-            foe.last_selected_move != .Counter and
-            (foe_last_selected_move.type == .Normal or
-                foe_last_selected_move.type == .Fighting);
+        const selected = foe.last_selected_move != .Counter and
+            selectedMoveCounterable(foe, foe_last);
 
         if (!used and !selected) {
             try options.log.fail(.{ battle.active(player), .None });
@@ -2071,6 +2091,11 @@ pub const Effects = struct {
         } else {
             if (Status.any(foe_stored.status)) {
                 if (Status.is(foe_stored.status, .FRZ) or Status.is(foe_stored.status, .SLP)) {
+                    if (!pkmn.options.mod and
+                        selectedMoveCounterable(foe, battle.lastMove(player.foe())))
+                    {
+                        battle.lastMove(player.foe()).overwritten = 1;
+                    }
                     foe.last_selected_move = .SKIP_TURN;
                     battle.lastMove(player.foe()).counter = 0;
                     options.chance.haze(.sleep, player.foe());

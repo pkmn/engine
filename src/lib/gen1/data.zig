@@ -242,8 +242,11 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     counterable: u1 = 0,
     /// Whether the opponent perceives the last selected move as Counter.
     counter: u1 = 0,
+    /// Whether the player's own move data was overwritten to be counterable (Bide unleash,
+    /// confusion self-hit, or preserved across SKIP_TURN) and has not yet been reloaded.
+    overwritten: u1 = 0,
 
-    _: if (showdown) u6 else u2 = 0,
+    _: if (showdown) u5 else u1 = 0,
 };
 
 /// Bitfield representation of a Generation I & II Pokémon's major status condition.

@@ -6148,6 +6148,109 @@ describe('Gen 1', () => {
         '|turn|4',
       ]);
     }
+    // Horn Drill breaking Substitute cannot be Countered on Pokémon Showdown (0 BP)
+    {
+      const battle = startBattle([HIT, HIT], [
+        {species: 'Tauros', evs, moves: ['Splash', 'Horn Drill']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Substitute', 'Counter']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 2', 'move 2');
+
+      verify(battle, [
+        '|move|p1a: Tauros|Splash|p1a: Tauros',
+        '|-nothing',
+        '|move|p2a: Chansey|Substitute|p2a: Chansey',
+        '|-start|p2a: Chansey|Substitute',
+        '|-damage|p2a: Chansey|528/703',
+        '|turn|2',
+        '|move|p1a: Tauros|Horn Drill|p2a: Chansey',
+        '|-end|p2a: Chansey|Substitute',
+        '|-ohko',
+        '|move|p2a: Chansey|Counter|p1a: Tauros',
+        '|-fail|p2a: Chansey',
+        '|turn|3',
+      ]);
+    }
+    // Bide unleash cannot be Countered on Pokémon Showdown (0 BP, ??? type)
+    {
+      const battle = startBattle([BIDE(2), HIT, NO_CRIT, MIN_DMG, HIT, HIT], [
+        {species: 'Tauros', evs, moves: ['Bide']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Tackle', 'Counter']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 2');
+      battle.makeChoices('move 1', 'move 2');
+
+      verify(battle, [
+        '|move|p1a: Tauros|Bide|p1a: Tauros',
+        '|-start|p1a: Tauros|Bide',
+        '|move|p2a: Chansey|Tackle|p1a: Tauros',
+        '|-damage|p1a: Tauros|337/353',
+        '|turn|2',
+        '|-activate|p1a: Tauros|Bide',
+        '|move|p2a: Chansey|Counter|p1a: Tauros',
+        '|-fail|p2a: Chansey',
+        '|turn|3',
+        '|-end|p1a: Tauros|Bide',
+        '|-damage|p2a: Chansey|639/703',
+        '|move|p2a: Chansey|Counter|p1a: Tauros',
+        '|-fail|p2a: Chansey',
+        '|turn|4',
+      ]);
+    }
+    // Confusion self-hit cannot be Countered on Pokémon Showdown
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, NO_PAR, HIT, CFZ(5),
+        CFZ_CANT, HIT,
+        CFZ_CANT, HIT,
+        CFZ_CANT, HIT,
+        CFZ_CAN, PAR_CANT, HIT,
+      ], [
+        {species: 'Jolteon', evs, moves: ['Thunderbolt', 'Counter']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Confuse Ray', 'Thunder Wave', 'Counter']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 3');
+      battle.makeChoices('move 2', 'move 3');
+      battle.makeChoices('move 1', 'move 2');
+      battle.makeChoices('move 1', 'move 3');
+
+      verify(battle, [
+        '|move|p1a: Jolteon|Thunderbolt|p2a: Chansey',
+        '|-damage|p2a: Chansey|598/703',
+        '|move|p2a: Chansey|Confuse Ray|p1a: Jolteon',
+        '|-start|p1a: Jolteon|confusion',
+        '|turn|2',
+        '|-activate|p1a: Jolteon|confusion',
+        '|-damage|p1a: Jolteon|296/333|[from] confusion',
+        '|move|p2a: Chansey|Counter|p1a: Jolteon',
+        '|-fail|p2a: Chansey',
+        '|turn|3',
+        '|-activate|p1a: Jolteon|confusion',
+        '|-damage|p1a: Jolteon|259/333|[from] confusion',
+        '|move|p2a: Chansey|Counter|p1a: Jolteon',
+        '|-fail|p2a: Chansey',
+        '|turn|4',
+        '|-activate|p1a: Jolteon|confusion',
+        '|-damage|p1a: Jolteon|222/333|[from] confusion',
+        '|move|p2a: Chansey|Thunder Wave|p1a: Jolteon',
+        '|-status|p1a: Jolteon|par',
+        '|turn|5',
+        '|-activate|p1a: Jolteon|confusion',
+        '|cant|p1a: Jolteon|par',
+        '|move|p2a: Chansey|Counter|p1a: Jolteon',
+        '|-fail|p2a: Chansey',
+        '|turn|6',
+      ]);
+    }
   });
 
   test('Freeze top move selection glitch', () => {

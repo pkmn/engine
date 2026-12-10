@@ -117,8 +117,14 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
     const used = side.lastUsedMove ? gen.moves.get(side.lastUsedMove)!.name : <em>None</em>;
     const selected = side.lastSelectedMove ? gen.moves.get(side.lastSelectedMove) : undefined;
     const move = selected?.name ?? <em>None</em>;
-    const counterable = !!selected && selected.basePower > 0 && selected.id !== 'counter' &&
-      (selected.type === 'Normal' || selected.type === 'Fighting');
+    const counterable = selected?.id !== 'counter' && (
+      side.lastMoveOverwritten || (
+        !!selected &&
+        (selected.basePower > 0 ||
+          (!showdown && (selected.id === 'guillotine' || selected.id === 'horndrill'))) &&
+        (selected.type === 'Normal' || selected.type === 'Fighting')
+      )
+    );
     const mismatch = counterable !== (side.lastMoveCounterable && !side.lastMoveCounter) ? '*' : '';
     const index = side.lastMoveIndex ? ` (${side.lastMoveIndex})` : '';
     header = <div className='details'>

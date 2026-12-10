@@ -42,6 +42,7 @@ The following information is required to simulate a Generation I Pokémon battle
 | `battle.last_moves.index`            | `PlayerMoveListIndex`              | -                                      |
 | `battle.last_moves.counterable`      | -                                  | `side.lastMove`                        |
 | `battle.last_moves.counter`          | -                                  | `side.lastSelectedMove`                |
+| `battle.last_moves.overwritten`      | -                                  | -                                      |
 | `side.order`                         | -                                  | `pokemon.position`                     |
 | `{pokemon,active}.moves`             | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
 | `pokemon.hp`                         | `{party,battle}_struct.HP`         | `pokemon.hp`                           |
@@ -295,9 +296,9 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
   - the active Pokémon's level and current and max HP can always be referred to the `Pokemon`
     struct
 - **`Side`**: `ActivePokemon` + 6× `Pokemon` + active (`3`) + last used (`8`) + last selected
-  (`8`) + counterable (`1`) + last move index (`3`)
+  (`8`) + counterable (`1`) + counter (`1`) + overwritten (`1`) + last move index (`3`)
   - `order` doesn't need to be stored as the party can always be rearranged as switches occur
-- **`Battle`**: 6× `Side` + seed (9× `8` + `4`) + turn (`10`) + last damage (`10`)
+- **`Battle`**: 2× `Side` + seed (9× `8` + `4`) + turn (`10`) + last damage (`10`)
 - **`Type.CHART`**: attacking types (`15`) × defending types (`15`) × effectiveness (`2`)[^2]
 - **`Type.PRECEDENCE`**: 29× attacking type (`4`) + defending type (`4`) pairs
 - **`Moves.DATA`**: 165× base power (`6`) + effect (`7`) + accuracy (`4`) + type (`4`) + target
@@ -308,8 +309,8 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
 | ----------------- | ----------- | ------------ | -------- |
 | `Pokemon`         | 192         | 147          | 30.6%    |
 | `ActivePokemon`   | 256         | 210          | 21.9%    |
-| `Side`            | 1472        | 1115         | 32.0%    |
-| `Battle`          | 3088        | 2326         | 32.8%    |
+| `Side`            | 1472        | 1117         | 31.8%    |
+| `Battle`          | 3072        | 2330         | 31.8%    |
 | `Type.CHART`      | 1800        | 450          | 300.0%   |
 | `Type.PRECEDENCE` | 232         | 232          | 0.0%     |
 | `Moves.DATA`      | 5280        | 3960         | 33.3%    |
@@ -366,13 +367,15 @@ data in the browser for ease of debugging.
   each player (required to detect desyncs). In the case of the move index, 0 is used as an empty
   value and 1-4 represent actual moves:
   - if `showdown` is enabled byte 372 is used to store the last selected move index of `side[0]` and
-    byte 373 stores two flags: bit 0 indicates whether `side[0]`'s last executed move is counterable
-    and bit 1 indicates whether the opponent perceives `side[0]`'s last selected move as Counter;
-    bytes 374 and 375 store the same information for `side[1]`
+    byte 373 stores three flags: bit 0 indicates whether `side[0]`'s last executed move is
+    counterable, bit 1 indicates whether the opponent perceives `side[0]`'s last selected move as
+    Counter, and bit 2 indicates whether `side[0]`'s own move data was overwritten to be
+    counterable; bytes 374 and 375 store the same information for `side[1]`
   - otherwise the first 4 bits of byte 372 store the last selected move index of `side[0]`, bit 4
-    stores whether `side[0]`'s last executed move is counterable, and bit 5 stores whether the
-    opponent perceives `side[0]`'s last selected move as Counter, with the same information for
-    `side[1]` stored in byte 373
+    stores whether `side[0]`'s last executed move is counterable, bit 5 stores whether the opponent
+    perceives `side[0]`'s last selected move as Counter, and bit 6 stores whether `side[0]`'s own
+    move data was overwritten to be counterable (by Bide unleash, confusion self-hit, or preserved
+    across `SKIP_TURN`), with the same information for `side[1]` stored in byte 373
 - the `rng` depends on whether or not Pokémon Showdown compatibility mode is enabled (`-Dshowdown`):
   - if `showdown` is enabled, the RNG state begins on byte 376 and consists of a 64-bit seed,
     written in native-endianness
@@ -580,6 +583,10 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Showdown residual damage incorrectly still gets applied to Bide's user.
 - **Counter**: Because Pokémon Showdown neglects to zero the last battle damage if a move misses due
   to immunity or invulnerability Counter occasionally works on Pokémon Showdown when it should fail.
+  Conversely, Pokémon Showdown does not allow countering Guillotine, Horn Drill, Bide unleash, or
+  confusion self-hits (on cartridge, Guillotine and Horn Drill have 1 BP, Bide unleash sets
+  `MovePower = 1`, and confusion self-hits overwrite `MovePower = 40` and `MoveType = NORMAL`
+  without restoring them).
 - **Leech Seed**: Leech Seed fails to heal its source side if a seeded target faints due to the
   Substitute 1/4 HP glitch (since `target === pokemon` has 0 HP, skipping `AfterMoveSelf`) and
   erroneously heals its source side if a seeded target uses Self-Destruct or Explosion against a
