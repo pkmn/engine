@@ -143,20 +143,14 @@ export class Battle implements Gen1.Battle {
     for (const side of battle.sides) {
       Side.encode(gen, !!options.showdown, lookup, battle, side, data, offset);
       offset += SIZES.Side;
+      const index = side.lastMoveIndex ?? 0;
+      const flags = (+!!side.lastMoveOverwritten << 2) |
+        (+!!side.lastMoveCounter << 1) |
+        +!!side.lastMoveCounterable;
       if (options.showdown) {
-        lastMoves.push((side.lastMoveIndex ?? 0));
-        lastMoves.push(
-          (+!!side.lastMoveOverwritten << 2) |
-          (+!!side.lastMoveCounter << 1) |
-          +!!side.lastMoveCounterable,
-        );
+        lastMoves.push(index, flags);
       } else {
-        lastMoves.push(
-          (+!!side.lastMoveOverwritten << 6) |
-          (+!!side.lastMoveCounter << 5) |
-          (+!!side.lastMoveCounterable << 4) |
-          (side.lastMoveIndex ?? 0),
-        );
+        lastMoves.push((flags << 4) | index);
       }
     }
     data.setUint16(OFFSETS.Battle.turn, battle.turn, LE);
@@ -248,39 +242,22 @@ export class Side implements Gen1.Side {
   }
 
   get lastMoveCounterable(): boolean {
-    let m: number;
-    if (this.battle.config.showdown) {
-      const off = this.id === 'p1' ? 1 : 3;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x01;
-    } else {
-      const off = this.id === 'p1' ? 0 : 1;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x10;
-    }
-    return m !== 0;
+    return this.lastMoveFlag(0);
   }
 
   get lastMoveCounter(): boolean {
-    let m: number;
-    if (this.battle.config.showdown) {
-      const off = this.id === 'p1' ? 1 : 3;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x02;
-    } else {
-      const off = this.id === 'p1' ? 0 : 1;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x20;
-    }
-    return m !== 0;
+    return this.lastMoveFlag(1);
   }
 
   get lastMoveOverwritten(): boolean {
-    let m: number;
-    if (this.battle.config.showdown) {
-      const off = this.id === 'p1' ? 1 : 3;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x04;
-    } else {
-      const off = this.id === 'p1' ? 0 : 1;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x40;
-    }
-    return m !== 0;
+    return this.lastMoveFlag(2);
+  }
+
+  private lastMoveFlag(bit: number): boolean {
+    const showdown = this.battle.config.showdown;
+    const off = showdown ? (this.id === 'p1' ? 1 : 3) : (this.id === 'p1' ? 0 : 1);
+    const mask = 1 << (bit + (showdown ? 0 : 4));
+    return (this.data.getUint8(OFFSETS.Battle.last_moves + off) & mask) !== 0;
   }
 
   toJSON(): Data<Gen1.Side> {
