@@ -324,7 +324,7 @@ export class Side implements Gen1.Side {
     for (const pokemon of side.pokemon) {
       const off = offset + OFFSETS.Side.pokemon + SIZES.Pokemon * (pokemon.position - 1);
       Pokemon.encodeStored(gen, showdown, lookup, pokemon, data, off);
-      data.setUint8(offset + OFFSETS.Side.order + (pokemon.position - 1), i + 1);
+      data.setUint8(offset + OFFSETS.Side.order + i, pokemon.position);
       i++;
     }
     Pokemon.encodeActive(gen, lookup, battle, side.active, data, offset + OFFSETS.Side.active);
@@ -528,7 +528,7 @@ export class Pokemon implements Gen1.Pokemon {
 
   get status(): StatusName | undefined {
     const status = decodeStatus(this.data.getUint8(this.offset.stored + OFFSETS.Pokemon.status));
-    return status === 'psn' && this.toxic ? 'tox' : status;
+    return status === 'psn' && this.volatile(Pokemon.Volatiles.Toxic) ? 'tox' : status;
   }
 
   get statusData(): {sleep: number; self: boolean; toxic: number} {
@@ -546,7 +546,7 @@ export class Pokemon implements Gen1.Pokemon {
   }
 
   private get toxic(): number {
-    if (!this.active) return 0;
+    if (!this.volatile(Pokemon.Volatiles.Toxic)) return 0;
 
     const off = this.offset.active + OFFSETS.ActivePokemon.volatiles;
     return this.data.getUint8(off + (OFFSETS.Volatiles.toxic >> 3)) >> 3;
@@ -681,14 +681,17 @@ export class Pokemon implements Gen1.Pokemon {
        (+!!volatiles.charging << 4) | (+!!volatiles.binding << 5) |
        (+!!volatiles.invulnerable << 6) | (+!!volatiles.confusion << 7));
 
+    const toxic =
+      pokemon.status === 'tox' || (pokemon.status !== 'psn' && !!pokemon.statusData.toxic);
     data.setUint8(off + (Pokemon.Volatiles.Mist >> 3),
       +!!volatiles.mist | (+!!volatiles.focusenergy << 1) |
        (+!!volatiles.substitute << 2) | (+!!volatiles.recharging << 3) |
        (+!!volatiles.rage << 4) | (+!!volatiles.leechseed << 5) |
-       (+!!pokemon.statusData.toxic << 6) | (+!!volatiles.lightscreen << 7));
+       (+toxic << 6) | (+!!volatiles.lightscreen << 7));
 
     const confusion = volatiles.confusion?.duration ?? 0;
-    const attacks = volatiles.binding?.duration ??
+    const attacks = volatiles.bide?.duration ??
+      volatiles.binding?.duration ??
       volatiles.thrashing?.duration ?? 0;
     data.setUint8(off + (Pokemon.Volatiles.Reflect >> 3),
       +!!volatiles.reflect | (+!!volatiles.transform << 1) |

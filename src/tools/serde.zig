@@ -125,6 +125,7 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
                 .Thrashing = true,
                 .Confusion = true,
                 .Substitute = true,
+                .Toxic = true,
                 .LightScreen = true,
                 .attacks = 3,
                 .state = 235,
@@ -141,7 +142,7 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
                 .{ .id = .HornDrill, .pp = 7 },
             },
         },
-        .order = .{ 1, 3, 2, 4, 5, 6 },
+        .order = .{ 1, 3, 4, 2, 5, 6 },
         .last_selected_move = .JumpKick,
         .last_used_move = .SpikeCannon,
     }, .{
@@ -154,6 +155,7 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
                 .{ .id = .Strength, .pp = 9 },
             },
             .hp = 230,
+            .status = 8,
             .species = .Scyther,
             .types = .{ .type1 = .Bug, .type2 = .Flying },
         }, .{
@@ -219,7 +221,7 @@ const GEN1: pkmn.gen1.Battle(pkmn.gen1.PRNG) = .{
             .types = .{ .type1 = .Water, .type2 = .Water },
             .volatiles = .{
                 .Bide = true,
-                .Binding = true,
+                .Toxic = true,
                 .Transform = true,
                 .attacks = 2,
                 .state = 100,
