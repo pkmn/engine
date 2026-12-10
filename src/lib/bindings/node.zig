@@ -64,6 +64,10 @@ fn update(gen: anytype) c.napi_callback {
             const c1: pkmn.Choice = @fromBackingInt(js.Number.get(env, argv[1], u8));
             const c2: pkmn.Choice = @fromBackingInt(js.Number.get(env, argv[2], u8));
 
+            if (!pkmn.options.log) {
+                const result = battle.update(c1, c2, &gen.NULL) catch unreachable;
+                return js.Number.init(env, @backingInt(result));
+            }
             var vtype: c.napi_valuetype = undefined;
             assert(c.napi_typeof(env, argv[3], &vtype) == c.napi_ok);
             const result = switch (vtype) {

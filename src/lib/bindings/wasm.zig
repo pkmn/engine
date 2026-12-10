@@ -17,6 +17,7 @@ pub fn gen(comptime num: comptime_int) type {
             c2: pkmn.Choice,
             options_: ?[*]u8,
         ) callconv(.c) pkmn.Result {
+            if (!pkmn.options.log) return battle.update(c1, c2, &g.NULL) catch unreachable;
             return (if (options_) |o| result: {
                 const buf = @as([*]u8, @ptrCast(o))[0..g.LOGS_SIZE];
                 var writer: pkmn.protocol.Writer = .{ .buffer = buf };
