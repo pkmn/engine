@@ -55,7 +55,9 @@ export class Choice {
 
   /** Encode a choice to its binary representation. */
   static encode(choice?: Choice): number {
-    return (choice ? (choice.data << 2 | Choice.Encoding[choice.type]) : 0);
+    return choice
+      ? choice.data << 2 | (choice.type === 'pass' ? 0 : choice.type === 'move' ? 1 : 2)
+      : 0;
   }
 
   /**
