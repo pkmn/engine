@@ -927,7 +927,7 @@ test "fainting (double)" {
         try t.log.expected.faint(.{ P2.ident(1), true });
 
         try expectEqual(Result{ .p1 = .Switch, .p2 = .Switch }, try t.update(move(2), move(2)));
-        try t.expectProbability(6885, 425984); // (3/4) * (255/256) * (216/256) * (1/39)
+        try t.expectProbability(442935, 27262976); // (193/256) * (255/256) * (216/256) * (1/39)
 
         try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
         try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
@@ -1743,7 +1743,7 @@ test "FreezeChance effect" {
 
     // Can't freeze a Pokémon which is already statused
     try expectEqual(Result.Default, try t.update(move(1), move(2)));
-    try t.expectProbability(47861, 10223616); // (229/256) * (209/256) * (1/39) * (1/4)
+    try t.expectProbability(1005081, 218103808); // (229/256) * (209/256) * (1/39) * (63/256)
 
     try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
     try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(2) });
@@ -1905,8 +1905,11 @@ test "Paralyze effect" {
 
     // Electric-type Pokémon can be paralyzed
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (255/256) * (3/4) * (191/256) vs. (3/4) * (191/256)
-    try if (showdown) t.expectProbability(146115, 262144) else t.expectProbability(573, 1024);
+    // (255/256) * (193/256) * (191/256) vs. (193/256) * (191/256)
+    try if (showdown)
+        t.expectProbability(9400065, 16777216)
+    else
+        t.expectProbability(36863, 65536);
 
     try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
     try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
@@ -1914,7 +1917,7 @@ test "Paralyze effect" {
 
     // Can be fully paralyzed
     try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
-    try t.expectProbability(1, 4);
+    try t.expectProbability(63, 256);
 
     try t.log.expected.move(.{ P2.ident(2), Move.Toxic, P1.ident(1) });
     try t.log.expected.fail(.{ P1.ident(1), .None });
@@ -1924,8 +1927,8 @@ test "Paralyze effect" {
 
     // Glare ignores type immunity
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (216/256) * (3/4) * (191/256) vs. (3/4) * (191/256)
-    try if (showdown) t.expectProbability(15471, 32768) else t.expectProbability(573, 1024);
+    // (216/256) * (193/256) * (191/256) vs. (193/256) * (191/256)
+    try if (showdown) t.expectProbability(995301, 2097152) else t.expectProbability(36863, 65536);
 
     try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
     try t.log.expected.move(.{ P2.ident(2), Move.ThunderWave, P1.ident(2) });
@@ -1934,7 +1937,7 @@ test "Paralyze effect" {
 
     // Thunder Wave does not ignore type immunity
     try expectEqual(Result.Default, try t.update(swtch(2), move(2)));
-    try t.expectProbability(3, 4);
+    try t.expectProbability(193, 256);
 
     try t.log.expected.move(.{ P1.ident(2), Move.Substitute, P1.ident(2) });
     try t.log.expected.start(.{ P1.ident(2), .Substitute });
@@ -1946,7 +1949,7 @@ test "Paralyze effect" {
 
     // Primary paralysis ignores Substitute
     try expectEqual(Result.Default, try t.update(move(2), move(3)));
-    try t.expectProbability(573, 1024); // (3/4) * (191/256)
+    try t.expectProbability(36863, 65536); // (193/256) * (191/256)
 
     // Paralysis lowers speed
     try expectEqual(Status.init(.PAR), t.actual.p2.stored().status);
@@ -2031,8 +2034,8 @@ test "ParalyzeChance effect" {
 
     // Paralysis lowers speed / Substitute block paralysis chance
     try expectEqual(Result.Default, try t.update(move(2), move(3)));
-    // (3/4) * (255/256) * (191/256) * (1/39)
-    try t.expectProbability(48705, 3407872);
+    // (193/256) * (255/256) * (191/256) * (1/39)
+    try t.expectProbability(3133355, 218103808);
     try expectEqual(0, t.actual.p2.get(1).status);
 
     try t.log.expected.move(.{ P2.ident(1), Move.BodySlam, P1.ident(1) });
@@ -2043,8 +2046,8 @@ test "ParalyzeChance effect" {
 
     // Doesn't work if already statused / paralysis can prevent action
     try expectEqual(Result.Default, try t.update(move(2), move(1)));
-    // (255/256) * (208/256) * (1/39) * (1/4)
-    try t.expectProbability(85, 16384);
+    // (255/256) * (208/256) * (1/39) * (63/256)
+    try t.expectProbability(5355, 1048576);
 
     try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
     try t.log.expected.move(.{ P2.ident(1), Move.Thunderbolt, P1.ident(2) });
@@ -3307,7 +3310,7 @@ test "Binding effect" {
     try t.log.expected.turn(.{6});
 
     try expectEqual(Result.Default, try t.update(move(1), swtch(3)));
-    try t.expectProbability(81, 128); // (3/4) * (216/256)
+    try t.expectProbability(5211, 8192); // (193/256) * (216/256)
 
     n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, p1_choices, choices[0..n]);
@@ -3320,7 +3323,7 @@ test "Binding effect" {
     try t.log.expected.turn(.{7});
 
     try expectEqual(Result.Default, try t.update(forced, forced));
-    try t.expectProbability(15, 32); // (3/4) * (5/8)
+    try t.expectProbability(965, 2048); // (193/256) * (5/8)
 
     n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, p1_choices, choices[0..n]);
@@ -3332,7 +3335,7 @@ test "Binding effect" {
     try t.log.expected.turn(.{8});
 
     try expectEqual(Result.Default, try t.update(forced, forced));
-    try t.expectProbability(1, 4);
+    try t.expectProbability(63, 256);
 
     n = t.battle.actual.choices(.P1, .Move, &choices);
     try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2) }, choices[0..n]);
@@ -3350,7 +3353,7 @@ test "Binding effect" {
     try t.log.expected.turn(.{9});
 
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(81, 128); // (3/4) * (216/256)
+    try t.expectProbability(5211, 8192); // (193/256) * (216/256)
 
     try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
     try t.log.expected.turn(.{10});
@@ -3683,7 +3686,7 @@ test "Thrashing effect" {
 
         // Thrashing doesn't confuse you if the user is prevented from moving
         try expectEqual(Result.Default, try t.update(move(2), forced));
-        try t.expectProbability(255, 2048); // (1/2) * (255/256) * (1/4)
+        try t.expectProbability(16065, 131072); // (1/2) * (255/256) * (63/256)
         try expect(!t.actual.p2.active.volatiles.Confusion);
 
         n = t.battle.actual.choices(.P1, .Move, &choices);
@@ -3702,11 +3705,11 @@ test "Thrashing effect" {
         try expectEqual(Result.Default, try t.update(move(2), move(1)));
 
         if (showdown) {
-            // (3/4) ** 2 * (1/2) * (255/256) ** 2 * (231/256) * (1/39)
-            try t.expectProbability(45062325, 6979321856);
+            // (3/4) * (193/256) * (1/2) * (255/256) ** 2 * (231/256) * (1/39)
+            try t.expectProbability(2899009575, 446676598784);
         } else {
-            // (3/4) ** 2 * (1/2) * (255/256) * (231/256) * (1/39)
-            try t.expectProbability(176715, 27262976);
+            // (3/4) * (193/256) * (1/2) * (255/256) * (231/256) * (1/39)
+            try t.expectProbability(11368665, 1744830464);
         }
 
         try t.verify();
@@ -4586,7 +4589,7 @@ test "Rest effect" {
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(move(2), move(1)));
-    try t.expectProbability(7139, 425984); // (242/256) * (236/256) * (1/39) * (3/4)
+    try t.expectProbability(1377827, 81788928); // (242/256) * (236/256) * (1/39) * (193/256)
     try expectEqual(Status.slf(2), t.actual.p2.get(1).status);
 
     var n = t.battle.actual.choices(.P1, .Move, &choices);
@@ -5480,7 +5483,7 @@ test "Haze effect" {
     try t.log.expected.turn(.{4});
 
     try expectEqual(Result.Default, try t.update(move(3), move(3)));
-    try t.expectProbability(63, 128); // (3/4) * (168/256)
+    try t.expectProbability(4053, 8192); // (193/256) * (168/256)
     try expectEqual(1, t.actual.p2.active.boosts.evasion());
     try expect(t.actual.p2.active.volatiles.Confusion);
     try expectEqual(3, t.actual.p2.active.volatiles.toxic);
@@ -5507,7 +5510,7 @@ test "Haze effect" {
     try t.log.expected.turn(.{5});
 
     try expectEqual(Result.Default, try t.update(move(4), move(4)));
-    try t.expectProbability(3, 1304); // (1/2) * (3/4) * (1/163)
+    try t.expectProbability(193, 83456); // (1/2) * (193/256) * (1/163)
     try expect(!t.actual.p1.active.volatiles.LeechSeed);
     try expectEqual(0, t.actual.p1.active.boosts.spe());
     try expectEqual(278, t.actual.p1.active.stats.spe);
@@ -5529,8 +5532,8 @@ test "Haze effect" {
     try t.log.expected.turn(.{6});
 
     try expectEqual(Result.Default, try t.update(move(4), move(4)));
-    // (3/4) * (1/163) * (255/256) * (211/256) * (1/39) * (26/256)
-    try t.expectProbability(53805, 5469372416);
+    // (193/256) * (1/163) * (255/256) * (211/256) * (1/39) * (26/256)
+    try t.expectProbability(3461455, 350039834624);
     try expectEqual(if (showdown) 0 else 4, t.actual.p2.active.volatiles.toxic);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Agility, P1.ident(1) });
@@ -5543,7 +5546,7 @@ test "Haze effect" {
 
     const result = Result.Default;
     try expectEqual(result, try t.update(move(2), move(4)));
-    try t.expectProbability(3, 4);
+    try t.expectProbability(193, 256);
     try expectEqual(2, t.actual.p1.active.boosts.spe());
     try expectEqual(556, t.actual.p1.active.stats.spe);
 
@@ -6607,7 +6610,7 @@ test "Transform effect" {
         try s.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try s.update(move(2), move(2)));
-        try s.expectProbability(3, 4);
+        try s.expectProbability(193, 256);
 
         try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
         try s.log.expected.activate(.{ P2.ident(1), .Splash });
@@ -6615,7 +6618,7 @@ test "Transform effect" {
         try s.log.expected.turn(.{4});
 
         try expectEqual(Result.Default, try s.update(forced, move(2)));
-        try s.expectProbability(1, 4);
+        try s.expectProbability(63, 256);
         try expect(s.actual.p1.active.volatiles.Invulnerable);
 
         try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
@@ -6628,7 +6631,7 @@ test "Transform effect" {
 
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try s.update(move(3), move(2)));
-        try s.expectProbability(3, 4);
+        try s.expectProbability(193, 256);
         try expect(s.actual.p1.active.volatiles.Invulnerable);
         try expectEqual(showdown, s.actual.p1.active.volatiles.Transform);
         try expectEqual(if (showdown) Species.Chansey else Species.Mew, s.actual.p1.active.species);
@@ -7021,7 +7024,7 @@ test "Disable + Bide bug" {
     try t.log.expected.turn(.{2});
 
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(573, 1024); // (191/256) * (3/4)
+    try t.expectProbability(36863, 65536); // (191/256) * (193/256)
     try expect(t.actual.p2.active.volatiles.Bide);
     try expectEqual(3, t.actual.p2.active.volatiles.attacks);
 
@@ -8043,7 +8046,7 @@ test "Min/max stat recalculation bug" {
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    try t.expectProbability(765, 1024); // (255/256) * (3/4)
+    try t.expectProbability(49215, 65536); // (255/256) * (193/256)
     try expectEqual(-1, t.actual.p2.active.boosts.spe());
     try expectEqual(14, t.actual.p2.active.stats.spe);
 
@@ -8093,8 +8096,8 @@ test "Min/max stat recalculation bug" {
     try t.log.expected.turn(.{7});
 
     try expectEqual(Result.Default, try t.update(move(3), move(2)));
-    // (255/256) * (191/256) * (1/39) * (77/256) * (3/4)
-    try t.expectProbability(3750285, 872415232);
+    // (255/256) * (191/256) * (1/39) * (77/256) * (193/256)
+    try t.expectProbability(241268335, 55834574848);
     try expectEqual(-4, t.actual.p2.active.boosts.spe());
     try expectEqual(7, t.actual.p2.active.stats.spe);
 
@@ -8124,7 +8127,7 @@ test "Min/max stat recalculation bug" {
     try t.log.expected.turn(.{10});
 
     try expectEqual(Result.Default, try t.update(move(2), move(1)));
-    try t.expectProbability(765, 1024); // (255/256) * (3/4)
+    try t.expectProbability(49215, 65536); // (255/256) * (193/256)
     try expectEqual(-4, t.actual.p2.active.boosts.spe());
     try expectEqual(1, t.actual.p2.active.stats.spe);
 
@@ -8139,7 +8142,7 @@ test "Min/max stat recalculation bug" {
     try t.log.expected.turn(.{11});
 
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(363, 512); // (242/256) * (3/4)
+    try t.expectProbability(23353, 32768); // (242/256) * (193/256)
     try expectEqual(-4, t.actual.p2.active.boosts.spe());
     try expectEqual(1, t.actual.p2.active.stats.spe);
 
@@ -8403,8 +8406,8 @@ test "Counter glitches" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(move(2), move(2)));
-        // (3/4) * (242/256) * (255/256) * (191/256) * (231/256) * (1/39) ** 2
-        try t.expectProbability(453784485, 1451698946048);
+        // (193/256) * (242/256) * (255/256) * (191/256) * (231/256) * (1/39) ** 2
+        try t.expectProbability(29193468535, 92908732547072);
 
         try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
         try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
@@ -8413,7 +8416,7 @@ test "Counter glitches" {
         try t.log.expected.turn(.{4});
 
         try expectEqual(Result.Default, try t.update(move(2), move(3)));
-        try t.expectProbability(255, 1024); // (1/4) * (255/256)
+        try t.expectProbability(16065, 65536); // (63/256) * (255/256)
         try t.verify();
     }
     // Desync
@@ -8459,8 +8462,8 @@ test "Counter glitches" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(move(2), move(2)));
-        // (3/4) * (242/256) * (255/256) * (191/256) * (231/256) * (1/39) ** 2
-        try t.expectProbability(453784485, 1451698946048);
+        // (193/256) * (242/256) * (255/256) * (191/256) * (231/256) * (1/39) ** 2
+        try t.expectProbability(29193468535, 92908732547072);
 
         try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
         try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
@@ -8472,8 +8475,8 @@ test "Counter glitches" {
 
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(move(1), move(3)));
-        // (1/4) * (255/256) vs. (1/4)
-        try if (showdown) t.expectProbability(255, 1024) else t.expectProbability(1, 4);
+        // (63/256) * (255/256) vs. (63/256)
+        try if (showdown) t.expectProbability(16065, 65536) else t.expectProbability(63, 256);
         try t.verify();
     }
     // Sleeping switch-in with Counter in slot 1 (smogon/pokemon-showdown#12159)
@@ -8712,8 +8715,8 @@ test "Counter glitches" {
 
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(move(1), move(3)));
-        // (1/2) * (1/2) * (1/4) * (255/256) vs. (1/2) * (1/2) * (1/4)
-        try if (showdown) t.expectProbability(255, 4096) else t.expectProbability(1, 16);
+        // (1/2) * (1/2) * (63/256) * (255/256) vs. (1/2) * (1/2) * (63/256)
+        try if (showdown) t.expectProbability(16065, 262144) else t.expectProbability(63, 1024);
         try t.verify();
     }
 }
@@ -9824,7 +9827,7 @@ test "Invulnerability glitch" {
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    try t.expectProbability(3, 4);
+    try t.expectProbability(193, 256);
 
     try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
     try t.log.expected.move(.{ P2.ident(1), Move.ThunderShock, P1.ident(1) });
@@ -9834,7 +9837,7 @@ test "Invulnerability glitch" {
 
     // After Fly is interrupted by Paralysis, Invulnerability should be preserved
     try expectEqual(Result.Default, try t.update(forced, move(2)));
-    try t.expectProbability(1, 4);
+    try t.expectProbability(63, 256);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Agility, P1.ident(1) });
     try t.log.expected.boost(.{ P1.ident(1), .Speed, 2 });
@@ -9845,7 +9848,7 @@ test "Invulnerability glitch" {
 
     // Swift should still be able to hit
     try expectEqual(Result.Default, try t.update(move(1), move(3)));
-    try t.expectProbability(211, 13312); // (3/4) * (211/256) * (1/39
+    try t.expectProbability(40723, 2555904); // (193/256) * (211/256) * (1/39)
 
     try t.log.expected.move(.{ P1.ident(1), Move.Fly, ID{} });
     try t.log.expected.laststill(.{});
@@ -9856,7 +9859,7 @@ test "Invulnerability glitch" {
     try t.log.expected.turn(.{6});
 
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    try t.expectProbability(3, 4);
+    try t.expectProbability(193, 256);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
     try t.log.expected.resisted(.{P2.ident(1)});
@@ -9870,8 +9873,8 @@ test "Invulnerability glitch" {
 
     // Successfully completing Fly removes Invulnerability
     try expectEqual(Result.Default, try t.update(forced, move(2)));
-    // (3/4) * (242/256) * (255/256) * (206/256) * (211/256) * (1/39) ** 2
-    try t.expectProbability(223523905, 725849473024);
+    // (193/256) * (242/256) * (255/256) * (206/256) * (211/256) * (1/39) ** 2
+    try t.expectProbability(43140113665, 139363098820608);
     try t.verify();
 }
 
@@ -9915,7 +9918,7 @@ test "Stat modification errors" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(move(2), move(1)));
-        try t.expectProbability(765, 1024); // (3/4) * (255/256)
+        try t.expectProbability(49215, 65536); // (193/256) * (255/256)
         try expectEqual(12, t.actual.p1.active.stats.spe);
         try expectEqual(5, t.actual.p2.active.stats.spe);
 
@@ -9927,7 +9930,7 @@ test "Stat modification errors" {
         try t.log.expected.turn(.{4});
 
         try expectEqual(Result.Default, try t.update(move(2), move(1)));
-        try t.expectProbability(765, 1024); // (3/4) * (255/256)
+        try t.expectProbability(49215, 65536); // (193/256) * (255/256)
         try expectEqual(12, t.actual.p1.active.stats.spe);
         try expectEqual(1, t.actual.p2.active.stats.spe);
 
@@ -9974,7 +9977,7 @@ test "Stat modification errors" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(move(1), move(2)));
-        try t.expectProbability(765, 1024); // (3/4) * (255/256)
+        try t.expectProbability(49215, 65536); // (193/256) * (255/256)
         try expectEqual(9, t.actual.p1.active.stats.spe);
         try expectEqual(8, t.actual.p2.active.stats.spe);
 
@@ -9984,7 +9987,7 @@ test "Stat modification errors" {
         try t.log.expected.turn(.{4});
 
         try expectEqual(Result.Default, try t.update(move(1), move(2)));
-        try t.expectProbability(255, 1024); // (1/4) * (255/256)
+        try t.expectProbability(16065, 65536); // (63/256) * (255/256)
         try expectEqual(2, t.actual.p1.active.stats.spe);
         try expectEqual(8, t.actual.p2.active.stats.spe);
 
@@ -9994,7 +9997,7 @@ test "Stat modification errors" {
         try t.log.expected.turn(.{5});
 
         try expectEqual(Result.Default, try t.update(move(1), move(3)));
-        try t.expectProbability(121, 512); // (242/256) * (1/4)
+        try t.expectProbability(7623, 32768); // (242/256) * (63/256)
         try expectEqual(23, t.actual.p1.active.stats.spe);
         try expectEqual(8, t.actual.p2.active.stats.spe);
 
@@ -10519,7 +10522,7 @@ test "Rage stat modification error bug" {
     try t.log.expected.turn(.{2});
 
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(109443, 262144); // (191/256) ** 2 (3/4)
+    try t.expectProbability(7040833, 16777216); // (191/256) ** 2 * (193/256)
     try expectEqual(74, t.actual.p1.active.stats.spe);
     try expectEqual(44, t.actual.p2.active.stats.spe);
 
@@ -10533,8 +10536,8 @@ test "Rage stat modification error bug" {
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    // (3/4) ** 2 * (255/256) ** 2 * (206/256) * (1/39)
-    try t.expectProbability(20092725, 1744830464);
+    // (193/256) ** 2 * (255/256) ** 2 * (206/256) * (1/39)
+    try t.expectProbability(83159323725, 7146825580544);
     try expectEqual(74, t.actual.p1.active.stats.spe);
     try expectEqual(if (showdown) 44 else 11, t.actual.p2.active.stats.spe);
 
@@ -11191,8 +11194,8 @@ test "MIN_CHANCE" {
     try t.log.expected.turn(.{2});
 
     try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (1/2) * (3/4) * (255/256) * (1/2) * (3/4) * (255/256)
-    try t.expectProbability(585225, 4194304);
+    // (1/2) * (193/256) * (255/256) * (1/2) * (193/256) * (255/256)
+    try t.expectProbability(2422116225, 17179869184);
 
     try t.log.expected.activate(.{ P1.ident(1), .Confusion });
     try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
@@ -11207,8 +11210,9 @@ test "MIN_CHANCE" {
     try t.log.expected.turn(.{3});
 
     try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    // (1/2) * ((1/2) * (3/4) * (1/163) * (216/256) * (213/256) * (1/39) * (179/256)) ** 2 * (3/4)
-    try t.expectProbability(3179172198123, 10110943703216766844928);
+    // (1/2) * ((1/2) * (193/256) * (1/163) * (216/256) * (213/256) * (1/39) * (179/256)) ** 2 *
+    // (3/4)
+    try t.expectProbability(13157887245320403, 41414425408375876996825088);
 
     try t.verify();
 }

@@ -300,7 +300,7 @@ pub fn Chance(comptime Rational: type) type {
         pub fn paralyzed(self: *Self, player: Player, par: bool) Error!void {
             if (!enabled) return;
 
-            try self.probability.update(@as(u8, if (par) 1 else 3), 4);
+            try self.probability.update(@as(u8, if (par) 63 else 193), 256);
             self.actions.get(player).paralyzed = if (par) .true else .false;
         }
 
@@ -539,13 +539,13 @@ test "Chance.paralyzed" {
     var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
 
     try chance.paralyzed(.P1, false);
-    try expectProbability(&chance.probability, 3, 4);
+    try expectProbability(&chance.probability, 193, 256);
     try expectValue(Optional(bool).false, chance.actions.p1.paralyzed);
 
     chance.reset();
 
     try chance.paralyzed(.P2, true);
-    try expectProbability(&chance.probability, 1, 4);
+    try expectProbability(&chance.probability, 63, 256);
     try expectValue(Optional(bool).true, chance.actions.p2.paralyzed);
 }
 
