@@ -104,8 +104,9 @@ fn extractMemcpySize(memcpy_call: []const u8) ?u32 {
     const call_args = (cut(memcpy_call, "(") orelse return null)[1];
     var level: u32 = 0;
     var arg_count: u32 = 0;
+    var size_start: usize = 0;
 
-    const args_after_size = for (call_args, 0..) |c, i| {
+    const size_arg = for (call_args, 0..) |c, i| {
         switch (c) {
             '(' => level += 1,
             ')' => level -= 1,
@@ -113,15 +114,15 @@ fn extractMemcpySize(memcpy_call: []const u8) ?u32 {
                 if (level > 0) continue;
                 arg_count += 1;
                 if (!std.mem.startsWith(u8, call_args[i..], ", ")) return null;
-                if (arg_count == 2) break call_args[i + 2 ..];
+                if (arg_count == 2) size_start = i + 2;
+                if (arg_count == 3) break call_args[size_start..i];
             },
             else => {},
         }
     } else return null;
 
-    const size_arg = (cut(args_after_size, ",") orelse return null)[0];
-
-    const size_value = (cut(size_arg, " ") orelse return null)[1];
+    const space = std.mem.lastIndexOfScalar(u8, size_arg, ' ') orelse return null;
+    const size_value = size_arg[space + 1 ..];
 
     // Runtime-known memcpy size, assume that's OK.
     if (std.mem.startsWith(u8, size_value, "%")) return 0;
