@@ -359,7 +359,7 @@ On the VM, install dependencies:
 sudo apt update
 sudo apt --assume-yes install git cpuset
 # Shallow clone the pkmn engine code
-git clone -–depth 1 https://github.com/pkmn/engine.git
+git clone --depth 1 https://github.com/pkmn/engine.git
 cd engine
 # Set up Node
 curl -fsSL https://raw.githubusercontent.com/tj/n/master/bin/n | sudo bash -s lts
