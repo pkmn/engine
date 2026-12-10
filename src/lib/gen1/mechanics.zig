@@ -2027,7 +2027,6 @@ pub const Effects = struct {
         var side = battle.side(player);
         var foe = battle.foe(player);
 
-        const side_stored = side.stored();
         var foe_stored = foe.stored();
 
         const player_ident = battle.active(player);
@@ -2036,8 +2035,17 @@ pub const Effects = struct {
         side.active.boosts = .{};
         foe.active.boosts = .{};
 
-        side.active.stats = side_stored.stats;
-        foe.active.stats = foe_stored.stats;
+        const side_unmodified = unmodifiedStats(battle, side);
+        side.active.stats.atk = side_unmodified.atk;
+        side.active.stats.def = side_unmodified.def;
+        side.active.stats.spe = side_unmodified.spe;
+        side.active.stats.spc = side_unmodified.spc;
+
+        const foe_unmodified = unmodifiedStats(battle, foe);
+        foe.active.stats.atk = foe_unmodified.atk;
+        foe.active.stats.def = foe_unmodified.def;
+        foe.active.stats.spe = foe_unmodified.spe;
+        foe.active.stats.spc = foe_unmodified.spc;
 
         try log.activate(.{ player_ident, .Haze });
         try log.clearallboost(.{});

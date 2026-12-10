@@ -704,10 +704,8 @@ the correct control flow):
   Showdown simulator to crash due to defensive safety checks that don't exist on the cartridge (the
   engine does not replicate this crash guard, which affects
   [`MAX_LOGS`](../../../docs/PROTOCOL.md#generation-i) in `-Dshowdown` mode).
-- **Transform**: Transform has a bad interaction with Pokémon Showdown's buggy Haze implementation,
-  as Haze on Pokémon Showdown doesn't copy unmodified stats, leaving the Transformed Pokémon with
-  incorrect stats. Furthermore, when transforming and using Mirror Move / Metronome, Pokémon
-  Showdown skips incrementing PP for [slots that were empty before
+- **Transform**: When transforming and using Mirror Move / Metronome, Pokémon Showdown skips
+  incrementing PP for [slots that were empty before
   Transform](https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error).
 
 Importantly, Pokémon Showdown's **speed tie RNG mechanics are unimplementable** in the pkmn engine

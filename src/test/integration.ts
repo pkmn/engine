@@ -595,13 +595,6 @@ function validate(prng: PRNG, moves: Set<ID>, used: RunnerOptions['usage']) {
   const transform = moves.has('transform' as ID);
   const substitute = moves.has('substitute' as ID);
   const disable = moves.has('disable' as ID);
-  // Transform + Haze cannot be used together, so if teams have been generated
-  // where both moves are present we simply choose one at random to consider
-  // having been "used" and return true to retry
-  if (transform && moves.has('haze' as ID)) {
-    used.move(prng.sample(['transform', 'haze']) as ID);
-    return true;
-  }
   // Pokémon Showdown separately saves Binding move damage instead of using the
   // battle's last damage, which only matters because Leech Seed erroneously
   // overwrites last damage on Pokémon Showdown (which also tramples the damage
@@ -646,7 +639,7 @@ function validate(prng: PRNG, moves: Set<ID>, used: RunnerOptions['usage']) {
 }
 
 const METRONOME = [
-  ...BINDING, 'mirrormove', 'transform', 'disable', 'mimic', 'substitute', 'haze', 'bide',
+  ...BINDING, 'mirrormove', 'transform', 'disable', 'mimic', 'substitute', 'bide',
 ];
 
 // Metronome needs special treatment because it can theoretically proc any

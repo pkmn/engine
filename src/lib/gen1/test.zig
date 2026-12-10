@@ -5303,6 +5303,109 @@ test "Haze effect" {
     try expectEqual(556, t.actual.p1.active.stats.spe);
 
     try t.verify();
+
+    // Haze restores a Transformed Pokémon's atk/def/spe/spc to the transformed target's
+    // unmodified stats (even if the target switched out), while preserving its own max HP.
+    {
+        const TIE_1 = MIN;
+        const TIE_2 = MAX;
+        var s = Test(.{ TIE_2, TIE_1 }).init(
+            &.{.{ .species = .Ditto, .moves = &.{.Transform} }},
+            &.{
+                .{ .species = .Articuno, .moves = &.{ .Agility, .Haze, .Splash } },
+                .{ .species = .Mew, .moves = &.{.Haze} },
+            },
+        );
+        defer s.deinit();
+
+        const hp = s.expected.p1.get(1).stats.hp;
+        const expected = s.expected.p2.get(1).stats;
+
+        // Articuno boosts Speed and Ditto transforms into it
+        try s.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
+        try s.log.expected.boost(.{ P2.ident(1), .Speed, 2 });
+        try s.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        try s.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(1, 1);
+
+        // Target uses Haze on Transformed Ditto
+        try s.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Haze });
+        try s.log.expected.clearallboost(.{});
+        try s.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try s.log.expected.activate(.{ P1.ident(1), .Splash });
+        try s.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try s.update(move(3), move(2)));
+        try s.expectProbability(1, 2);
+        try expectEqual(data.Stats(u16){
+            .hp = hp,
+            .atk = expected.atk,
+            .def = expected.def,
+            .spe = expected.spe,
+            .spc = expected.spc,
+        }, s.actual.p1.active.stats);
+
+        // Transformed Ditto boosts Speed
+        try s.log.expected.move(.{ P1.ident(1), Move.Agility, P1.ident(1) });
+        try s.log.expected.boost(.{ P1.ident(1), .Speed, 2 });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(3)));
+        try s.expectProbability(1, 2);
+
+        // Transformed Ditto uses Haze itself
+        try s.log.expected.move(.{ P1.ident(1), Move.Haze, P1.ident(1) });
+        try s.log.expected.activate(.{ P1.ident(1), .Haze });
+        try s.log.expected.clearallboost(.{});
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try s.update(move(2), move(3)));
+        try s.expectProbability(1, 1);
+        try expectEqual(data.Stats(u16){
+            .hp = hp,
+            .atk = expected.atk,
+            .def = expected.def,
+            .spe = expected.spe,
+            .spc = expected.spc,
+        }, s.actual.p1.active.stats);
+
+        // Articuno switches to Mew while Ditto boosts Speed
+        try s.log.expected.switched(.{ P2.ident(2), s.expected.p2.get(2) });
+        try s.log.expected.move(.{ P1.ident(1), Move.Agility, P1.ident(1) });
+        try s.log.expected.boost(.{ P1.ident(1), .Speed, 2 });
+        try s.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try s.update(move(1), swtch(2)));
+        try s.expectProbability(1, 1);
+
+        // Mew uses Haze after Articuno switched out; Ditto restores Articuno's unmodified stats
+        try s.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try s.log.expected.activate(.{ P1.ident(1), .Splash });
+        try s.log.expected.move(.{ P2.ident(2), Move.Haze, P2.ident(2) });
+        try s.log.expected.activate(.{ P2.ident(2), .Haze });
+        try s.log.expected.clearallboost(.{});
+        try s.log.expected.turn(.{7});
+
+        try expectEqual(Result.Default, try s.update(move(3), move(1)));
+        try s.expectProbability(1, 1);
+        try expectEqual(data.Stats(u16){
+            .hp = hp,
+            .atk = expected.atk,
+            .def = expected.def,
+            .spe = expected.spe,
+            .spc = expected.spc,
+        }, s.actual.p1.active.stats);
+
+        try s.verify();
+    }
 }
 
 // Move.Bide

@@ -3977,6 +3977,74 @@ describe('Gen 1', () => {
       '|-damage|p2a: Exeggutor|107/393 brn|[from] brn',
       '|turn|7',
     ]);
+
+    // Transform + Haze
+    {
+      const b = startBattle([TIE(2), TIE(1)], [
+        {species: 'Ditto', evs, moves: ['Transform']},
+      ], [
+        {species: 'Articuno', evs, moves: ['Agility', 'Haze', 'Splash']},
+        {species: 'Mew', evs, moves: ['Haze']},
+      ]);
+
+      const expected = {...b.p2.pokemon[0].storedStats};
+
+      // Articuno boosts Speed and Ditto transforms into it
+      b.makeChoices('move 1', 'move 1');
+
+      // Target uses Haze on Transformed Ditto
+      b.makeChoices('move 3', 'move 2');
+      expect(b.p1.pokemon[0].modifiedStats).toEqual(expected);
+
+      // Transformed Ditto boosts Speed
+      b.makeChoices('move 1', 'move 3');
+
+      // Transformed Ditto uses Haze itself
+      b.makeChoices('move 2', 'move 3');
+      expect(b.p1.pokemon[0].modifiedStats).toEqual(expected);
+
+      // Articuno switches to Mew while Ditto boosts Speed
+      b.makeChoices('move 1', 'switch 2');
+
+      // Mew uses Haze after Articuno switched out: Ditto still restores Articuno's unmodified stats
+      b.makeChoices('move 3', 'move 1');
+      expect(b.p1.pokemon[0].modifiedStats).toEqual(expected);
+
+      verify(b, [
+        '|move|p2a: Articuno|Agility|p2a: Articuno',
+        '|-boost|p2a: Articuno|spe|2',
+        '|move|p1a: Ditto|Transform|p2a: Articuno',
+        '|-transform|p1a: Ditto|p2a: Articuno',
+        '|turn|2',
+        '|move|p2a: Articuno|Haze|p2a: Articuno',
+        '|-activate|p2a: Articuno|move: Haze',
+        '|-clearallboost|[silent]',
+        '|move|p1a: Ditto|Splash|p1a: Ditto',
+        '|-nothing',
+        '|turn|3',
+        '|move|p1a: Ditto|Agility|p1a: Ditto',
+        '|-boost|p1a: Ditto|spe|2',
+        '|move|p2a: Articuno|Splash|p2a: Articuno',
+        '|-nothing',
+        '|turn|4',
+        '|move|p1a: Ditto|Haze|p1a: Ditto',
+        '|-activate|p1a: Ditto|move: Haze',
+        '|-clearallboost|[silent]',
+        '|move|p2a: Articuno|Splash|p2a: Articuno',
+        '|-nothing',
+        '|turn|5',
+        '|switch|p2a: Mew|Mew|403/403',
+        '|move|p1a: Ditto|Agility|p1a: Ditto',
+        '|-boost|p1a: Ditto|spe|2',
+        '|turn|6',
+        '|move|p1a: Ditto|Splash|p1a: Ditto',
+        '|-nothing',
+        '|move|p2a: Mew|Haze|p2a: Mew',
+        '|-activate|p2a: Mew|move: Haze',
+        '|-clearallboost|[silent]',
+        '|turn|7',
+      ]);
+    }
   });
 
   test('Bide effect', () => {
