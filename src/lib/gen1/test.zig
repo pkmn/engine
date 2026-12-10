@@ -1177,6 +1177,25 @@ test "FocusEnergy effect" {
     // Crit once Haze removes Focus Energy
     try expectEqual(Result.Default, try t.update(move(2), move(1)));
     try t.expectProbability(935, 425984); // (255/256) * (22/256) * (1/39)
+
+    try t.log.expected.move(.{ P1.ident(1), Move.FocusEnergy, P1.ident(1) });
+    try t.log.expected.start(.{ P1.ident(1), .FocusEnergy });
+    try t.log.expected.move(.{ P2.ident(1), Move.DoubleTeam, P2.ident(1) });
+    try t.log.expected.boost(.{ P2.ident(1), .Evasion, 1 });
+    try t.log.expected.turn(.{5});
+
+    try expectEqual(Result.Default, try t.update(move(1), move(1)));
+    try t.expectProbability(1, 1);
+
+    try t.log.expected.move(.{ P1.ident(1), Move.FocusEnergy, P1.ident(1) });
+    if (!showdown) try t.log.expected.fail(.{ P1.ident(1), .None });
+    try t.log.expected.move(.{ P2.ident(1), Move.DoubleTeam, P2.ident(1) });
+    try t.log.expected.boost(.{ P2.ident(1), .Evasion, 1 });
+    try t.log.expected.turn(.{6});
+
+    // Using Focus Energy again fails on cartridge (silently does nothing on Showdown)
+    try expectEqual(Result.Default, try t.update(move(1), move(1)));
+    try t.expectProbability(1, 1);
     try t.verify();
 }
 
@@ -2177,6 +2196,7 @@ test "Confusion effect" {
     t.expected.p2.get(1).hp -= 37;
     try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Confusion });
     try t.log.expected.move(.{ P1.ident(1), Move.ConfuseRay, P2.ident(1) });
+    if (!showdown) try t.log.expected.fail(.{ P2.ident(1), .None });
     try t.log.expected.turn(.{5});
 
     // Can't confuse a Pokémon that already has a confusion
@@ -2285,6 +2305,49 @@ test "ConfusionChance effect" {
     try expect(!t.actual.p2.active.volatiles.Confusion);
 
     try t.verify();
+
+    // ConfusionChance does not emit |-fail| when target is already confused
+    {
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, PROC, CFZ_2, CFZ_CAN,
+                HIT, ~CRIT, MIN_DMG, PROC,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, PROC, CFZ_2, CFZ_CAN,
+                ~CRIT, MIN_DMG, HIT, PROC,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Venomoth, .moves = &.{.Psybeam} }},
+            &.{.{ .species = .Jolteon, .moves = &.{.Agility} }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
+        try s.log.expected.boost(.{ P2.ident(1), .Speed, 2 });
+        try s.log.expected.move(.{ P1.ident(1), Move.Psybeam, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 41;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.start(.{ P2.ident(1), .Confusion });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(448375, 218103808); // (255/256) * (211/256) * (1/39) * (25/256)
+
+        try s.log.expected.activate(.{ P2.ident(1), .Confusion });
+        try s.log.expected.move(.{ P2.ident(1), Move.Agility, P2.ident(1) });
+        try s.log.expected.boost(.{ P2.ident(1), .Speed, 2 });
+        try s.log.expected.move(.{ P1.ident(1), Move.Psybeam, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 41;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        // (1/2) * (255/256) * (211/256) * (1/39) * (25/256)
+        try s.expectProbability(448375, 436207616);
+        try s.verify();
+    }
 }
 
 // Move.{Bite,BoneClub,HyperFang}: FlinchChance1
@@ -4104,6 +4167,34 @@ test "Mist effect" {
     try expectEqual(-1, t.actual.p1.active.boosts.atk());
 
     try t.verify();
+
+    // Using Mist again fails on cartridge (silently does nothing on Showdown)
+    {
+        var s = Test(.{}).init(
+            &.{.{ .species = .Articuno, .moves = &.{.Mist} }},
+            &.{.{ .species = .Vaporeon, .moves = &.{.Splash} }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Mist, P1.ident(1) });
+        try s.log.expected.start(.{ P1.ident(1), .Mist });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(1, 1);
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Mist, P1.ident(1) });
+        if (!showdown) try s.log.expected.fail(.{ P1.ident(1), .None });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try s.expectProbability(1, 1);
+        try s.verify();
+    }
 }
 
 // Move.HyperBeam

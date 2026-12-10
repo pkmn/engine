@@ -879,6 +879,10 @@ describe('Gen 1', () => {
     battle.makeChoices('move 2', 'move 1');
     expect(battle.p2.pokemon[0].hp).toEqual(p2hp -= 115);
 
+    battle.makeChoices('move 1', 'move 1');
+    // Using Focus Energy again silently does nothing on Showdown (emits |-fail| on cartridge)
+    battle.makeChoices('move 1', 'move 1');
+
     verify(battle, [
       '|move|p1a: Machoke|Focus Energy|p1a: Machoke',
       '|-start|p1a: Machoke|move: Focus Energy',
@@ -898,6 +902,15 @@ describe('Gen 1', () => {
       '|move|p2a: Koffing|Double Team|p2a: Koffing',
       '|-boost|p2a: Koffing|evasion|1',
       '|turn|4',
+      '|move|p1a: Machoke|Focus Energy|p1a: Machoke',
+      '|-start|p1a: Machoke|move: Focus Energy',
+      '|move|p2a: Koffing|Double Team|p2a: Koffing',
+      '|-boost|p2a: Koffing|evasion|1',
+      '|turn|5',
+      '|move|p1a: Machoke|Focus Energy|p1a: Machoke',
+      '|move|p2a: Koffing|Double Team|p2a: Koffing',
+      '|-boost|p2a: Koffing|evasion|1',
+      '|turn|6',
     ]);
   });
 
@@ -1733,6 +1746,37 @@ describe('Gen 1', () => {
       '|-damage|p2a: Jolteon|201/333',
       '|turn|5',
     ]);
+
+    // ConfusionChance does not emit |-fail| when target is already confused
+    {
+      const proc = SECONDARY(ranged(25, 256) - 1);
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG, proc, CFZ(2), CFZ_CAN,
+        HIT, NO_CRIT, MIN_DMG, proc,
+      ], [
+        {species: 'Venomoth', evs, moves: ['Psybeam']},
+      ], [
+        {species: 'Jolteon', evs, moves: ['Agility']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 1', 'move 1');
+
+      verify(b, [
+        '|move|p2a: Jolteon|Agility|p2a: Jolteon',
+        '|-boost|p2a: Jolteon|spe|2',
+        '|move|p1a: Venomoth|Psybeam|p2a: Jolteon',
+        '|-damage|p2a: Jolteon|292/333',
+        '|-start|p2a: Jolteon|confusion',
+        '|turn|2',
+        '|-activate|p2a: Jolteon|confusion',
+        '|move|p2a: Jolteon|Agility|p2a: Jolteon',
+        '|-boost|p2a: Jolteon|spe|2',
+        '|move|p1a: Venomoth|Psybeam|p2a: Jolteon',
+        '|-damage|p2a: Jolteon|251/333',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('FlinchChance effect', () => {
@@ -3050,6 +3094,30 @@ describe('Gen 1', () => {
       '|-unboost|p1a: Articuno|atk|1',
       '|turn|5',
     ]);
+
+    // Using Mist again silently does nothing on Showdown (emits |-fail| on cartridge)
+    {
+      const b = startBattle([], [
+        {species: 'Articuno', evs, moves: ['Mist']},
+      ], [
+        {species: 'Vaporeon', evs, moves: ['Splash']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 1', 'move 1');
+
+      verify(b, [
+        '|move|p1a: Articuno|Mist|p1a: Articuno',
+        '|-start|p1a: Articuno|Mist',
+        '|move|p2a: Vaporeon|Splash|p2a: Vaporeon',
+        '|-nothing',
+        '|turn|2',
+        '|move|p1a: Articuno|Mist|p1a: Articuno',
+        '|move|p2a: Vaporeon|Splash|p2a: Vaporeon',
+        '|-nothing',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('HyperBeam effect', () => {

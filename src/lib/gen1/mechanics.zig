@@ -1920,7 +1920,12 @@ pub const Effects = struct {
             }
         }
 
-        if (foe.active.volatiles.Confusion) return;
+        if (foe.active.volatiles.Confusion) {
+            if (!showdown and move.effect == .Confusion) {
+                try options.log.fail(.{ battle.active(player.foe()), .None });
+            }
+            return;
+        }
         foe.active.volatiles.Confusion = true;
 
         foe.active.volatiles.confusion = Rolls.confusionDuration(battle, player, options);
@@ -2042,11 +2047,15 @@ pub const Effects = struct {
 
     fn focusEnergy(battle: anytype, player: Player, options: anytype) !void {
         var side = battle.side(player);
+        const ident = battle.active(player);
 
-        if (side.active.volatiles.FocusEnergy) return;
+        if (side.active.volatiles.FocusEnergy) {
+            if (!showdown) try options.log.fail(.{ ident, .None });
+            return;
+        }
         side.active.volatiles.FocusEnergy = true;
 
-        try options.log.start(.{ battle.active(player), .FocusEnergy });
+        try options.log.start(.{ ident, .FocusEnergy });
     }
 
     fn freezeChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
@@ -2224,11 +2233,15 @@ pub const Effects = struct {
 
     fn mist(battle: anytype, player: Player, options: anytype) !void {
         var side = battle.side(player);
+        const ident = battle.active(player);
 
-        if (side.active.volatiles.Mist) return;
+        if (side.active.volatiles.Mist) {
+            if (!showdown) try options.log.fail(.{ ident, .None });
+            return;
+        }
         side.active.volatiles.Mist = true;
 
-        try options.log.start(.{ battle.active(player), .Mist });
+        try options.log.start(.{ ident, .Mist });
     }
 
     fn multiHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {

@@ -642,6 +642,8 @@ only pedantic UI correctness):
 
 - **Rage**: Rage should report the `|-boost|` before the Disable `|-miss|`, not after.
 - **Haze**: Haze clears the status/volatiles in an incorrect order.
+- **Confuse Ray** / **Supersonic** / **Focus Energy** / **Mist**: should emit `|-fail|` when the
+  volatile is already active instead of doing nothing.
 - **Teleport**: Teleport should `|-fail|...|[still]` instead of doing nothing.
 - **Twineedle**: the `|-hitcount|` ("Hit 2 times") should come before the `|-status|` message, not
   after.
