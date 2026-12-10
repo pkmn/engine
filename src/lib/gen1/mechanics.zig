@@ -1691,57 +1691,55 @@ fn endTurn(battle: anytype, options: anytype) @TypeOf(options.log).Error!Result 
 }
 
 fn checkEBC(battle: anytype) bool {
-    for (battle.sides, 0..) |side, i| {
-        const foe = battle.sides[~@as(u1, @intCast(i))];
-
-        var foe_all_ghosts = true;
-        var foe_all_transform = true;
-        for (foe.order, 0..) |id, j| {
+    for (&battle.sides, 0..) |*side, i| {
+        const foe = &battle.sides[~@as(u1, @intCast(i))];
+        for (&side.order, 0..) |id, j| {
             if (id == 0) break;
-            const active = j == 0;
-            const pokemon = foe.pokemon[id - 1];
-
-            const ghost = pokemon.hp == 0 or
-                (if (active) foe.active.types else pokemon.types).includes(.Ghost);
-            foe_all_ghosts = foe_all_ghosts and ghost;
-            foe_all_transform = foe_all_transform and (pokemon.hp == 0 or transform: {
-                for (if (active) foe.active.moves else pokemon.moves) |m| {
-                    if (m.id == .None) break :transform true;
-                    if (m.id != .Transform) break :transform false;
-                }
-                break :transform true;
-            });
-        }
-
-        for (side.order, 0..) |id, j| {
-            if (id == 0) break;
-            const active = j == 0;
-            const pokemon = side.pokemon[id - 1];
-
+            const pokemon = &side.pokemon[id - 1];
             if (pokemon.hp == 0 or Status.is(pokemon.status, .FRZ)) continue;
-            const transform = foe_all_transform and transform: {
-                for (if (active) side.active.moves else pokemon.moves) |m| {
+            const moves = if (j == 0) &side.active.moves else &pokemon.moves;
+
+            const transform = transform: {
+                for (moves) |m| {
                     if (m.id == .None) break :transform true;
                     if (m.id != .Transform) break :transform false;
                 }
                 break :transform true;
             };
-            if (transform) continue;
-            const no_pp = foe_all_ghosts and no_pp: {
-                for (if (active) side.active.moves else pokemon.moves) |m| {
-                    if (m.pp != 0) break :no_pp false;
+            if (transform and foe_transform: {
+                for (&foe.order, 0..) |fid, k| {
+                    if (fid == 0) break;
+                    const fp = &foe.pokemon[fid - 1];
+                    if (fp.hp == 0) continue;
+                    for (if (k == 0) &foe.active.moves else &fp.moves) |m| {
+                        if (m.id == .None) break;
+                        if (m.id != .Transform) break :foe_transform false;
+                    }
                 }
+                break :foe_transform true;
+            }) continue;
+
+            const no_pp = no_pp: {
+                for (moves) |m| if (m.pp != 0) break :no_pp false;
                 break :no_pp true;
             };
-            if (no_pp) continue;
+            if (no_pp and foe_ghosts: {
+                for (&foe.order, 0..) |fid, k| {
+                    if (fid == 0) break;
+                    const fp = &foe.pokemon[fid - 1];
+                    if (fp.hp == 0) continue;
+                    if (!(if (k == 0) foe.active.types else fp.types).includes(.Ghost)) {
+                        break :foe_ghosts false;
+                    }
+                }
+                break :foe_ghosts true;
+            }) continue;
 
             return false;
         }
-
-        if (i == 1) return true;
     }
 
-    return false;
+    return true;
 }
 
 fn disabled(side: *Side, ident: ID, options: anytype) !bool {
