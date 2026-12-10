@@ -29,6 +29,7 @@ export class Battle implements Gen1.Battle {
   readonly data: DataView;
 
   private readonly lookup: Lookup;
+  private readonly binding?: addon.Binding;
   private readonly out: Uint8Array;
   private readonly cache: [Side?, Side?];
 
@@ -37,6 +38,7 @@ export class Battle implements Gen1.Battle {
 
     this.data = data;
     this.lookup = lookup;
+    this.binding = 'inert' in config ? undefined : addon.resolve(0, !!config.showdown);
     this.out = new Uint8Array(new ArrayBuffer(
       'inert' in config ? 0 : addon.size(0, !!config.showdown, 'choices')
     ));
@@ -52,11 +54,11 @@ export class Battle implements Gen1.Battle {
   }
 
   update(c1?: Choice, c2?: Choice): Result {
-    return addon.update(0, !!this.config.showdown, this.data.buffer, c1, c2, this.log?.buffer);
+    return addon.update(this.binding!, this.data.buffer, c1, c2, this.log?.buffer);
   }
 
   choices(id: Player, result: Result): Choice[] {
-    return addon.choices(0, !!this.config.showdown, this.data.buffer, id, result[id], this.out);
+    return addon.choices(this.binding!, this.data.buffer, id, result[id], this.out);
   }
 
   get sides() {

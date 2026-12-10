@@ -65,29 +65,29 @@ function addons(showdown: boolean) {
   return ADDONS;
 }
 
+export function resolve(index: number, showdown: boolean): Binding | undefined {
+  return ADDONS[+showdown]?.bindings[index];
+}
+
 export function update(
-  index: number,
-  showdown: boolean,
+  binding: Binding,
   battle: ArrayBufferLike,
   c1?: Choice,
   c2?: Choice,
   log?: ArrayBufferLike,
 ) {
-  return Result.decode(ADDONS[+showdown]!.bindings[index]
-    .update(battle, Choice.encode(c1), Choice.encode(c2), log));
+  return Result.decode(binding.update(battle, Choice.encode(c1), Choice.encode(c2), log));
 }
 
 export function choices(
-  index: number,
-  showdown: boolean,
+  binding: Binding,
   battle: ArrayBufferLike,
   player: Player,
   choice: Choice['type'],
   out: Uint8Array,
 ) {
   const request = choice[0] === 'p' ? 0 : choice[0] === 'm' ? 1 : 2;
-  const n =
-    ADDONS[+showdown]!.bindings[index].choices(battle, +(player !== 'p1'), request, out.buffer);
+  const n = binding.choices(battle, +(player !== 'p1'), request, out.buffer);
   // The top-level API signature means our hands our tied with respect to
   // writing really fast bindings here. The simplest approach would be to return
   // the ArrayBuffer the bindings populate as well as its size and only decode a
