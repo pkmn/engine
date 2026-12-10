@@ -129,7 +129,8 @@ describe('Gen 1', () => {
     // Stale post-Haze toxic counter (Volatiles.Toxic = false, toxic = 4) with regular PSN
     const haze = Buffer.from(BUFFER);
     haze[LAYOUT[0].offsets.Battle.p1 + LAYOUT[0].offsets.Side.active +
-      LAYOUT[0].offsets.ActivePokemon.volatiles + (Pokemon.Volatiles.Mist >> 3)] &= ~(1 << 6);
+      LAYOUT[0].offsets.ActivePokemon.volatiles + (Pokemon.Volatiles.Toxic >> 3)] &=
+      ~(1 << (Pokemon.Volatiles.Toxic & 7));
     const hazed = new Battle(lookup, Data.view(haze), {});
     expect(hazed.side('p1').active!.status).toBe('psn');
     expect(hazed.side('p1').active!.statusData.toxic).toBe(0);
