@@ -5810,6 +5810,104 @@ test "Bide effect" {
         try t.expectProbability(1, 2);
         try t.verify();
     }
+    // 16-bit unleash overflow (32768 * 2 wraps to 0 on cartridge, saturates on Pokémon Showdown)
+    {
+        const BIDE_2 = MIN;
+        const BIDE_3 = MAX;
+        // zig fmt: off
+        var t = Test(if (showdown) .{
+            BIDE_3, HIT, CRIT, MAX_DMG, BIDE_2,
+        } else .{
+            BIDE_3, CRIT, MAX_DMG, HIT, BIDE_2,
+        // zig fmt: on
+        }).init(
+            &.{.{ .species = .Shellder, .moves = &.{ .Substitute, .Surf, .Bide, .Splash } }},
+            &.{.{ .species = .Onix, .level = 25, .moves = &.{ .Substitute, .Bide, .Splash } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Substitute, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Substitute });
+        t.expected.p1.get(1).hp -= 65;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 18;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.move(.{ P2.ident(1), Move.Bide, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Bide });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(4), move(2)));
+        try t.expectProbability(1, 1);
+
+        // Max-roll critical Surf breaks Onix's Substitute for exactly 4096 damage
+        try t.log.expected.move(.{ P1.ident(1), Move.Surf, P2.ident(1) });
+        try t.log.expected.crit(.{P2.ident(1)});
+        try t.log.expected.supereffective(.{P2.ident(1)});
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.activate(.{ P2.ident(1), .Bide });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(move(2), forced));
+        try t.expectProbability(425, 212992); // (255/256) * (20/256) * (1/39)
+        try expectEqual(4096, t.battle.actual.last_damage);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.activate(.{ P2.ident(1), .Bide });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(move(4), forced));
+        try t.expectProbability(1, 2);
+        try expectEqual(8192, t.actual.p2.active.volatiles.state);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Bide, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Bide });
+        try t.log.expected.end(.{ P2.ident(1), .Bide });
+        try t.log.expected.end(.{ P1.ident(1), .Substitute });
+        try t.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try t.update(move(3), forced));
+        try t.expectProbability(1, 1);
+        try expectEqual(16384, t.battle.actual.last_damage);
+
+        try t.log.expected.activate(.{ P1.ident(1), .Bide });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{7});
+
+        try expectEqual(Result.Default, try t.update(forced, move(3)));
+        try t.expectProbability(1, 1);
+        try expectEqual(16384, t.actual.p1.active.volatiles.state);
+
+        // Shellder accumulates 16384 + 16384 = 32768 (0x8000) before doubling on unleash
+        try t.log.expected.end(.{ P1.ident(1), .Bide });
+        if (showdown) {
+            t.expected.p2.get(1).hp = 0;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.faint(.{ P2.ident(1), false });
+            try t.log.expected.win(.{.P1});
+            try expectEqual(Result.Win, try t.update(forced, move(3)));
+            try expectEqual(0, t.actual.p2.get(1).hp);
+        } else {
+            try t.log.expected.fail(.{ P1.ident(1), .None });
+            try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+            try t.log.expected.activate(.{ P2.ident(1), .Splash });
+            try t.log.expected.turn(.{8});
+            try expectEqual(Result.Default, try t.update(forced, move(3)));
+            try expectEqual(57, t.actual.p2.get(1).hp);
+        }
+        try t.expectProbability(1, 2);
+        try t.verify();
+    }
 }
 
 // Move.Metronome

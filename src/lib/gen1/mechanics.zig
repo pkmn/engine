@@ -648,7 +648,7 @@ fn beforeMove(
             if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
         }
 
-        battle.last_damage = volatiles.state *% 2;
+        battle.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
         volatiles.state = 0;
 
         if (battle.last_damage == 0) {

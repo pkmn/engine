@@ -4332,6 +4332,71 @@ describe('Gen 1', () => {
         '|turn|4',
       ]);
     }
+    // 16-bit unleash overflow (32768 * 2 does not wrap to 0 on Pokémon Showdown)
+    {
+      const battle = startBattle([BIDE(3), HIT, CRIT, MAX_DMG, BIDE(2)], [
+        {species: 'Shellder', evs, moves: ['Substitute', 'Surf', 'Bide', 'Splash']},
+      ], [
+        {species: 'Onix', level: 25, evs, moves: ['Substitute', 'Bide', 'Splash']},
+      ]);
+
+      let p1hp = battle.p1.pokemon[0].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
+
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 65);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 18);
+
+      battle.makeChoices('move 4', 'move 2');
+      battle.makeChoices('move 2', 'move 1');
+      expect(battle.lastDamage).toBe(4096);
+
+      battle.makeChoices('move 4', 'move 1');
+      battle.makeChoices('move 3', 'move 1');
+      expect(battle.lastDamage).toBe(16384);
+
+      battle.makeChoices('move 1', 'move 3');
+      battle.makeChoices('move 1', 'move 3');
+      expect(battle.p2.pokemon[0].hp).toBe(0);
+
+      verify(battle, [
+        '|move|p1a: Shellder|Substitute|p1a: Shellder',
+        '|-start|p1a: Shellder|Substitute',
+        '|-damage|p1a: Shellder|198/263',
+        '|move|p2a: Onix|Substitute|p2a: Onix',
+        '|-start|p2a: Onix|Substitute',
+        '|-damage|p2a: Onix|57/75',
+        '|turn|2',
+        '|move|p1a: Shellder|Splash|p1a: Shellder',
+        '|-nothing',
+        '|move|p2a: Onix|Bide|p2a: Onix',
+        '|-start|p2a: Onix|Bide',
+        '|turn|3',
+        '|move|p1a: Shellder|Surf|p2a: Onix',
+        '|-crit|p2a: Onix',
+        '|-supereffective|p2a: Onix',
+        '|-end|p2a: Onix|Substitute',
+        '|-activate|p2a: Onix|Bide',
+        '|turn|4',
+        '|move|p1a: Shellder|Splash|p1a: Shellder',
+        '|-nothing',
+        '|-activate|p2a: Onix|Bide',
+        '|turn|5',
+        '|move|p1a: Shellder|Bide|p1a: Shellder',
+        '|-start|p1a: Shellder|Bide',
+        '|-end|p2a: Onix|Bide',
+        '|-end|p1a: Shellder|Substitute',
+        '|turn|6',
+        '|-activate|p1a: Shellder|Bide',
+        '|move|p2a: Onix|Splash|p2a: Onix',
+        '|-nothing',
+        '|turn|7',
+        '|-end|p1a: Shellder|Bide',
+        '|-damage|p2a: Onix|0 fnt',
+        '|faint|p2a: Onix',
+        '|win|Player 1',
+      ]);
+    }
   });
 
   test('Metronome effect', () => {
