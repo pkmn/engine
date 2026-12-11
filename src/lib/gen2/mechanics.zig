@@ -39,8 +39,17 @@ const Types = data.Types;
 const Volatiles = data.Volatiles;
 const Weather = data.Weather;
 
+fn q16(comptime ratios: [13][2]u32) [13]u32 {
+    var mults: [13]u32 = undefined;
+    for (ratios, 0..) |r, i| mults[i] = ((r[0] << 16) + r[1] - 1) / r[1];
+    return mults;
+}
+
+// Fixed-point Q16 ceil multipliers for Gen 2's stage ratios;
+// STAT_BOOSTS is exact for 0..=2856 (inputs 0..=999) and
+// ACCURACY_BOOSTS is exact for 0..=1292 (inputs 0..=765).
 // zig fmt: off
-const STAT_BOOSTS = &[_][2]u8{
+const STAT_BOOSTS = q16(.{
     .{ 25, 100 }, // -6
     .{ 28, 100 }, // -5
     .{ 33, 100 }, // -4
@@ -54,9 +63,9 @@ const STAT_BOOSTS = &[_][2]u8{
     .{  3,   1 }, // +4
     .{ 35,  10 }, // +5
     .{  4,   1 }, // +6
-};
+});
 
-const ACCURACY_BOOSTS = &[_][2]u8{
+const ACCURACY_BOOSTS = q16(.{
     .{  33, 100 }, // -6
     .{  36, 100 }, // -5
     .{  43, 100 }, // -4
@@ -70,7 +79,7 @@ const ACCURACY_BOOSTS = &[_][2]u8{
     .{ 233, 100 }, // +4
     .{ 133,  50 }, // +5
     .{   3,   1 }, // +6
-};
+});
 
 const CRITICAL_HITS = &[_]u8{
     256 / 15, //  0
@@ -758,15 +767,15 @@ pub fn checkHit(
         return;
     }
 
-    var accuracy: u16 = state.accuracy;
+    var accuracy: u32 = state.accuracy;
     assert(accuracy > 0);
     if (foe.active.boosts.evasion <= side.active.boosts.accuracy or
         !foe.active.volatiles.Foresight)
     {
         var boost = ACCURACY_BOOSTS[@as(u4, @intCast(@as(i8, side.active.boosts.accuracy) + 6))];
-        accuracy = accuracy * boost[0] / boost[1];
+        accuracy = (accuracy * boost) >> 16;
         boost = ACCURACY_BOOSTS[@as(u4, @intCast(@as(i8, -foe.active.boosts.evasion) + 6))];
-        accuracy = accuracy * boost[0] / boost[1];
+        accuracy = (accuracy * boost) >> 16;
         accuracy = @min(255, @max(1, accuracy));
     }
 
@@ -2750,8 +2759,9 @@ fn recomputeStats(battle: anytype, side: *Side) void {
     const stats = unmodifiedStats(battle, side);
     inline for (STATS) |s| {
         const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, @field(side.active.boosts, s)) + 6))];
-        const val = @field(stats, s) * mod[0] / mod[1];
-        @field(side.active.stats, s) = @max(1, @min(MAX_STAT_VALUE, val));
+        const stat: u32 = @field(stats, s);
+        const val = (stat * mod) >> 16;
+        @field(side.active.stats, s) = @intCast(@max(1, @min(MAX_STAT_VALUE, val)));
     }
 }
 
@@ -2773,8 +2783,8 @@ fn boostStat(
 ) !void {
     @field(boosts, s) = @intCast(@min(6, @as(i8, @field(boosts, s)) + n));
     const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, @field(boosts, s)) + 6))];
-    const stat = @field(unmodifiedStats(battle, side), s);
-    @field(stats, s) = @min(MAX_STAT_VALUE, stat * mod[0] / mod[1]);
+    const stat: u32 = @field(unmodifiedStats(battle, side), s);
+    @field(stats, s) = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
     if (comptime std.mem.eql(u8, s, "atk")) {
         if (Status.is(side.stored().status, .BRN)) {
             @field(stats, s) = @max(@field(stats, s) / 2, 1);
@@ -2796,8 +2806,8 @@ fn unboostStat(
 ) !void {
     @field(boosts, s) = @intCast(@max(-6, @as(i8, @field(boosts, s)) - n));
     const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, @field(boosts, s)) + 6))];
-    const stat = @field(unmodifiedStats(battle, side), s);
-    @field(stats, s) = @max(1, stat * mod[0] / mod[1]);
+    const stat: u32 = @field(unmodifiedStats(battle, side), s);
+    @field(stats, s) = @intCast(@max(1, (stat * mod) >> 16));
     if (comptime std.mem.eql(u8, s, "atk")) {
         if (Status.is(side.stored().status, .BRN)) {
             @field(stats, s) = @max(@field(stats, s) / 2, 1);
