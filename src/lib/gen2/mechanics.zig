@@ -3484,6 +3484,7 @@ test "Reasons" {
 }
 
 pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Choice) u8 {
+    assert(out.len >= data.MAX_CHOICES);
     var n: u8 = 0;
     switch (request) {
         .Pass => {
@@ -3495,9 +3496,9 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             var slot: usize = 2;
             while (slot <= 6) : (slot += 1) {
                 const id = side.order[slot - 1];
-                if (id == 0 or side.pokemon[id - 1].hp == 0) continue;
+                if (id == 0) break;
                 out[n] = .{ .type = .Switch, .data = @intCast(slot) };
-                n += 1;
+                n += @intFromBool(side.pokemon[id - 1].hp != 0);
             }
             if (n == 0) {
                 out[n] = .{};
@@ -3529,9 +3530,9 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             var slot: usize = 2;
             while (!active.volatiles.Trapped and slot <= 6) : (slot += 1) {
                 const id = side.order[slot - 1];
-                if (id == 0 or side.pokemon[id - 1].hp == 0) continue;
+                if (id == 0) break;
                 out[n] = .{ .type = .Switch, .data = @intCast(slot) };
-                n += 1;
+                n += @intFromBool(side.pokemon[id - 1].hp != 0);
             }
 
             const limited = active.volatiles.Bide or active.volatiles.bind > 0;
@@ -3571,14 +3572,13 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             }
 
             const before = n;
+            const disable_move = active.volatiles.disable.move;
             slot = 1;
             while (slot <= 4) : (slot += 1) {
                 const m = active.moves[slot - 1];
                 if (m.id == .None) break;
-                if (m.pp == 0) continue;
-                if (active.volatiles.disable.move == slot) continue;
                 out[n] = .{ .type = .Move, .data = @intCast(slot) };
-                n += 1;
+                n += @intFromBool(m.pp != 0) & @intFromBool(disable_move != slot);
             }
             // Struggle (Pokémon Showdown would use 'move 1' here)
             if (n == before) {
