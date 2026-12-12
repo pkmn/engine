@@ -52,6 +52,8 @@ const HIT = MIN;
 const CRIT = MIN;
 const MIN_DMG = if (showdown) MIN else 179;
 const MAX_DMG = MAX;
+const TIE_1 = if (showdown) MIN else 128;
+const TIE_2 = if (showdown) MAX else 127;
 
 comptime {
     assert(showdown or std.math.rotr(u8, MIN_DMG, 1) == 217);
@@ -319,8 +321,6 @@ test "turn order (priority)" {
 }
 
 test "turn order (basic speed tie)" {
-    const TIE_1 = MIN;
-    const TIE_2 = MAX;
     // Start
     {
         var t = Test(.{}).init(
@@ -458,8 +458,6 @@ test "turn order (basic speed tie)" {
 }
 
 test "turn order (complex speed tie)" {
-    const TIE_1 = MIN;
-    const TIE_2 = MAX;
     {
         const fly = comptime metronome(.Fly);
         const dig = comptime metronome(.Dig);
@@ -5583,8 +5581,6 @@ test "Haze effect" {
     // Haze restores a Transformed Pokémon's atk/def/spe/spc to the transformed target's
     // unmodified stats (even if the target switched out), while preserving its own max HP.
     {
-        const TIE_1 = MIN;
-        const TIE_2 = MAX;
         var s = Test(.{ TIE_2, TIE_1 }).init(
             &.{.{ .species = .Ditto, .moves = &.{.Transform} }},
             &.{
@@ -6368,8 +6364,6 @@ test "Transform effect" {
     // The user transforms into the target. The target's current stats, stat stages, types, moves,
     // DVs, species, and sprite are copied. The user's level and HP remain the same and each copied
     // move receives only 5 PP. This move can hit a target using Dig or Fly.
-    const TIE_1 = MIN;
-    const TIE_2 = MAX;
     const no_crit = if (showdown) comptime ranged(Species.chance(.Articuno), 256) else 6;
     const no_crit_ditto = if (showdown) comptime ranged(Species.chance(.Ditto), 256) else 4;
     const DVS: data.DVs = .{ .atk = 0, .def = 0, .spe = 0, .spc = 0 };
@@ -6956,7 +6950,6 @@ test "Disable + Transform bug" {
         try t.verify();
     }
     {
-        const TIE_1 = MIN;
         var t = Test(.{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }).init(
             &.{.{ .species = .Voltorb, .moves = &.{ .Disable, .WaterGun, .Splash } }},
             &.{.{ .species = .Goldeen, .moves = &.{ .Transform, .Splash, .WaterGun, .Haze } }},
@@ -6991,7 +6984,6 @@ test "Disable + Transform bug" {
     // Mimic -> Disable -> Transform (pkmn/engine#13)
     {
         const MIMIC_3 = if (showdown) comptime ranged(3, 3) - 1 else 2;
-        const TIE_1 = MIN;
         var t = Test(.{ HIT, MIMIC_3, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, TIE_1 }).init(
             &.{.{ .species = .Voltorb, .moves = &.{ .Disable, .WaterGun, .Splash } }},
             &.{.{ .species = .Goldeen, .moves = &.{ .Transform, .Mimic, .WaterGun, .Haze } }},
@@ -7994,7 +7986,6 @@ test "Thrashing + Substitute bugs" {
 
 // Fixed by smogon/pokemon-showdown#11803
 test "Thrashing speed tie bug" {
-    const TIE_1 = MIN;
     const THRASH_4 = MAX;
 
     var t = Test((if (showdown)
@@ -8909,9 +8900,6 @@ test "Freeze top move selection glitch" {
     }
     // Failed Mirror Move (pkmn/engine#15)
     {
-        const TIE_1 = MIN;
-        const TIE_2 = MAX;
-
         // zig fmt: off
         var t = Test(
             if (showdown) .{
@@ -10937,8 +10925,6 @@ test "Psywave infinite loop" {
 test "Transform + Mirror Move/Metronome PP error" {
     // https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error
     // https://www.youtube.com/watch?v=_c7tQkSyz7E
-    const TIE_1 = MIN;
-    const TIE_2 = MAX;
 
     // PP
     {
@@ -11235,7 +11221,6 @@ test "Transform + Mirror Move/Metronome PP error" {
 // Miscellaneous
 
 test "MIN_CHANCE" {
-    const TIE_1 = MIN;
     const PAR = Status.init(.PAR);
     const PAR_CAN = MAX;
     const CFZ_5 = if (showdown) MAX else 3;

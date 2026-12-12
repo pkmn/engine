@@ -2859,7 +2859,8 @@ pub const Rolls = struct {
         else if (showdown)
             battle.rng.range(u8, 0, 2) == 0
         else
-            battle.rng.next() < Gen12.percent(50) + 1;
+            // P1 is the link host (USING_INTERNAL_CLOCK), which inverts the < 128 speed-tie roll
+            battle.rng.next() >= Gen12.percent(50) + 1;
 
         try options.chance.speedTie(p1);
         return p1;
@@ -3217,7 +3218,7 @@ test "RNG agreement" {
     var eff: rng.FixedRNG(1, expected.len) = .{ .rolls = expected };
 
     for (0..expected.len) |i| {
-        try expectEqual(spe.range(u8, 0, 2) == 0, i < Gen12.percent(50) + 1);
+        try expectEqual(spe.range(u8, 0, 2) == 0, !(i >= Gen12.percent(50) + 1));
         try expectEqual(!cfz.chance(u8, 128, 256), i >= Gen12.percent(50) + 1);
         try expectEqual(par.chance(u8, 63, 256), i < Gen12.percent(25));
         try expectEqual(brn.chance(u8, 26, 256), i < Gen12.percent(10) + 1);

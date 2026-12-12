@@ -781,14 +781,14 @@ the `SERIAL_PREAMBLE_BYTE`**, so must be in the range $\left[0, 252\right]$. Thi
 on the first 9 random numbers generated during the battle and has [**non-trivial competitive
 implications**](https://www.smogon.com/forums/posts/9068411/show) (at the start of the battle move
 effects become more likely, the ["1/256-miss" glitch](https://glitchcity.wiki/1/256_miss_glitch)
-can't happen, Player 1 is more likely to win speed ties, etc) that Pokémon Showdown can't replicate
+can't happen, Player 2 is more likely to win speed ties, etc) that Pokémon Showdown can't replicate
 due to everything described earlier.
 
 All of places in the link battle code where randomness is required are outlined below:
 
 | Type                     | Location                 | Description                                                                                                                                                                                               |
 | ------------------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Speed Tie**            | `turnOrder`              | Player 1 if $X < 128$, otherwise Player 2                                                                                                                                                                 |
+| **Speed Tie**            | `turnOrder`              | <dl><dt>Pokémon Red</dt><dd>Player 1 (host) if $X \geq 128$, otherwise Player 2</dd><dt>Pokémon Showdown</dt><dd>Player 1 if $X < 128$, otherwise Player 2</dd></dl>                                      |
 | **Critical Hit**         | `checkCriticalHit`       | <dl><dt>Pokémon Red</dt><dd>Inflict a critical hit if $X' < chance$ where $X'$ is $X$ with its bits rotated left three times</dd><dt>Pokémon Showdown</dt><dd>Critical hit if $X < chance$</dd></dl>      |
 | **Damage** (range)       | `randomizeDamage`        | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X' \geq  217$ where $X'$ is $X$ with its bits rotated right once</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[217, 256\right)$</dd></dl> |
 | **Hit / Miss**           | `checkHit`               | Hit if $X < scaledAccuracy$                                                                                                                                                                               |

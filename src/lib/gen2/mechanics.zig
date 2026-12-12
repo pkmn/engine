@@ -2838,7 +2838,8 @@ pub const Rolls = struct {
         else if (showdown)
             battle.rng.range(u8, 0, 2) == 0
         else
-            battle.rng.next() < Gen12.percent(50) + 1;
+            // P1 is the link host (USING_INTERNAL_CLOCK), which inverts the < 128 speed-tie roll
+            battle.rng.next() >= Gen12.percent(50) + 1;
 
         try options.chance.speedTie(p1);
         return p1;
@@ -3414,7 +3415,7 @@ test "RNG agreement" {
     var fcb: rng.FixedRNG(2, expected.len) = .{ .rolls = expected };
 
     for (0..expected.len) |i| {
-        try expectEqual(spe.range(u8, 0, 2) == 0, i < Gen12.percent(50) + 1);
+        try expectEqual(spe.range(u8, 0, 2) == 0, !(i >= Gen12.percent(50) + 1));
         try expectEqual(qkc.chance(u8, 60, 256), i < 60);
         try expectEqual(!cfz.chance(u8, 128, 256), i >= Gen12.percent(50) + 1);
         try expectEqual(atr.chance(u8, 1, 2), i < Gen12.percent(50) + 1);
@@ -3459,6 +3460,16 @@ test "Roll probabilities" {
 
     try expectEqualSlices(u8, &.{ 51, 103, 77, 25 }, &present);
     try expectEqualSlices(u8, &.{ 14, 26, 50, 77, 51, 25, 13 }, &magnitude);
+}
+
+test "Rolls.speedTie" {
+    if (showdown) return;
+    var battle = data.Battle(rng.FixedRNG(2, 2)){
+        .sides = .{ .{}, .{} },
+        .rng = .{ .rolls = .{ 127, 128 } },
+    };
+    try expectEqual(false, try Rolls.speedTie(&battle, &data.NULL));
+    try expectEqual(true, try Rolls.speedTie(&battle, &data.NULL));
 }
 
 test "Reasons" {
