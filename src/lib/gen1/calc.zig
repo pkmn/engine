@@ -668,6 +668,7 @@ pub const Rolls = struct {
     const CFZ_ENDED = [_]Optional(Observation(.confusion)){.ended};
     const CFZ = [_]Optional(Observation(.confusion)){ .continuing, .ended };
     const CFZ_TIE = [_]Optional(Observation(.confusion)){ .started, .continuing, .ended };
+    const CFZ_TIE_END = [_]Optional(Observation(.confusion)){ .started, .ended };
 
     /// FIXME document
     pub fn confusion(
@@ -677,15 +678,18 @@ pub const Rolls = struct {
         sibling: Optional(Observation(.attacking)),
         parent: Optional(Observation(.sleep)),
     ) []const Optional(Observation(.confusion)) {
+        const awake = parent == .None or parent == .started;
         return switch (chance.unhazed(action.confusion)) {
             .None => &CFZ_NONE,
             .started => if (pkmn.options.overwrite and sibling == .ended and duration.confusion < 5)
                 &CFZ_OVERWRITTEN
+            else if (tie != .None and awake and duration.confusion >= 2)
+                if (duration.confusion >= 5) &CFZ_TIE_END else &CFZ_TIE
             else
                 &CFZ_STARTED,
             else => if (duration.confusion >= 5)
-                &CFZ_ENDED
-            else if ((parent == .continuing or parent == .ended) or duration.confusion < 2)
+                if (tie != .None and awake) &CFZ_TIE_END else &CFZ_ENDED
+            else if (!awake or duration.confusion < 2)
                 &CFZ_CONTINUING
             else if (tie != .None)
                 &CFZ_TIE
@@ -972,6 +976,21 @@ test "Rolls.confusion" {
         Optional(Observation(.confusion)),
         &.{ .started, .continuing, .ended },
         Rolls.confusion(.{ .confusion = .continuing }, .{ .confusion = 2 }, .P1, .None, .started),
+    );
+    try expectEqualSlices(
+        Optional(Observation(.confusion)),
+        &.{ .started, .continuing, .ended },
+        Rolls.confusion(.{ .confusion = .started }, .{ .confusion = 4 }, .P2, .None, .None),
+    );
+    try expectEqualSlices(
+        Optional(Observation(.confusion)),
+        &.{ .started, .ended },
+        Rolls.confusion(.{ .confusion = .started }, .{ .confusion = 5 }, .P2, .None, .None),
+    );
+    try expectEqualSlices(
+        Optional(Observation(.confusion)),
+        &.{ .started, .ended },
+        Rolls.confusion(.{ .confusion = .ended }, .{ .confusion = 5 }, .P1, .None, .None),
     );
     try expectEqualSlices(
         Optional(Observation(.confusion)),
