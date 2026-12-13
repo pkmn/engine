@@ -461,51 +461,23 @@ fn beforeMove(
     var log = options.log;
     var side = battle.side(player);
     const foe = battle.foe(player);
-    var active = &side.active;
-    var stored = side.stored();
+    const stored = side.stored();
     const ident = battle.active(player);
-    var volatiles = &active.volatiles;
+    var volatiles = &side.active.volatiles;
 
     if (Status.is(stored.status, .SLP)) {
-        const before = stored.status;
-        const slf = Status.is(stored.status, .EXT);
-        // Even if the EXT bit is set this will still correctly modify the sleep duration
-        if (options.calc.overridden(player, .sleep)) |obs| switch (chance.unhazed(obs)) {
-            .started, .ended => stored.status = 0,
-            .continuing => if (Status.duration(stored.status) > 1) {
-                stored.status -= 1;
-            },
-            else => unreachable,
-        } else {
-            stored.status -= 1;
-        }
-
-        const duration = Status.duration(stored.status);
-        try options.chance.sleep(player, if (slf)
-            .None
-        else if (duration == 0) .ended else .continuing);
-
-        if (duration == 0) {
-            try log.curestatus(.{ ident, before, .Message });
-            stored.status = 0; // clears EXT if present
-        } else {
-            try log.cant(.{ ident, .Sleep });
-        }
-        side.last_used_move = .None;
+        try handleSleep(side, player, ident, options);
         return .done;
     }
-
     if (Status.is(stored.status, .FRZ)) {
         try log.cant(.{ ident, .Freeze });
         side.last_used_move = .None;
         return .done;
     }
-
     if (skip or foe.active.volatiles.Binding) {
         try log.cant(.{ ident, .Bound });
         return .done;
     }
-
     if (volatiles.Flinch) {
         // Pokémon Showdown doesn't clear Flinch until its imaginary "residual" phase, meaning
         // Pokémon can sometimes flinch multiple times from the same original hit
@@ -513,27 +485,13 @@ fn beforeMove(
         try log.cant(.{ ident, .Flinch });
         return .done;
     }
-
     if (volatiles.Recharging) {
         volatiles.Recharging = false;
         try log.cant(.{ ident, .Recharge });
         return .done;
     }
 
-    if (volatiles.disable_duration > 0) {
-        volatiles.disable_duration =
-            decrement(.disable, player, options, volatiles.disable_duration);
-        try options.chance.disable(
-            player,
-            if (volatiles.disable_duration == 0) .ended else .continuing,
-        );
-
-        if (volatiles.disable_duration == 0) {
-            volatiles.disable_move = 0;
-            active.disabled = .None;
-            try log.end(.{ ident, .Disable });
-        }
-    }
+    if (volatiles.disable_duration > 0) try handleDisable(side, player, ident, options);
     // Pokémon Showdown's disable condition has a single onBeforeMove handler
     if (showdown and try disabled(side, ident, options)) return .done;
 
@@ -543,201 +501,264 @@ fn beforeMove(
     if (!pkmn.options.mod and side.last_selected_move == .None) return .err;
 
     if (volatiles.Confusion) {
-        assert(volatiles.confusion > 0);
-        if (options.calc.overridden(player, .confusion)) |obs| switch (chance.unhazed(obs)) {
-            .started => if (options.chance.observed(.confusion, player) != 1) {
-                volatiles.confusion = 0;
-            } else if (volatiles.confusion > 1) {
-                volatiles.confusion -= 1;
-            },
-            .ended => volatiles.confusion = 0,
-            .continuing => if (volatiles.confusion > 1) {
-                volatiles.confusion -= 1;
-            },
-            .overwritten => {},
-            else => unreachable,
-        } else {
-            volatiles.confusion -= 1;
-        }
-
-        try options.chance.confusion(player, if (volatiles.confusion == 0) .ended else .continuing);
-
-        if (volatiles.confusion == 0) {
-            volatiles.Confusion = false;
-            try log.end(.{ ident, .Confusion });
-        } else {
-            try log.activate(.{ ident, .Confusion });
-
-            if (try Rolls.confused(battle, player, options)) {
-                assert(!volatiles.MultiHit);
-                if (!volatiles.Rage) volatiles.state = 0;
-                volatiles.Bide = false;
-                volatiles.Thrashing = false;
-                volatiles.MultiHit = false;
-                volatiles.Flinch = false;
-                volatiles.Charging = false;
-                volatiles.Binding = false;
-                volatiles.Invulnerable = false;
-
-                options.chance.observe(.attacking, player, .None);
-                options.chance.observe(.binding, player, .None);
-                {
-                    // This feels (and is) disgusting but the cartridge literally just overwrites
-                    // the opponent's defense with the user's defense and resets it after. As a
-                    // result of this the *opponent's* Reflect impacts confusion self-hit damage
-                    const def = foe.active.stats.def;
-                    foe.active.stats.def = active.stats.def;
-                    defer foe.active.stats.def = def;
-                    if (!calcDamage(battle, player, player.foe(), null, false, options)) {
-                        return .err;
-                    }
-                }
-
-                const uncapped = battle.last_damage;
-                // Skipping adjustDamage / randomizeDamage / checkHit
-                _ = try applyDamage(battle, player, player.foe(), .Confusion, options);
-                // Pokémon Showdown thinks that confusion damage is uncapped ¯\_(ツ)_/¯
-                if (showdown) {
-                    battle.last_damage = uncapped;
-                } else {
-                    // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both
-                    // sides without restoring them
-                    battle.lastMove(player).counterable = 1;
-                    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
-                }
-
-                return .done;
-            }
-        }
+        const result = try handleConfusion(battle, player, options);
+        if (result != .ok) return result;
     }
-
     if (!showdown and try disabled(side, ident, options)) return .done;
 
     if (Status.is(stored.status, .PAR) and try Rolls.paralyzed(battle, player, options)) {
-        if (!volatiles.Rage) volatiles.state = 0;
-        volatiles.Bide = false;
-        volatiles.Thrashing = false;
-        volatiles.Charging = false;
-        volatiles.Binding = false;
-
-        options.chance.observe(.attacking, player, .None);
-        options.chance.observe(.binding, player, .None);
-
+        clearInterrupted(volatiles, player, options);
         // GLITCH: Invulnerable is not cleared, resulting in permanent Fly/Dig invulnerability
         try log.cant(.{ ident, .Paralysis });
         return .done;
     }
-
     if (volatiles.Bide) {
-        assert(!volatiles.Thrashing and !volatiles.Rage);
-
-        if (showdown) {
-            // Pokémon Showdown doesn't implement Bide potentially overflowing in the event of
-            // OHKO-move damage, but we can fake this incorrect behavior by simply saturating the
-            // addition because 65535 is sufficient to faint any Pokémon anyway
-            volatiles.state +|= battle.last_damage;
-        } else {
-            volatiles.state +%= battle.last_damage;
-        }
-
-        volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
-        try options.chance.attacking(player, if (volatiles.attacks == 0) .ended else .continuing);
-
-        if (volatiles.attacks != 0) {
-            try log.activate(.{ ident, .Bide });
-            return .done;
-        }
-
-        volatiles.Bide = false;
-        try log.end(.{ ident, .Bide });
-
-        // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
-        if (!showdown) {
-            battle.lastMove(player).counterable = 1;
-            if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
-        }
-
-        battle.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
-        volatiles.state = 0;
-
-        if (battle.last_damage == 0) {
-            try log.fail(.{ ident, .None });
-            return .done;
-        }
-
-        const sub = showdown and foe.active.volatiles.Substitute;
-        _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-        if (foe.stored().hp > 0 and !sub) try buildRage(battle, player.foe(), options);
-
-        // For reasons passing understanding, Pokémon Showdown still inflicts residual damage to
-        // Bide's user even if the above damage has caused the foe to faint. It's simpler to always
-        // run residual here regardless of whether the foe fainted and opt-out of the default flow
-        if (showdown) {
-            residual.* = false;
-            try handleResidual(battle, player, options);
-        }
-
+        try handleBide(battle, player, residual, options);
         return .done;
     }
-
     if (volatiles.Thrashing) {
-        try log.move(.{
-            ident,
-            side.last_selected_move,
-            battle.active(player.foe()),
-            side.last_selected_move,
-        });
-
-        volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
-        try options.chance.attacking(player, if (volatiles.attacks == 0) .ended else .continuing);
-
-        if (volatiles.attacks == 0) {
-            const overwritten = volatiles.Confusion;
-
-            volatiles.Thrashing = false;
-            volatiles.Confusion = true;
-            volatiles.confusion = Rolls.confusionDuration(battle, player, options);
-
-            // On Pokémon Showdown this could leak information to the opponent that thrashing has
-            // ended (the engine's protocol is always from the omniscient perspective and clients
-            // can be expected to recognize this pattern and pass the information only to the
-            // correct player)
-            try log.start(.{ battle.active(player), .ConfusionSilent });
-            options.chance.observe(.confusion, player, if (overwritten)
-                if (pkmn.options.overwrite) .overwritten else .continuing
-            else
-                .started);
-            if (!overwritten) options.calc.confusion(player);
-        }
-
-        // This shouldn't actually set last_used_move, but Pokémon Showdown sets last
-        // used in useMove and doesn't have the notion of skipping canMove semantics
-        if (showdown) side.last_used_move = side.last_selected_move;
-
+        try handleThrashing(battle, player, options);
         return .skip_can;
     }
-
     if (volatiles.Binding) {
-        volatiles.attacks = decrement(.binding, player, options, volatiles.attacks);
-        try options.chance.binding(player, if (volatiles.attacks == 0) .ended else .continuing);
-
-        try log.move(.{
-            ident,
-            side.last_selected_move,
-            battle.active(player.foe()),
-            side.last_selected_move,
-        });
-        if (showdown or battle.last_damage != 0) {
-            const sub = showdown and foe.active.volatiles.Substitute;
-            _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-            if (battle.foe(player).stored().hp > 0 and !sub) {
-                try buildRage(battle, player.foe(), options);
-            }
-        }
+        try handleBinding(battle, player, options);
         return .done;
     }
 
     return if (volatiles.Rage) .skip_pp else .ok;
+}
+
+fn handleSleep(side: *Side, player: Player, ident: ID, options: anytype) !void {
+    var stored = side.stored();
+    const before = stored.status;
+    const slf = Status.is(stored.status, .EXT);
+    // Even if the EXT bit is set this will still correctly modify the sleep duration
+    if (options.calc.overridden(player, .sleep)) |obs| switch (chance.unhazed(obs)) {
+        .started, .ended => stored.status = 0,
+        .continuing => if (Status.duration(stored.status) > 1) {
+            stored.status -= 1;
+        },
+        else => unreachable,
+    } else {
+        stored.status -= 1;
+    }
+
+    const duration = Status.duration(stored.status);
+    try options.chance.sleep(player, if (slf)
+        .None
+    else if (duration == 0) .ended else .continuing);
+
+    if (duration == 0) {
+        try options.log.curestatus(.{ ident, before, .Message });
+        stored.status = 0; // clears EXT if present
+    } else {
+        try options.log.cant(.{ ident, .Sleep });
+    }
+    side.last_used_move = .None;
+}
+
+fn handleDisable(side: *Side, player: Player, ident: ID, options: anytype) !void {
+    var volatiles = &side.active.volatiles;
+    volatiles.disable_duration = decrement(.disable, player, options, volatiles.disable_duration);
+    try options.chance.disable(
+        player,
+        if (volatiles.disable_duration == 0) .ended else .continuing,
+    );
+
+    if (volatiles.disable_duration == 0) {
+        volatiles.disable_move = 0;
+        side.active.disabled = .None;
+        try options.log.end(.{ ident, .Disable });
+    }
+}
+
+fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMove {
+    const side = battle.side(player);
+    const foe = battle.foe(player);
+    const ident = battle.active(player);
+    var volatiles = &side.active.volatiles;
+
+    assert(volatiles.confusion > 0);
+    if (options.calc.overridden(player, .confusion)) |obs| switch (chance.unhazed(obs)) {
+        .started => if (options.chance.observed(.confusion, player) != 1) {
+            volatiles.confusion = 0;
+        } else if (volatiles.confusion > 1) {
+            volatiles.confusion -= 1;
+        },
+        .ended => volatiles.confusion = 0,
+        .continuing => if (volatiles.confusion > 1) {
+            volatiles.confusion -= 1;
+        },
+        .overwritten => {},
+        else => unreachable,
+    } else {
+        volatiles.confusion -= 1;
+    }
+
+    try options.chance.confusion(player, if (volatiles.confusion == 0) .ended else .continuing);
+
+    if (volatiles.confusion == 0) {
+        volatiles.Confusion = false;
+        try options.log.end(.{ ident, .Confusion });
+        return .ok;
+    }
+
+    try options.log.activate(.{ ident, .Confusion });
+    if (!try Rolls.confused(battle, player, options)) return .ok;
+
+    assert(!volatiles.MultiHit and !volatiles.Flinch);
+    clearInterrupted(volatiles, player, options);
+    volatiles.Invulnerable = false;
+    {
+        // This feels (and is) disgusting but the cartridge literally just overwrites the
+        // opponent's defense with the user's defense and resets it after. As a result of this the
+        // *opponent's* Reflect impacts confusion self-hit damage
+        const def = foe.active.stats.def;
+        foe.active.stats.def = side.active.stats.def;
+        defer foe.active.stats.def = def;
+        if (!calcDamage(battle, player, player.foe(), null, false, options)) return .err;
+    }
+
+    const uncapped = battle.last_damage;
+    // Skipping adjustDamage / randomizeDamage / checkHit
+    _ = try applyDamage(battle, player, player.foe(), .Confusion, options);
+    // Pokémon Showdown thinks that confusion damage is uncapped ¯\_(ツ)_/¯
+    if (showdown) {
+        battle.last_damage = uncapped;
+    } else {
+        // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both sides without
+        // restoring them
+        battle.lastMove(player).counterable = 1;
+        if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+    }
+
+    return .done;
+}
+
+fn clearInterrupted(volatiles: *data.Volatiles, player: Player, options: anytype) void {
+    if (!volatiles.Rage) volatiles.state = 0;
+    volatiles.Bide = false;
+    volatiles.Thrashing = false;
+    volatiles.Charging = false;
+    volatiles.Binding = false;
+
+    options.chance.observe(.attacking, player, .None);
+    options.chance.observe(.binding, player, .None);
+}
+
+fn handleBide(battle: anytype, player: Player, residual: *bool, options: anytype) !void {
+    const side = battle.side(player);
+    const foe = battle.foe(player);
+    const ident = battle.active(player);
+    var volatiles = &side.active.volatiles;
+
+    assert(!volatiles.Thrashing and !volatiles.Rage);
+
+    if (showdown) {
+        // Pokémon Showdown doesn't implement Bide potentially overflowing in the event of
+        // OHKO-move damage, but we can fake this incorrect behavior by simply saturating the
+        // addition because 65535 is sufficient to faint any Pokémon anyway
+        volatiles.state +|= battle.last_damage;
+    } else {
+        volatiles.state +%= battle.last_damage;
+    }
+
+    volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
+    try options.chance.attacking(player, if (volatiles.attacks == 0) .ended else .continuing);
+
+    if (volatiles.attacks != 0) {
+        try options.log.activate(.{ ident, .Bide });
+        return;
+    }
+
+    volatiles.Bide = false;
+    try options.log.end(.{ ident, .Bide });
+
+    // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
+    if (!showdown) {
+        battle.lastMove(player).counterable = 1;
+        if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+    }
+
+    battle.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
+    volatiles.state = 0;
+
+    if (battle.last_damage == 0) {
+        try options.log.fail(.{ ident, .None });
+        return;
+    }
+
+    const sub = showdown and foe.active.volatiles.Substitute;
+    _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+    if (foe.stored().hp > 0 and !sub) try buildRage(battle, player.foe(), options);
+
+    // For reasons passing understanding, Pokémon Showdown still inflicts residual damage to Bide's
+    // user even if the above damage has caused the foe to faint. It's simpler to always run
+    // residual here regardless of whether the foe fainted and opt-out of the default flow
+    if (showdown) {
+        residual.* = false;
+        try handleResidual(battle, player, options);
+    }
+}
+
+fn handleThrashing(battle: anytype, player: Player, options: anytype) !void {
+    var side = battle.side(player);
+    var volatiles = &side.active.volatiles;
+    const ident = battle.active(player);
+
+    try options.log.move(.{
+        ident,
+        side.last_selected_move,
+        battle.active(player.foe()),
+        side.last_selected_move,
+    });
+
+    volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
+    try options.chance.attacking(player, if (volatiles.attacks == 0) .ended else .continuing);
+
+    if (volatiles.attacks == 0) {
+        const overwritten = volatiles.Confusion;
+
+        volatiles.Thrashing = false;
+        volatiles.Confusion = true;
+        volatiles.confusion = Rolls.confusionDuration(battle, player, options);
+
+        // On Pokémon Showdown this could leak information to the opponent that thrashing has ended
+        // (the engine's protocol is always from the omniscient perspective and clients can be
+        // expected to recognize this pattern and pass the information only to the correct player)
+        try options.log.start(.{ ident, .ConfusionSilent });
+        options.chance.observe(.confusion, player, if (overwritten)
+            if (pkmn.options.overwrite) .overwritten else .continuing
+        else
+            .started);
+        if (!overwritten) options.calc.confusion(player);
+    }
+
+    // This shouldn't actually set last_used_move, but Pokémon Showdown sets last used in useMove
+    // and doesn't have the notion of skipping canMove semantics
+    if (showdown) side.last_used_move = side.last_selected_move;
+}
+
+fn handleBinding(battle: anytype, player: Player, options: anytype) !void {
+    const side = battle.side(player);
+    var volatiles = &side.active.volatiles;
+
+    volatiles.attacks = decrement(.binding, player, options, volatiles.attacks);
+    try options.chance.binding(player, if (volatiles.attacks == 0) .ended else .continuing);
+
+    try options.log.move(.{
+        battle.active(player),
+        side.last_selected_move,
+        battle.active(player.foe()),
+        side.last_selected_move,
+    });
+    if (showdown or battle.last_damage != 0) {
+        const sub = showdown and battle.foe(player).active.volatiles.Substitute;
+        _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        if (battle.foe(player).stored().hp > 0 and !sub) {
+            try buildRage(battle, player.foe(), options);
+        }
+    }
 }
 
 const CanMove = enum { done, ok, err };
