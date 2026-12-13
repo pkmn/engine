@@ -649,11 +649,11 @@ pub fn adjustDamage(battle: anytype, player: Player, state: *State, _: anytype) 
     const foe = battle.foe(player);
     const types = foe.active.types;
 
-    var d = state.damage;
+    var d: u32 = state.damage;
     if ((state.type == .Water and battle.field.weather == .Rain) or
         (state.type == .Fire and battle.field.weather == .Sun))
     {
-        d = d *% @backingInt(Effectiveness.Super) / 10;
+        d = d *% 15 / 10;
     } else if ((state.type == .Water and battle.field.weather == .Sun) or
         ((state.type == .Fire or state.move == .SolarBeam) and battle.field.weather == .Rain))
     {
@@ -664,11 +664,11 @@ pub fn adjustDamage(battle: anytype, player: Player, state: *State, _: anytype) 
 
     const neutral = @backingInt(Effectiveness.Neutral);
     const foresight = foe.active.volatiles.Foresight and FORESIGHT.includes(state.type);
-    const eff1: u16 = if (foresight and types.type1 == .Ghost)
+    const eff1: u32 = if (foresight and types.type1 == .Ghost)
         neutral
     else
         @backingInt(state.type.effectiveness(types.type1));
-    const eff2: u16 = if (foresight and types.type2 == .Ghost)
+    const eff2: u32 = if (foresight and types.type2 == .Ghost)
         neutral
     else
         @backingInt(state.type.effectiveness(types.type2));
@@ -687,8 +687,8 @@ pub fn adjustDamage(battle: anytype, player: Player, state: *State, _: anytype) 
         if (types.type1 != types.type2 and eff2 != neutral) d = d *% eff2 / 10;
     }
 
-    state.effectiveness = if (types.type1 == types.type2) eff1 * neutral else eff1 * eff2;
-    state.damage = d;
+    state.effectiveness = @intCast(if (types.type1 == types.type2) eff1 * neutral else eff1 * eff2);
+    state.damage = @intCast(d);
 }
 
 pub fn randomizeDamage(battle: anytype, player: Player, state: *State, options: anytype) !void {
