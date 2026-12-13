@@ -171,10 +171,15 @@ fn add_(comptime T: type, comptime o: comptime_int, r: anytype, s: anytype) !voi
         .int => {
             if (r.q == s.q) {
                 r.p = std.math.add(T, r.p, s.p) catch |err| switch (err) {
-                    error.Overflow => val: {
+                    error.Overflow => {
                         r.reduce();
                         s.reduce();
-                        break :val try std.math.add(T, r.p, s.p);
+                        if (r.q == s.q) {
+                            r.p = try std.math.add(T, r.p, s.p);
+                        } else {
+                            try addition(T, r, s.p, s.q);
+                        }
+                        return;
                     },
                     else => unreachable,
                 };
@@ -194,7 +199,14 @@ fn add_(comptime T: type, comptime o: comptime_int, r: anytype, s: anytype) !voi
                 if (r.p > o) r.reduce();
                 if (s.p > o) s.reduce();
 
-                r.p += s.p;
+                if (r.q == s.q) {
+                    r.p += s.p;
+                } else {
+                    r.reduce();
+                    s.reduce();
+                    r.p = (r.p * s.q) + (r.q * s.p);
+                    r.q *= s.q;
+                }
             } else {
                 // Always reduce to minimize loss of precision from the multiplications
                 r.reduce();
@@ -240,7 +252,7 @@ fn mul_(comptime T: type, comptime o: comptime_int, r: anytype, s: anytype) !voi
 fn cmp_(comptime T: type, comptime o: comptime_int, r: anytype, s: anytype) !std.math.Order {
     switch (@typeInfo(T)) {
         .int => {
-            const ad = std.math.mul(T, r.p, s.q) catch |err| switch (err) {
+            var ad = std.math.mul(T, r.p, s.q) catch |err| switch (err) {
                 error.Overflow => ad: {
                     r.reduce();
                     s.reduce();
@@ -252,6 +264,7 @@ fn cmp_(comptime T: type, comptime o: comptime_int, r: anytype, s: anytype) !std
                 error.Overflow => bc: {
                     r.reduce();
                     s.reduce();
+                    ad = try std.math.mul(T, r.p, s.q);
                     break :bc try std.math.mul(T, r.q, s.p);
                 },
                 else => unreachable,
@@ -287,8 +300,10 @@ fn reduce_(r: anytype) void {
 }
 
 fn multiplication(comptime T: type, r: anytype, p: anytype, q: anytype) !void {
-    r.p = try std.math.mul(T, r.p, p);
-    r.q = try std.math.mul(T, r.q, q);
+    const rp = try std.math.mul(T, r.p, p);
+    const rq = try std.math.mul(T, r.q, q);
+    r.p = rp;
+    r.q = rq;
 }
 
 fn addition(comptime T: type, r: anytype, p: anytype, q: anytype) !void {
@@ -436,4 +451,28 @@ test Rational {
             try expectEqual(u.cmp(&v), .lt);
         }
     }
+
+    const R8 = Rational(u8);
+    var m: R8 = .{ .p = 2, .q = 100 };
+    try m.update(3, 5);
+    try expectEqual(R8{ .p = 3, .q = 250 }, m);
+
+    var a: R8 = .{ .p = 128, .q = 250 };
+    var b: R8 = .{ .p = 129, .q = 250 };
+    try expectError(error.Overflow, a.add(&b));
+
+    var a2: R8 = .{ .p = 128, .q = 250 };
+    var b2: R8 = .{ .p = 128, .q = 250 };
+    try a2.add(&b2);
+    try expectEqual(R8{ .p = 128, .q = 125 }, a2);
+
+    const Rf = Rational(f64);
+    var fa: Rf = .{ .p = @as(f64, 1 << 44), .q = 2 };
+    var fb: Rf = .{ .p = 1, .q = 2 };
+    try fa.add(&fb);
+    try expectEqual(Rf{ .p = @as(f64, (1 << 44) + 1), .q = 2 }, fa);
+
+    var c: R8 = .{ .p = 2, .q = 20 };
+    var d: R8 = .{ .p = 100, .q = 120 };
+    try expectEqual(std.math.Order.lt, try c.cmp(&d));
 }
