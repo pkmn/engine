@@ -45,8 +45,8 @@ fn get(comptime name: []const u8, default: bool) bool {
     }
     if (build_enable != null and root_enable != null) {
         if (build_enable.? != root_enable.?) {
-            const r = name ++ " (" ++ (if (root_enable.?) "false" else "true") ++ ")";
-            const b = name ++ " (" ++ (if (build_enable.?) "false" else "true") ++ ")";
+            const r = name ++ " (" ++ (if (root_enable.?) "true" else "false") ++ ")";
+            const b = name ++ " (" ++ (if (build_enable.?) "true" else "false") ++ ")";
             @compileError("root decl pkmn_options." ++ r ++ " != build option " ++ b ++ ".");
         }
     }
