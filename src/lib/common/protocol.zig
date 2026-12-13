@@ -337,16 +337,20 @@ pub fn Log(comptime WriterT: type) type {
             if (!enabled) return;
 
             assert(args[1] != .None);
-            try self.writer.writeAll(&.{
+            var bytes: [6]u8 = .{
                 @backingInt(ArgType.Move),
                 @backingInt(args[0]),
                 @backingInt(args[1]),
                 @backingInt(args[2]),
-            });
-            try self.writer.writeAll(if (args.len < 4 or @backingInt(args[3]) == 0)
-                &.{@backingInt(Move.None)}
-            else
-                &.{ @backingInt(Move.From), @backingInt(args[3]) });
+                @backingInt(Move.None),
+                undefined,
+            };
+            if (args.len < 4 or @backingInt(args[3]) == 0) {
+                return self.writer.writeAll(bytes[0..5]);
+            }
+            bytes[4] = @backingInt(Move.From);
+            bytes[5] = @backingInt(args[3]);
+            return self.writer.writeAll(&bytes);
         }
 
         // ident: ID, pokemon: <Pokemon>
@@ -358,19 +362,18 @@ pub fn Log(comptime WriterT: type) type {
         fn switchDrag(self: Self, arg: ArgType, args: anytype) Error!void {
             if (!enabled) return;
 
-            try self.writer.writeAll(&.{ @backingInt(arg), @backingInt(args[0]) });
-            if (@hasField(@TypeOf(args[1].*), "dvs")) {
-                try self.writer.writeAll(&.{
-                    @backingInt(args[1].species),
-                    @backingInt(args[1].dvs.gender),
-                    args[1].level,
-                });
-            } else {
-                try self.writer.writeAll(&.{ @backingInt(args[1].species), args[1].level });
-            }
-            try self.writer.writeInt(u16, args[1].hp, endian);
-            try self.writer.writeInt(u16, args[1].stats.hp, endian);
-            try self.writer.writeAll(&.{args[1].status});
+            const has_gender = @hasField(@TypeOf(args[1].*), "dvs");
+            var bytes: [if (has_gender) 10 else 9]u8 = undefined;
+            bytes[0] = @backingInt(arg);
+            bytes[1] = @backingInt(args[0]);
+            bytes[2] = @backingInt(args[1].species);
+            if (has_gender) bytes[3] = @backingInt(args[1].dvs.gender);
+            const off = if (has_gender) 4 else 3;
+            bytes[off] = args[1].level;
+            std.mem.writeInt(u16, bytes[off + 1 ..][0..2], args[1].hp, endian);
+            std.mem.writeInt(u16, bytes[off + 3 ..][0..2], args[1].stats.hp, endian);
+            bytes[off + 5] = args[1].status;
+            return self.writer.writeAll(&bytes);
         }
 
         // ident: ID, reason: Cant
@@ -379,29 +382,42 @@ pub fn Log(comptime WriterT: type) type {
             if (!enabled) return;
 
             assert(args[1] != .Disable or args.len == 3);
-            try self.writer.writeAll(&.{
+            if (args.len == 3) {
+                return self.writer.writeAll(&.{
+                    @backingInt(ArgType.Cant),
+                    @backingInt(args[0]),
+                    @backingInt(@as(Cant, args[1])),
+                    @backingInt(args[2]),
+                });
+            }
+            return self.writer.writeAll(&.{
                 @backingInt(ArgType.Cant),
                 @backingInt(args[0]),
                 @backingInt(@as(Cant, args[1])),
             });
-            if (args.len == 3) try self.writer.writeByte(@backingInt(args[2]));
         }
 
         // ident: ID, done: bool
         pub fn faint(self: Self, args: anytype) Error!void {
             if (!enabled) return;
 
-            try self.writer.writeAll(&.{ @backingInt(ArgType.Faint), @backingInt(args[0]) });
-            if (args[1]) try self.writer.writeByte(@backingInt(ArgType.None));
+            const bytes = [_]u8{
+                @backingInt(ArgType.Faint),
+                @backingInt(args[0]),
+                @backingInt(ArgType.None),
+            };
+            return self.writer.writeAll(if (args[1]) &bytes else bytes[0..2]);
         }
 
         // num: u16
         pub fn turn(self: Self, args: anytype) Error!void {
             if (!enabled) return;
 
-            try self.writer.writeByte(@backingInt(ArgType.Turn));
-            try self.writer.writeInt(u16, args[0], endian);
-            try self.writer.writeByte(@backingInt(ArgType.None));
+            var bytes: [4]u8 = undefined;
+            bytes[0] = @backingInt(ArgType.Turn);
+            std.mem.writeInt(u16, bytes[1..3], args[0], endian);
+            bytes[3] = @backingInt(ArgType.None);
+            return self.writer.writeAll(&bytes);
         }
 
         // player: Player
@@ -424,28 +440,28 @@ pub fn Log(comptime WriterT: type) type {
 
         // ident: ID, pokemon: <Pokemon>, reason: Damage
         pub fn damage(self: Self, args: anytype) Error!void {
-            if (!enabled) return;
-
-            try self.writer.writeAll(&.{
-                @backingInt(ArgType.Damage),
-                @backingInt(args[0]),
-            });
-            try self.writer.writeInt(u16, args[1].hp, endian);
-            try self.writer.writeInt(u16, args[1].stats.hp, endian);
-            try self.writer.writeAll(&.{ args[1].status, @backingInt(@as(Damage, args[2])) });
+            return hpStatus(self, .Damage, Damage, args);
         }
 
         // ident: ID, pokemon: <Pokemon>, reason: Heal
         // ident: ID, pokemon: <Pokemon>, reason: .Drain, target: ID
         pub fn heal(self: Self, args: anytype) Error!void {
+            assert(args[2] != .Drain or args.len == 4);
+            return hpStatus(self, .Heal, Heal, args);
+        }
+
+        fn hpStatus(self: Self, arg: ArgType, comptime Reason: type, args: anytype) Error!void {
             if (!enabled) return;
 
-            assert(args[2] != .Drain or args.len == 4);
-            try self.writer.writeAll(&.{ @backingInt(ArgType.Heal), @backingInt(args[0]) });
-            try self.writer.writeInt(u16, args[1].hp, endian);
-            try self.writer.writeInt(u16, args[1].stats.hp, endian);
-            try self.writer.writeAll(&.{ args[1].status, @backingInt(@as(Heal, args[2])) });
-            if (args.len == 4) try self.writer.writeByte(@backingInt(args[3]));
+            var bytes: [if (args.len == 4) 9 else 8]u8 = undefined;
+            bytes[0] = @backingInt(arg);
+            bytes[1] = @backingInt(args[0]);
+            std.mem.writeInt(u16, bytes[2..4], args[1].hp, endian);
+            std.mem.writeInt(u16, bytes[4..6], args[1].stats.hp, endian);
+            bytes[6] = args[1].status;
+            bytes[7] = @backingInt(@as(Reason, args[2]));
+            if (args.len == 4) bytes[8] = @backingInt(args[3]);
+            return self.writer.writeAll(&bytes);
         }
 
         // ident: ID, value: u8, reason: Status
@@ -454,13 +470,21 @@ pub fn Log(comptime WriterT: type) type {
             if (!enabled) return;
 
             assert(args[2] != .From or args.len == 4);
-            try self.writer.writeAll(&.{
+            if (args.len == 4) {
+                return self.writer.writeAll(&.{
+                    @backingInt(ArgType.Status),
+                    @backingInt(args[0]),
+                    args[1],
+                    @backingInt(@as(Status, args[2])),
+                    @backingInt(args[3]),
+                });
+            }
+            return self.writer.writeAll(&.{
                 @backingInt(ArgType.Status),
                 @backingInt(args[0]),
                 args[1],
                 @backingInt(@as(Status, args[2])),
             });
-            if (args.len == 4) try self.writer.writeByte(@backingInt(args[3]));
         }
 
         // ident: ID, value: u8, reason: CureStatus
@@ -554,22 +578,26 @@ pub fn Log(comptime WriterT: type) type {
 
             assert(args.len <= 4);
             const reason: Activate = args[1];
-            try self.writer.writeAll(&.{
-                @backingInt(ArgType.Activate),
-                @backingInt(args[0]),
-                @backingInt(reason),
-            });
-            if (args.len == 3) {
-                if (reason == .SubstituteBlock) {
-                    try self.writer.writeByte(@backingInt(args[2]));
-                } else {
-                    assert(reason == .Magnitude);
-                    try self.writer.writeByte(args[2]);
-                }
-            } else if (args.len == 4) {
-                assert(reason == .Spite);
-                try self.writer.writeAll(&.{ @backingInt(args[2]), args[3] });
-            }
+            const tag = @backingInt(ArgType.Activate);
+            const id = @backingInt(args[0]);
+            const r = @backingInt(reason);
+            return switch (args.len) {
+                2 => self.writer.writeAll(&.{ tag, id, r }),
+                3 => {
+                    const extra: u8 = if (reason == .SubstituteBlock)
+                        @backingInt(args[2])
+                    else blk: {
+                        assert(reason == .Magnitude);
+                        break :blk args[2];
+                    };
+                    return self.writer.writeAll(&.{ tag, id, r, extra });
+                },
+                4 => {
+                    assert(reason == .Spite);
+                    return self.writer.writeAll(&.{ tag, id, r, @backingInt(args[2]), args[3] });
+                },
+                else => unreachable,
+            };
         }
 
         // -
@@ -587,22 +615,28 @@ pub fn Log(comptime WriterT: type) type {
 
             assert(args.len <= 4);
             const reason: Start = args[1];
-            try self.writer.writeAll(&.{
-                @backingInt(ArgType.Start),
-                @backingInt(args[0]),
-                @backingInt(reason),
-            });
-            if (args.len == 3) {
-                assert(reason == .Disable or reason == .Mimic or reason == .Encore);
-                try self.writer.writeByte(@backingInt(args[2]));
-            } else if (args.len == 4) {
-                assert(reason == .TypeChange);
-                // FIXME: u16 types in Generation II
-                try self.writer.writeAll(&.{
-                    @backingInt(args[2]),
-                    @backingInt(args[3]),
-                });
-            }
+            const tag = @backingInt(ArgType.Start);
+            const id = @backingInt(args[0]);
+            const r = @backingInt(reason);
+            return switch (args.len) {
+                2 => self.writer.writeAll(&.{ tag, id, r }),
+                3 => {
+                    assert(reason == .Disable or reason == .Mimic or reason == .Encore);
+                    return self.writer.writeAll(&.{ tag, id, r, @backingInt(args[2]) });
+                },
+                4 => {
+                    assert(reason == .TypeChange);
+                    // FIXME: u16 types in Generation II
+                    return self.writer.writeAll(&.{
+                        tag,
+                        id,
+                        r,
+                        @backingInt(args[2]),
+                        @backingInt(args[3]),
+                    });
+                },
+                else => unreachable,
+            };
         }
 
         // ident: ID, reason: End
@@ -713,13 +747,7 @@ pub fn Log(comptime WriterT: type) type {
 
         // ident: ID, pokemon: <Pokemon>, reason: SetHP
         pub fn sethp(self: Self, args: anytype) Error!void {
-            if (!enabled) return;
-
-            try self.writer.writeAll(&.{ @backingInt(ArgType.SetHP), @backingInt(args[0]) });
-            try self.writer.writeInt(u16, args[1].hp, endian);
-            try self.writer.writeInt(u16, args[1].stats.hp, endian);
-            try self.writer.writeAll(&.{args[1].status});
-            try self.writer.writeByte(@backingInt(@as(SetHP, args[2])));
+            return hpStatus(self, .SetHP, SetHP, args);
         }
 
         // ident: ID, num: i8
@@ -761,12 +789,19 @@ pub fn Log(comptime WriterT: type) type {
             if (!enabled) return;
 
             assert(args[1] != .Spikes or args.len == 3);
-            try self.writer.writeAll(&.{
+            if (args.len == 3) {
+                return self.writer.writeAll(&.{
+                    @backingInt(ArgType.SideEnd),
+                    @backingInt(@as(Player, args[0])),
+                    @backingInt(@as(Side, args[1])),
+                    @backingInt(args[2]),
+                });
+            }
+            return self.writer.writeAll(&.{
                 @backingInt(ArgType.SideEnd),
                 @backingInt(@as(Player, args[0])),
                 @backingInt(@as(Side, args[1])),
             });
-            if (args.len == 3) try self.writer.writeByte(@backingInt(args[2]));
         }
 
         // ident: ID, move: <Move>
@@ -830,24 +865,10 @@ pub const Writer = struct {
 
     pub const Error = error{NoSpaceLeft};
 
-    pub fn writeByte(self: *Writer, byte: u8) Error!void {
-        if (self.pos >= self.buffer.len) return error.NoSpaceLeft;
-        self.buffer[self.pos] = byte;
-        self.pos += 1;
-    }
-
     pub fn writeAll(self: *Writer, bytes: []const u8) Error!void {
         const npos = self.pos + bytes.len;
         if (npos > self.buffer.len) return error.NoSpaceLeft;
         @memcpy(self.buffer[self.pos..npos], bytes);
-        self.pos = npos;
-    }
-
-    pub fn writeInt(self: *Writer, comptime T: type, v: T, end: std.lang.Endian) Error!void {
-        const bytes = @divExact(@typeInfo(T).int.bits, 8);
-        const npos = self.pos + bytes;
-        if (npos > self.buffer.len) return error.NoSpaceLeft;
-        std.mem.writeInt(T, self.buffer[self.pos..][0..bytes], v, end);
         self.pos = npos;
     }
 
@@ -863,16 +884,8 @@ pub const NULL = Log(NullWriter){ .writer = .{} };
 const NullWriter = struct {
     pub const Error = error{};
 
-    pub fn writeByte(self: NullWriter, byte: u8) Error!void {
-        _ = .{ self, byte };
-    }
-
     pub fn writeAll(self: NullWriter, bytes: []const u8) Error!void {
         _ = .{ self, bytes };
-    }
-
-    pub fn writeInt(self: NullWriter, comptime T: type, v: T, end: std.lang.Endian) Error!void {
-        _ = .{ self, T, v, end };
     }
 };
 
@@ -886,9 +899,9 @@ pub fn format(
 ) void {
     print("\n", .{});
 
-    var i: usize = 0;
-    while (i < a.len) {
-        const arg: ArgType = @fromBackingInt(a[i]);
+    var f: Formatter = .{ .a = a, .b = b, .color = color };
+    while (f.i < a.len) {
+        const arg: ArgType = @fromBackingInt(a[f.i]);
         const name = switch (arg) {
             .None => if (color) "\x1b[2m-\x1b[0m" else "-",
             .LastStill => "|[still]",
@@ -935,7 +948,7 @@ pub fn format(
             .Weather => "|-weather|",
             else => unreachable,
         };
-        printc("{s}", .{name}, a, b, &i, 1, color);
+        f.print("{s}", .{name}, 1);
         switch (arg) {
             .None,
             .LastStill,
@@ -946,54 +959,32 @@ pub fn format(
             .OHKO,
             => {},
             .Move => {
-                const source: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(source.player), source.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
-                const target: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(target.player), target.id }, a, b, &i, 1, color);
-                const reason: Move = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                if (reason == .From) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
-                }
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
+                f.id();
+                const reason: Move = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
+                if (reason == .From) f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
             },
             .Switch, .Drag => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Species, a[i])}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Species, a[f.i])}, 1);
                 if (@hasDecl(gen, "Gender")) {
-                    if (a[i] == N(gen.Gender.Unknown)) {
-                        i += 1;
+                    if (a[f.i] == N(gen.Gender.Unknown)) {
+                        f.i += 1;
                     } else {
-                        const gender = if (a[i] == N(gen.Gender.Male)) "M" else "F";
-                        printc(", {s}", .{gender}, a, b, &i, 1, color);
+                        const gender = if (a[f.i] == N(gen.Gender.Male)) "M" else "F";
+                        f.print(", {s}", .{gender}, 1);
                     }
                 }
-                printc(" L{d}", .{a[i]}, a, b, &i, 1, color);
-                switch (endian) {
-                    .big => {
-                        var hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                    .little => {
-                        var hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                }
-                printc(" {s}", .{formatter(gen, .Status, a[i])}, a, b, &i, 1, color);
+                f.print(" L{d}", .{a[f.i]}, 1);
+                f.hpStatus(gen);
             },
             .Cant => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                const reason: Cant = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                if (reason == .Disable) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
-                }
+                f.id();
+                const reason: Cant = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
+                if (reason == .Disable) f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
             },
             .Faint,
             .Miss,
@@ -1002,185 +993,118 @@ pub fn format(
             .SuperEffective,
             .Resisted,
             .CureTeam,
-            => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-            },
-            .Turn => {
-                const turn = switch (endian) {
-                    .big => (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]),
-                    .little => (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]),
-                };
-                printc(" {d}", .{turn}, a, b, &i, 2, color);
-            },
-            .Win => {
-                const winner: Player = @fromBackingInt(@intCast(a[i]));
-                printc(" {s}", .{@tagName(winner)}, a, b, &i, 1, color);
-            },
+            => f.id(),
+            .Turn => f.int16(" {d}"),
+            .Win => f.player(),
             .Damage, .Heal => {
-                var id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                switch (endian) {
-                    .big => {
-                        var hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                    .little => {
-                        var hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                }
-                printc(" {s}", .{formatter(gen, .Status, a[i])}, a, b, &i, 1, color);
+                f.id();
+                f.hpStatus(gen);
                 if (arg == .Damage) {
-                    const reason: Damage = @fromBackingInt(a[i]);
-                    printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                    f.print(" {s}", .{@tagName(@as(Damage, @fromBackingInt(a[f.i])))}, 1);
                 } else {
-                    const reason: Heal = @fromBackingInt(a[i]);
-                    printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                    if (reason == .Drain) {
-                        id = .from(@intCast(a[i]));
-                        printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                    }
+                    const reason: Heal = @fromBackingInt(a[f.i]);
+                    f.print(" {s}", .{@tagName(reason)}, 1);
+                    if (reason == .Drain) f.id();
                 }
             },
             .Status => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Status, a[i])}, a, b, &i, 1, color);
-                const reason: Status = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                if (reason == .From) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
-                }
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Status, a[f.i])}, 1);
+                const reason: Status = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
+                if (reason == .From) f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
             },
             .CureStatus => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Status, a[i])}, a, b, &i, 1, color);
-                const reason: CureStatus = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Status, a[f.i])}, 1);
+                f.print(" {s}", .{@tagName(@as(CureStatus, @fromBackingInt(a[f.i])))}, 1);
             },
             .Boost => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(Boost, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
-                printc(" {d}", .{a[i]}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{@tagName(@as(Boost, @fromBackingInt(a[f.i])))}, 1);
+                f.print(" {d}", .{a[f.i]}, 1);
             },
             .Fail => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(Fail, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{@tagName(@as(Fail, @fromBackingInt(a[f.i])))}, 1);
             },
             .HitCount, .SetBoost => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {d}", .{a[i]}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {d}", .{a[f.i]}, 1);
             },
             .Prepare, .SingleMove, .SingleTurn => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
             },
             .Activate => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                const reason: Activate = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                f.id();
+                const reason: Activate = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
                 if (reason == .SubstituteBlock) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
+                    f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
                 } else if (reason == .Magnitude) {
-                    printc(" {d}", .{a[i]}, a, b, &i, 1, color);
+                    f.print(" {d}", .{a[f.i]}, 1);
+                } else if (reason == .Spite) {
+                    f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
+                    f.print(" {d}", .{a[f.i]}, 1);
                 }
             },
             .Start => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                const reason: Start = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                f.id();
+                const reason: Start = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
                 if (reason == .TypeChange) {
                     // FIXME
-                    const types: gen1.Types = @fromBackingInt(a[i]);
+                    const types: gen1.Types = @fromBackingInt(a[f.i]);
                     const args = .{
                         formatter(gen, .Type, @backingInt(types.type1)),
                         formatter(gen, .Type, @backingInt(types.type2)),
                     };
-                    printc(" {s}/{s}", args, a, b, &i, 1, color);
-                } else if (@backingInt(reason) >= @backingInt(Start.Disable)) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
+                    f.print(" {s}/{s}", args, 1);
+                    f.id();
+                } else if (reason == .Disable or reason == .Mimic or reason == .Encore) {
+                    f.print(" {s}", .{formatter(gen, .Move, a[f.i])}, 1);
                 }
             },
             .End => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(End, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{@tagName(@as(End, @fromBackingInt(a[f.i])))}, 1);
             },
             .Immune => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(Immune, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{@tagName(@as(Immune, @fromBackingInt(a[f.i])))}, 1);
             },
             .Transform, .CopyBoost => {
-                const source: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(source.player), source.id }, a, b, &i, 1, color);
-                const target: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(target.player), target.id }, a, b, &i, 1, color);
+                f.id();
+                f.id();
             },
             .Item, .EndItem => {
-                var id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{formatter(gen, .Item, a[i])}, a, b, &i, 1, color);
+                f.id();
+                f.print(" {s}", .{formatter(gen, .Item, a[f.i])}, 1);
                 if (arg == .Item) {
-                    id = .from(@intCast(a[i]));
-                    printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
+                    f.id();
                 } else {
-                    const reason: EndItem = @fromBackingInt(a[i]);
-                    printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                    f.print(" {s}", .{@tagName(@as(EndItem, @fromBackingInt(a[f.i])))}, 1);
                 }
             },
             .SetHP => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                switch (endian) {
-                    .big => {
-                        var hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i]) << 8) | @as(u16, a[i + 1]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                    .little => {
-                        var hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc(" {d}", .{hp}, a, b, &i, 2, color);
-                        hp = (@as(u16, a[i + 1]) << 8) | @as(u16, a[i]);
-                        printc("/{d}", .{hp}, a, b, &i, 2, color);
-                    },
-                }
-                printc(" {s}", .{formatter(gen, .Status, a[i])}, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(SetHP, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
+                f.id();
+                f.hpStatus(gen);
+                f.print(" {s}", .{@tagName(@as(SetHP, @fromBackingInt(a[f.i])))}, 1);
             },
             .SideStart => {
-                const id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                printc(" {s}", .{@tagName(@as(Side, @fromBackingInt(a[i])))}, a, b, &i, 1, color);
+                f.player();
+                f.print(" {s}", .{@tagName(@as(Side, @fromBackingInt(a[f.i])))}, 1);
             },
             .SideEnd => {
-                var id: ID = .from(@intCast(a[i]));
-                printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                const reason: Side = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
-                if (reason == .Spikes) {
-                    printc(" {s}", .{formatter(gen, .Move, a[i])}, a, b, &i, 1, color);
-                    id = .from(@intCast(a[i]));
-                    printc(" {s}({d})", .{ @tagName(id.player), id.id }, a, b, &i, 1, color);
-                }
+                f.player();
+                const reason: Side = @fromBackingInt(a[f.i]);
+                f.print(" {s}", .{@tagName(reason)}, 1);
+                if (reason == .Spikes) f.id();
             },
             .Weather => {
-                printc(" {s}", .{formatter(gen, .Weather, a[i])}, a, b, &i, 1, color);
-                const reason: Weather = @fromBackingInt(a[i]);
-                printc(" {s}", .{@tagName(reason)}, a, b, &i, 1, color);
+                f.print(" {s}", .{formatter(gen, .Weather, a[f.i])}, 1);
+                f.print(" {s}", .{@tagName(@as(Weather, @fromBackingInt(a[f.i])))}, 1);
             },
             else => unreachable,
         }
@@ -1190,27 +1114,46 @@ pub fn format(
     print("\n", .{});
 }
 
-fn printc(
-    comptime fmt: []const u8,
-    args: anytype,
+const Formatter = struct {
     a: []const u8,
     b: ?[]const u8,
-    i: *usize,
-    n: usize,
+    i: usize = 0,
     color: bool,
-) void {
-    const c = color and (if (b) |x| mismatch: {
-        const end = i.* + n;
-        if (end > a.len or end > x.len) break :mismatch true;
-        var j: usize = i.*;
-        while (j < end) : (j += 1) if (a[j] != x[j]) break :mismatch true;
-        break :mismatch false;
-    } else false);
-    if (c) print("\x1b[31m", .{});
-    print(fmt, args);
-    if (c) print("\x1b[0m", .{});
-    i.* += n;
-}
+
+    fn print(self: *Formatter, comptime fmt: []const u8, args: anytype, n: usize) void {
+        const c = self.color and (if (self.b) |x| mismatch: {
+            const end = self.i + n;
+            if (end > self.a.len or end > x.len) break :mismatch true;
+            var j: usize = self.i;
+            while (j < end) : (j += 1) if (self.a[j] != x[j]) break :mismatch true;
+            break :mismatch false;
+        } else false);
+        if (c) std.debug.print("\x1b[31m", .{});
+        std.debug.print(fmt, args);
+        if (c) std.debug.print("\x1b[0m", .{});
+        self.i += n;
+    }
+
+    fn id(self: *Formatter) void {
+        const ident: ID = .from(@intCast(self.a[self.i]));
+        self.print(" {s}({d})", .{ @tagName(ident.player), ident.id }, 1);
+    }
+
+    fn player(self: *Formatter) void {
+        const p: Player = @fromBackingInt(@intCast(self.a[self.i]));
+        self.print(" {s}", .{@tagName(p)}, 1);
+    }
+
+    fn int16(self: *Formatter, comptime fmt: []const u8) void {
+        self.print(fmt, .{std.mem.readInt(u16, self.a[self.i..][0..2], endian)}, 2);
+    }
+
+    fn hpStatus(self: *Formatter, comptime gen: anytype) void {
+        self.int16(" {d}");
+        self.int16("/{d}");
+        self.print(" {s}", .{formatter(gen, .Status, self.a[self.i])}, 1);
+    }
+};
 
 pub fn expectLog(
     comptime gen: anytype,
