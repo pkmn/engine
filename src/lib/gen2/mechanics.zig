@@ -188,7 +188,7 @@ fn selectMove(battle: anytype, player: Player, choice: Choice) void {
             // assert(wCurPlayerMove != .None);
             volatiles.Bide = false; // FIXME wPlayerCharging vs. SUBSTATUS_BIDE?
             const effect = Move.get(.Pound).effect; // TODO
-            if (effect != .FuryCutter) volatiles.fury_cutter = false;
+            if (effect != .FuryCutter) volatiles.fury_cutter = 0;
             if (effect != .Rage) {
                 volatiles.Rage = false;
                 volatiles.rage = 0;
@@ -281,8 +281,8 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
         const m1 = .Pound; // TODO battle.side(.P1).last_selected_move;
         const m2 = .Pound; // TODO battle.side(.P2).last_selected_move;
         return if (c1.type == .Switch)
-            if (m1 == .Pursuit) .P2 else .P1
-        else if (m2 == .Pursuit) .P1 else .P2;
+            if (m2 == .Pursuit) .P2 else .P1
+        else if (m1 == .Pursuit) .P1 else .P2;
     }
 
     // https://www.smogon.com/forums/threads/adv-switch-priority.3622189/
@@ -350,6 +350,7 @@ fn doTurn(
 
     volatiles.DestinyBond = false;
     if (try executeMove(battle, player, player_choice, true, options)) |r| return r;
+    if (foe_choice.type == .Pass) return null;
     foe_volatiles.Protect = false;
     foe_volatiles.Endure = false;
     foe_volatiles.DestinyBond = false;
@@ -736,8 +737,9 @@ pub fn checkHit(
         state.miss = true;
         return;
     }
-    if (side.active.volatiles.LockOn) {
-        state.miss = !(foe.active.volatiles.Flying and move.extra.underground);
+    if (foe.active.volatiles.LockOn) {
+        foe.active.volatiles.LockOn = false;
+        state.miss = foe.active.volatiles.Flying and move.extra.underground;
         return;
     }
     assert(!(foe.active.volatiles.Flying and foe.active.volatiles.Underground));
@@ -820,9 +822,10 @@ fn checkFaint(
         return if (player == .P1) .Win else .Lose;
     }
 
+    const player_choice: Choice.Type = if (player_fainted) .Switch else .Pass;
     const foe_choice: Choice.Type = if (foe_fainted) .Switch else .Pass;
-    if (player == .P1) return .{ .p1 = .Switch, .p2 = foe_choice };
-    return .{ .p1 = foe_choice, .p2 = .Switch };
+    if (player == .P1) return .{ .p1 = player_choice, .p2 = foe_choice };
+    return .{ .p1 = foe_choice, .p2 = player_choice };
 }
 
 fn faint(battle: anytype, player: Player, done: bool, options: anytype) !void {
