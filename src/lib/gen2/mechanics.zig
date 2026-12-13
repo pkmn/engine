@@ -1664,8 +1664,6 @@ pub const Effects = struct {
         try options.log.start(.{ battle.active(player), .FocusEnergy });
     }
 
-    var SLOTS: [5]u4 = .{ 0, 0, 0, 0, 0 };
-
     pub fn forceSwitch(battle: anytype, player: Player, state: *State, options: anytype) !void {
         assert(!state.miss); // FIXME ensure checkHit handles fail message
 
@@ -1673,6 +1671,7 @@ pub const Effects = struct {
 
         if (state.first) return options.log.fail(.{ battle.active(player), .None });
 
+        var slots: [5]u4 = undefined;
         var n: u4 = 0;
         var i: u4 = 0;
         for (foe.pokemon, 0..) |pokemon, j| {
@@ -1683,14 +1682,14 @@ pub const Effects = struct {
             n += 1;
             if (slot == 1) continue;
             if (p.hp > 0) {
-                SLOTS[i] = slot;
+                slots[i] = slot;
                 i += 1;
             }
         }
 
         if (i == 0) return options.log.fail(.{ battle.active(player), .None });
 
-        const slot = try Rolls.forceSwitch(battle, player, SLOTS[0..i], n, options);
+        const slot = try Rolls.forceSwitch(battle, player, slots[0..i], n, options);
         try switchIn(battle, player.foe(), slot, .Drag, options);
     }
 
@@ -3059,9 +3058,6 @@ pub const Rolls = struct {
         return pp;
     }
 
-    // Conversion 2 can at most choose between 7 types (vs. a Grass-type attack)
-    var CONVERSION_2: [7]Type = @splat(.@"???");
-
     fn conversion2(battle: anytype, player: Player, mtype: Type, options: anytype) !Type {
         var i: u8 = 0;
         const neutral = @backingInt(Effectiveness.Neutral);
@@ -3069,14 +3065,16 @@ pub const Rolls = struct {
         const ty: Type = if (options.calc.overridden(player, 0, .conversion_2)) |val|
             @fromBackingInt(@backingInt(val) - 1)
         else if (showdown) ty: {
+            // Conversion 2 can at most choose between 7 types (vs. a Grass-type attack)
+            var types: [7]Type = undefined;
             for (Type.SHOWDOWN) |t| {
                 if (@backingInt(mtype.effectiveness(t)) < neutral) {
-                    CONVERSION_2[i] = t;
+                    types[i] = t;
                     i += 1;
                 }
             }
             assert(i > 0 and i <= 7);
-            break :ty CONVERSION_2[battle.rng.range(u8, 0, i)];
+            break :ty types[battle.rng.range(u8, 0, i)];
         } else ty: {
             while (true) {
                 const r = battle.rng.next() & 0b11111;
