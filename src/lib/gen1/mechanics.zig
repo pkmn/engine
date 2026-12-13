@@ -1037,32 +1037,33 @@ fn doShowdownDamage(
     const foe = battle.foe(player);
     const foe_ident = battle.active(player.foe());
 
+    // Pokémon Showdown checks invulnerability, type immunity, and OHKO speed before accuracy
     var immune = false;
-    var mist = false;
-    // Pokémon Showdown runs invulnerability / immunity checks before checking accuracy - simply
-    // calling moveHit early covers most of that but we also need to check type immunity first
-    const miss = miss: {
-        immune = !glitch and
-            (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
-                @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
-        if (immune and move.effect != .Binding) break :miss true;
-        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) break :miss true;
-        break :miss !try moveHit(battle, player, move, &immune, &mist, options);
+    const outcome: enum { hit, miss, immune, ohko } = outcome: {
+        if (foe.active.volatiles.Invulnerable and move.effect != .Swift) break :outcome .miss;
+        immune = !glitch and foe.active.types.immune(move.type);
+        if (immune and move.effect != .Binding) break :outcome .immune;
+        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
+            break :outcome .ohko;
+        }
+        var dream_immune = false;
+        var mist = false;
+        if (!try moveHit(battle, player, move, &dream_immune, &mist, options)) {
+            assert(!mist);
+            break :outcome if (dream_immune) .immune else .miss;
+        }
+        break :outcome .hit;
     };
-    assert(!mist);
-    assert(!immune or miss or move.effect == .Binding);
 
-    if (miss) {
-        const invulnerable = foe.active.volatiles.Invulnerable and move.effect != .Swift;
-        if (!immune and !invulnerable and
-            move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe)
-        {
-            try log.immune(.{ foe_ident, .OHKO });
-        } else if (immune and !invulnerable and move.effect != .Binding) {
-            try log.immune(.{ foe_ident, .None });
-        } else {
-            try log.lastmiss(.{});
-            try log.miss(.{battle.active(player)});
+    if (outcome != .hit) {
+        switch (outcome) {
+            .ohko => try log.immune(.{ foe_ident, .OHKO }),
+            .immune => try log.immune(.{ foe_ident, .None }),
+            .miss => {
+                try log.lastmiss(.{});
+                try log.miss(.{battle.active(player)});
+            },
+            .hit => unreachable,
         }
         if (move.effect == .JumpKick) {
             battle.last_damage = 1;
