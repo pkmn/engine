@@ -295,29 +295,23 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
 
     const m1 = .Pound; // TODO battle.side(.P1).last_selected_move;
     const m2 = .Pound; // TODO battle.side(.P2).last_selected_move;
+    const qkc1 = battle.side(.P1).stored().item == .QuickClaw;
+    const qkc2 = battle.side(.P2).stored().item == .QuickClaw;
     if (!showdown or !double_switch) {
         const pri1 = Move.get(m1).priority;
         const pri2 = Move.get(m2).priority;
         if (pri1 != pri2) return if (pri1 > pri2) .P1 else .P2;
 
-        const qkc1 = battle.side(.P1).stored().item == .QuickClaw;
-        const qkc2 = battle.side(.P2).stored().item == .QuickClaw;
-        if (!showdown and qkc1 and qkc2) {
+        if (!showdown) {
             // If both Pokémon have Quick Claw the cartridge checks them in order and exits early if
             // the first one procs, meaning the host has a slightly higher chance of going first
-            if (try Rolls.quickClaw(battle, .P1, options)) return .P1;
-            if (try Rolls.quickClaw(battle, .P2, options)) return .P2;
-        } else if (qkc1) {
-            const proc = if (showdown) qkc else try Rolls.quickClaw(battle, .P1, options);
-            if (proc) return .P1;
-        } else if (qkc2) {
-            const proc = if (showdown) qkc else try Rolls.quickClaw(battle, .P2, options);
-            if (proc) return .P2;
+            if (qkc1 and try Rolls.quickClaw(battle, .P1, options)) return .P1;
+            if (qkc2 and try Rolls.quickClaw(battle, .P2, options)) return .P2;
         }
     }
 
-    const spe1 = battle.side(.P1).active.stats.spe;
-    const spe2 = battle.side(.P2).active.stats.spe;
+    const spe1: u16 = if (showdown and qkc and qkc1) 65535 else battle.side(.P1).active.stats.spe;
+    const spe2: u16 = if (showdown and qkc and qkc2) 65535 else battle.side(.P2).active.stats.spe;
     if (spe1 == spe2) {
         // Pokémon Showdown's beforeTurnCallback shenanigans
         if (showdown and !double_switch and m1 == .Pursuit and m2 == .Pursuit) {
