@@ -879,10 +879,7 @@ fn doMove(
     residual: *bool,
     options: anytype,
 ) !?Result {
-    var log = options.log;
-    var side = battle.side(player);
-    const foe = battle.foe(player);
-
+    const side = battle.side(player);
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
@@ -901,115 +898,84 @@ fn doMove(
     }
 
     assert(move.target != .Self);
+    return if (showdown)
+        doShowdownDamage(battle, player, move, glitch, options)
+    else
+        doCartridgeDamage(battle, player, move, glitch, options);
+}
 
-    var crit = false;
-    var ohko = false;
-    var immune = false;
-    var mist = false;
-    var hits: u4 = 1;
+fn doCartridgeDamage(
+    battle: anytype,
+    player: Player,
+    move: Move.Data,
+    glitch: bool,
+    options: anytype,
+) !?Result {
+    var log = options.log;
+    const side = battle.side(player);
+    const foe = battle.foe(player);
+    const foe_ident = battle.active(player.foe());
+
+    // Cartridge rolls for crit on all >0 BP moves (even OHKO which can't crit)
+    const crit = try checkCriticalHit(battle, player, move, options);
+    battle.last_damage = 0;
+
     var effectiveness = Effectiveness.neutral;
-
-    // Pokémon Showdown runs invulnerability / immunity checks before checking accuracy - simply
-    // calling moveHit early covers most of that but we also need to check type immunity first
-    var miss = showdown and miss: {
-        immune = !glitch and
-            (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
-                @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
-        if (immune and move.effect != .Binding) break :miss true;
-        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) break :miss true;
-        break :miss !try moveHit(battle, player, move, &immune, &mist, options);
-    };
-    assert(!mist);
-    assert(!immune or miss or (showdown and move.effect == .Binding));
-
-    var late = showdown and move.effect != .Explode;
-    if ((!showdown or !immune) and !miss) damage: {
-        if (showdown and move.effect.isMulti()) {
-            try Effects.multiHit(battle, player, move, options);
-            hits = side.active.volatiles.attacks;
-            late = false;
-        }
-
-        // Cartridge rolls for crit on all >0 BP moves (even OHKO which can't crit)
-        if (!showdown or move.effect != .OHKO) {
-            crit = try checkCriticalHit(battle, player, move, options);
-        }
-
-        battle.last_damage = 0;
-
-        // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
-        assert(move.effect != .MultiHit or move.bp > 0);
-        if (move.effect == .OHKO) {
-            if (!showdown and side.active.stats.spe < foe.active.stats.spe) {
-                miss = true;
-                break :damage;
-            }
-            ohko = true;
-            // This can overflow after adjustDamage, but will still be sufficient to OHKO
-            battle.last_damage = 65535;
-            if (showdown) break :damage; // skip adjustDamage / randomizeDamage
-        } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
-            if (!showdown) try options.chance.commit(player, .err);
-            return .Error;
-        }
-        if (!glitch) {
-            effectiveness = adjustDamage(battle, player);
-            immune = effectiveness == 0;
-        }
-        try randomizeDamage(battle, player, options);
-    }
-
-    var missed = false;
-    const zero = battle.last_damage == 0;
-    if (!showdown and !miss) {
-        missed = !try moveHit(battle, player, move, &immune, &mist, options);
-        assert(!mist);
-        miss = missed or zero;
-    }
-
-    assert(showdown or miss or battle.last_damage > 0);
-    assert((!showdown and miss) or !(ohko and immune));
-    assert(!immune or miss or move.effect == .Binding);
-
-    if (miss) {
-        const foe_ident = battle.active(player.foe());
-        const invulnerable =
-            showdown and foe.active.volatiles.Invulnerable and move.effect != .Swift;
-        ohko = (!showdown or (!immune and !invulnerable)) and
-            move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe;
-        if (ohko) {
+    var immune = false;
+    // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
+    assert(move.effect != .MultiHit or move.bp > 0);
+    if (move.effect == .OHKO) {
+        if (side.active.stats.spe < foe.active.stats.spe) {
             try log.immune(.{ foe_ident, .OHKO });
-        } else if (immune and !invulnerable and (!showdown or move.effect != .Binding)) {
+            return null;
+        }
+        // This can overflow after adjustDamage, but will still be sufficient to OHKO
+        battle.last_damage = 65535;
+    } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
+        try options.chance.commit(player, .err);
+        return .Error;
+    }
+    if (!glitch) {
+        effectiveness = adjustDamage(battle, player);
+        immune = effectiveness == 0;
+    }
+    try randomizeDamage(battle, player, options);
+
+    const zero = battle.last_damage == 0;
+    var mist = false;
+    const missed = !try moveHit(battle, player, move, &immune, &mist, options);
+    assert(!mist);
+
+    if (missed or zero) {
+        if (immune) {
             try log.immune(.{ foe_ident, .None });
-            if (!showdown) {
-                if (move.effect == .Binding) {
-                    // Rather obnoxiously, the cartridge sets the Binding volatile in canMove and
-                    // then simply clears it later on if the move happens to miss in moveHit.
-                    // However, moveHit can return true and we'll still end up in the outer miss
-                    // handling block because attacking into an immune Pokemon does zero damage
-                    // (considered missing)
-                    assert(zero);
-                    // Thus we still need to actually save the hit result (but not the crit roll).
-                    // Using .miss for this commit would accomplish what we want, but is somewhat
-                    // misleading as its entirely possible the move actually did hit (and the target
-                    // is now trapped) so we use the .binding value instead which is effectively
-                    // identical, just doesn't claim to know about the actual results of the hit
-                    // roll)
-                    try options.chance.commit(player, .binding);
-                } else {
-                    // The .glitch option allows for conditionally committing if we are in a
-                    // division-by-zero freeze alternative timeline scenario
-                    try options.chance.commit(player, .glitch);
-                }
+            if (move.effect == .Binding) {
+                // Rather obnoxiously, the cartridge sets the Binding volatile in canMove and
+                // then simply clears it later on if the move happens to miss in moveHit.
+                // However, moveHit can return true and we'll still end up in the outer miss
+                // handling block because attacking into an immune Pokemon does zero damage
+                // (considered missing)
+                assert(zero);
+                // Thus we still need to actually save the hit result (but not the crit roll).
+                // Using .miss for this commit would accomplish what we want, but is somewhat
+                // misleading as its entirely possible the move actually did hit (and the target
+                // is now trapped) so we use the .binding value instead which is effectively
+                // identical, just doesn't claim to know about the actual results of the hit
+                // roll)
+                try options.chance.commit(player, .binding);
+            } else {
+                // The .glitch option allows for conditionally committing if we are in a
+                // division-by-zero freeze alternative timeline scenario
+                try options.chance.commit(player, .glitch);
             }
         } else {
-            if (!showdown) try options.chance.commit(player, if (zero and !missed) .hit else .miss);
+            try options.chance.commit(player, if (zero and !missed) .hit else .miss);
             try log.lastmiss(.{});
             try log.miss(.{battle.active(player)});
         }
         if (move.effect == .JumpKick) {
             // Recoil is supposed to be damage/8 but damage will always be 0 here
-            assert(showdown or battle.last_damage == 0);
+            assert(battle.last_damage == 0);
             battle.last_damage = 1;
             _ = try applyDamage(battle, player, player.foe(), .None, options);
         } else if (move.effect == .Explode) {
@@ -1017,69 +983,20 @@ fn doMove(
             try buildRage(battle, player.foe(), options);
         }
         return null;
-    } else if (!showdown) {
-        try options.chance.commit(player, .hit);
     }
+    try options.chance.commit(player, .hit);
+    assert(battle.last_damage > 0);
+    assert(!immune);
 
     // On the cartridge MultiHit doesn't get set up until after damage has been applied for the
     // first time but its more convenient and efficient to set it up here (Pokémon Showdown sets
     // it up above before damage calculation)
-    if (!showdown and move.effect.isMulti()) {
+    const hits: u4 = if (move.effect.isMulti()) blk: {
         try Effects.multiHit(battle, player, move, options);
-        hits = side.active.volatiles.attacks;
-    }
+        break :blk side.active.volatiles.attacks;
+    } else 1;
 
-    // Pokémon Showdown only builds Rage for Disable/Explosion (hit/miss) when attacking into a sub
-    const sub = showdown and foe.active.volatiles.Substitute;
-
-    var nullified = false;
-    var hit: usize = 0;
-    while (hit < hits) {
-        if (hit == 0) {
-            if (crit) try log.crit(.{battle.active(player.foe())});
-            if (effectiveness > Effectiveness.neutral) {
-                try log.supereffective(.{battle.active(player.foe())});
-            } else if (effectiveness < Effectiveness.neutral) {
-                try log.resisted(.{battle.active(player.foe())});
-            }
-        }
-        if (!showdown or !immune) {
-            nullified = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-        }
-        if (hit == 0 and ohko) try log.ohko(.{});
-        hit += 1;
-        if (foe.stored().hp == 0) break;
-        if (!late and (!sub or move.effect == .Explode)) {
-            try buildRage(battle, player.foe(), options);
-        }
-        // If the substitute breaks during a multi-hit attack, the attack ends
-        if (nullified) break;
-    }
-
-    if (side.active.volatiles.MultiHit) {
-        side.active.volatiles.MultiHit = false;
-        assert(nullified or foe.stored().hp == 0 or side.active.volatiles.attacks - hit == 0);
-        side.active.volatiles.attacks = 0;
-        if (showdown and move.effect == .Twineedle and !nullified and foe.stored().hp > 0) {
-            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
-        }
-        try log.hitcount(.{ battle.active(player.foe()), @as(u4, @intCast(hit)) });
-    } else if (showdown and move.effect == .Binding) {
-        // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
-        try Effects.binding(battle, player, options);
-        if (immune) {
-            battle.last_damage = 0;
-            assert(foe.stored().hp > 0);
-            // Pokémon Showdown logs |-damage| here instead of |-immune| because logic...
-            if (sub) {
-                try log.activate(.{ battle.active(player.foe()), .Substitute });
-            } else {
-                try log.damage(.{ battle.active(player.foe()), foe.stored(), .None });
-                try buildRage(battle, player.foe(), options);
-            }
-            return null;
-        }
-    }
+    const nullified = try applyHits(battle, player, move, crit, effectiveness, hits, options);
 
     // Substitute being broken nullifies the move's effect completely so even
     // if an effect was intended to "always happen" it will still get skipped
@@ -1092,25 +1009,182 @@ fn doMove(
 
     if (foe.stored().hp == 0) return null;
 
-    // Pokémon Showdown builds Rage at the wrong time for non-MultiHit move
-    if (late and !sub) try buildRage(battle, player.foe(), options);
-
     if (!move.effect.isSpecial()) {
         // On the cartridge Rage is not considered to be "special" and thus gets executed for a
         // second time here (after being executed in the "always happens" block above) but that
         // doesn't matter since its idempotent (on the cartridge, but not in the implementation
         // below). For Twineedle we change the data to that of one with PoisonChance1 given its
-        // MultiHit behavior is complete after the loop above, though Pokémon Showdown handles the
-        // Twineedle secondary effect in the MultiHit cleanup block above because it incorrectly
-        // puts the |-status| message before |-hitcount| instead of after
+        // MultiHit behavior is complete after the loop above
         if (move.effect == .Twineedle) {
-            if (!showdown) try Effects.poison(battle, player, Move.get(.PoisonSting), options);
+            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
         } else {
             return moveEffect(battle, player, move, options);
         }
     }
 
     return null;
+}
+
+fn doShowdownDamage(
+    battle: anytype,
+    player: Player,
+    move: Move.Data,
+    glitch: bool,
+    options: anytype,
+) !?Result {
+    var log = options.log;
+    const side = battle.side(player);
+    const foe = battle.foe(player);
+    const foe_ident = battle.active(player.foe());
+
+    var immune = false;
+    var mist = false;
+    // Pokémon Showdown runs invulnerability / immunity checks before checking accuracy - simply
+    // calling moveHit early covers most of that but we also need to check type immunity first
+    const miss = miss: {
+        immune = !glitch and
+            (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
+                @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
+        if (immune and move.effect != .Binding) break :miss true;
+        if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) break :miss true;
+        break :miss !try moveHit(battle, player, move, &immune, &mist, options);
+    };
+    assert(!mist);
+    assert(!immune or miss or move.effect == .Binding);
+
+    if (miss) {
+        const invulnerable = foe.active.volatiles.Invulnerable and move.effect != .Swift;
+        if (!immune and !invulnerable and
+            move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe)
+        {
+            try log.immune(.{ foe_ident, .OHKO });
+        } else if (immune and !invulnerable and move.effect != .Binding) {
+            try log.immune(.{ foe_ident, .None });
+        } else {
+            try log.lastmiss(.{});
+            try log.miss(.{battle.active(player)});
+        }
+        if (move.effect == .JumpKick) {
+            battle.last_damage = 1;
+            _ = try applyDamage(battle, player, player.foe(), .None, options);
+        } else if (move.effect == .Explode) {
+            try Effects.explode(battle, player);
+            try buildRage(battle, player.foe(), options);
+        }
+        return null;
+    }
+
+    if (immune) {
+        assert(move.effect == .Binding);
+        // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
+        try Effects.binding(battle, player, options);
+        assert(battle.last_damage == 0 and foe.stored().hp > 0);
+        // Pokémon Showdown logs |-damage| here instead of |-immune| because logic...
+        if (foe.active.volatiles.Substitute) {
+            try log.activate(.{ foe_ident, .Substitute });
+        } else {
+            try log.damage(.{ foe_ident, foe.stored(), .None });
+            try buildRage(battle, player.foe(), options);
+        }
+        return null;
+    }
+
+    const hits: u4 = if (move.effect.isMulti()) blk: {
+        try Effects.multiHit(battle, player, move, options);
+        break :blk side.active.volatiles.attacks;
+    } else 1;
+
+    const crit = move.effect != .OHKO and try checkCriticalHit(battle, player, move, options);
+
+    var effectiveness = Effectiveness.neutral;
+    // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
+    assert(move.effect != .MultiHit or move.bp > 0);
+    if (move.effect == .OHKO) {
+        battle.last_damage = 65535;
+    } else {
+        const ok = calcDamage(battle, player, player.foe(), move, crit, options);
+        assert(ok);
+        if (!glitch) effectiveness = adjustDamage(battle, player);
+        try randomizeDamage(battle, player, options);
+    }
+
+    const nullified = try applyHits(battle, player, move, crit, effectiveness, hits, options);
+
+    // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
+    if (move.effect == .Binding) try Effects.binding(battle, player, options);
+
+    // Substitute being broken nullifies the move's effect completely so even
+    // if an effect was intended to "always happen" it will still get skipped
+    if (nullified) return null;
+
+    if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, options);
+
+    if (foe.stored().hp == 0) return null;
+
+    // Pokémon Showdown builds Rage at the wrong time for non-MultiHit, non-Explode moves
+    if (move.effect != .Explode and !move.effect.isMulti() and !foe.active.volatiles.Substitute) {
+        try buildRage(battle, player.foe(), options);
+    }
+
+    // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
+    if (!move.effect.isSpecial() and move.effect != .Twineedle) {
+        return moveEffect(battle, player, move, options);
+    }
+
+    return null;
+}
+
+fn applyHits(
+    battle: anytype,
+    player: Player,
+    move: Move.Data,
+    crit: bool,
+    effectiveness: u16,
+    hits: u4,
+    options: anytype,
+) !bool {
+    var log = options.log;
+    const side = battle.side(player);
+    const foe = battle.foe(player);
+    const foe_ident = battle.active(player.foe());
+
+    // Pokémon Showdown only builds Rage for Disable/Explosion (hit/miss) when attacking into a sub
+    const sub = showdown and foe.active.volatiles.Substitute;
+
+    var nullified = false;
+    var hit: usize = 0;
+    while (hit < hits) {
+        if (hit == 0) {
+            if (crit) try log.crit(.{foe_ident});
+            if (effectiveness > Effectiveness.neutral) {
+                try log.supereffective(.{foe_ident});
+            } else if (effectiveness < Effectiveness.neutral) {
+                try log.resisted(.{foe_ident});
+            }
+        }
+        nullified = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        if (hit == 0 and move.effect == .OHKO) try log.ohko(.{});
+        hit += 1;
+        if (foe.stored().hp == 0) break;
+        if (!showdown or move.effect == .Explode or (move.effect.isMulti() and !sub)) {
+            try buildRage(battle, player.foe(), options);
+        }
+        // If the substitute breaks during a multi-hit attack, the attack ends
+        if (nullified) break;
+    }
+
+    if (side.active.volatiles.MultiHit) {
+        side.active.volatiles.MultiHit = false;
+        assert(nullified or foe.stored().hp == 0 or side.active.volatiles.attacks - hit == 0);
+        side.active.volatiles.attacks = 0;
+        // Pokémon Showdown incorrectly emits |-status| before |-hitcount| for Twineedle
+        if (showdown and move.effect == .Twineedle and !nullified and foe.stored().hp > 0) {
+            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
+        }
+        try log.hitcount(.{ foe_ident, @as(u4, @intCast(hit)) });
+    }
+
+    return nullified;
 }
 
 fn doStatusMove(
