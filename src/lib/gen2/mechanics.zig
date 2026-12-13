@@ -2699,11 +2699,6 @@ pub const Effects = struct {
         const foe = battle.foe(player);
         const foe_ident = battle.active(player.foe());
 
-        if (foe.active.volatiles.Mist) {
-            try log.activate(.{ foe_ident, .Mist });
-            return log.fail(.{ foe_ident, .None });
-        }
-
         const move = Move.get(state.move);
         const mod: StatMod = switch (move.effect) {
             .AttackDown1, .AttackDownChance => .{ .stat = .atk, .reason = .Attack },
@@ -2726,6 +2721,13 @@ pub const Effects = struct {
             => true,
             else => false,
         };
+        if (foe.active.volatiles.Mist) {
+            if (!secondary) {
+                try log.activate(.{ foe_ident, .Mist });
+                try log.fail(.{ foe_ident, .None });
+            }
+            return;
+        }
         const fail = foe.active.volatiles.Substitute or state.miss or !state.proc;
         const val = foe.active.boosts.get(mod.stat);
         assert(val >= -6 and val <= 6);
