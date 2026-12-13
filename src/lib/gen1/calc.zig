@@ -497,7 +497,7 @@ fn unfix(actual: anytype) data.Battle(data.PRNG) {
 
 fn die(w: *std.Io.Writer, comptime fmt: []const u8, v: anytype, seed: ?u64) void {
     w.print(fmt, v) catch return;
-    if (seed) |s| return w.print("{d}\n", .{s}) catch return;
+    if (seed) |s| return w.print(" {d}\n", .{s}) catch return;
     return w.writeByte('\n') catch return;
 }
 
@@ -553,15 +553,17 @@ fn format(writer: *std.Io.Writer, actions: Actions, p1: u9, p2: u9) !void {
     if (p1 != 0 and actions.p1.damage != 0) {
         const n = try std.fmt.bufPrint(&find, "P1 = (damage:{d}", .{actions.p1.damage});
         const r = try std.fmt.bufPrint(&repl, "P1 = (damage:{d}…{d}", .{ actions.p1.damage, p1 });
-        assert(std.mem.replace(u8, input[0..len], n, r, output[0 .. len + 6]) == 1);
-        @memcpy(input[0 .. len + 6], output[0 .. len + 6]);
-        len += 6;
+        const diff = r.len - n.len;
+        assert(std.mem.replace(u8, input[0..len], n, r, output[0 .. len + diff]) == 1);
+        @memcpy(input[0 .. len + diff], output[0 .. len + diff]);
+        len += diff;
     }
     if (p2 != 0 and actions.p2.damage != 0) {
         const n = try std.fmt.bufPrint(&find, "P2 = (damage:{d}", .{actions.p2.damage});
         const r = try std.fmt.bufPrint(&repl, "P2 = (damage:{d}…{d}", .{ actions.p2.damage, p2 });
-        assert(std.mem.replace(u8, input[0..len], n, r, output[0 .. len + 6]) == 1);
-        len += 6;
+        const diff = r.len - n.len;
+        assert(std.mem.replace(u8, input[0..len], n, r, output[0 .. len + diff]) == 1);
+        len += diff;
     }
 
     try writer.writeAll(output[0..len]);
