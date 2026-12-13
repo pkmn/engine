@@ -156,7 +156,8 @@ pub const Pokemon = struct {
         for (p.moves, 0..) |m, j| {
             pokemon.moves[j].id = m;
             // NB: PP can be at most 61 legally (though can overflow to 63)
-            pokemon.moves[j].pp = @intCast(@min(Move.pp(m) / 5 * 8, 61));
+            const pp: u8 = Move.pp(m);
+            pokemon.moves[j].pp = pp + @as(u8, 3) * @min(pp / 5, 7);
         }
         pokemon.item = p.item;
         if (p.hp) |hp| {
@@ -177,18 +178,20 @@ pub const Pokemon = struct {
         const lvl = if (rand.chance(u8, 1, 20)) rand.range(u8, 1, 99 + 1) else 100;
         // Pokémon Showdown does not support most items without in-battle held item effects
         const max_item = @backingInt(if (showdown) Item.FlowerMail else Item.TM50);
-        const item = if (rand.chance(u8, 1, 10)) 0 else rand.range(u8, 1, max_item + 1);
+        const item: Item =
+            @fromBackingInt(if (rand.chance(u8, 1, 10)) 0 else rand.range(u8, 1, max_item + 1));
 
         var stats: Stats(u16) = .{};
         const dvs = gen1.DVs.random(rand);
         inline for (@typeInfo(@TypeOf(stats)).@"struct".field_names) |field_name| {
-            const hp = std.mem.eql(u8, field_name, "hp");
-            const spc = std.mem.eql(u8, field_name, "spa") or std.mem.eql(u8, field_name, "spd");
+            const hp = comptime std.mem.eql(u8, field_name, "hp");
+            const spc =
+                comptime std.mem.eql(u8, field_name, "spa") or std.mem.eql(u8, field_name, "spd");
             @field(stats, field_name) = Stats(u16).calc(
                 field_name,
                 @field(species.stats, field_name),
                 if (hp) dvs.hp() else if (spc) dvs.spc else @field(dvs, field_name),
-                if (rand.chance(u8, 1, 20)) rand.range(u8, 0, 255 + 1) else 255,
+                if (rand.chance(u8, 1, 20)) rand.range(u16, 0, EXP + 1) else EXP,
                 lvl,
             );
         }
@@ -198,7 +201,8 @@ pub const Pokemon = struct {
         for (0..n) |i| {
             var m: Move = .None;
             sample: while (true) {
-                m = @fromBackingInt(rand.range(u8, 1, 164 + 1));
+                m = @fromBackingInt(rand.range(u8, 1, Move.size + 1));
+                if (m == .Struggle) continue :sample;
                 for (0..i) |j| if (ms[j].id == m) continue :sample;
                 break;
             }
