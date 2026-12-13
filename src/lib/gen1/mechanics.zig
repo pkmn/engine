@@ -967,15 +967,7 @@ fn doCartridgeDamage(
             try log.lastmiss(.{});
             try log.miss(.{battle.active(player)});
         }
-        if (move.effect == .JumpKick) {
-            // Recoil is supposed to be damage/8 but damage will always be 0 here
-            assert(battle.last_damage == 0);
-            battle.last_damage = 1;
-            _ = try applyDamage(battle, player, player.foe(), .None, options);
-        } else if (move.effect == .Explode) {
-            try Effects.explode(battle, player);
-            try buildRage(battle, player.foe(), options);
-        }
+        try missSideEffects(battle, player, move, options);
         return null;
     }
     try options.chance.commit(player, .hit);
@@ -1003,18 +995,10 @@ fn doCartridgeDamage(
 
     if (foe.stored().hp == 0) return null;
 
-    if (!move.effect.isSpecial()) {
-        // On the cartridge Rage is not considered to be "special" and thus gets executed for a
-        // second time here (after being executed in the "always happens" block above) but that
-        // doesn't matter since its idempotent (on the cartridge, but not in the implementation
-        // below). For Twineedle we change the data to that of one with PoisonChance1 given its
-        // MultiHit behavior is complete after the loop above
-        if (move.effect == .Twineedle) {
-            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
-        } else {
-            return moveEffect(battle, player, move, options);
-        }
-    }
+    // On the cartridge Rage is not considered to be "special" and thus gets executed for a second
+    // time here (after being executed in the "always happens" block above) but that doesn't matter
+    // since its idempotent (on the cartridge, but not in the implementation below)
+    if (!move.effect.isSpecial()) return moveEffect(battle, player, move, options);
 
     return null;
 }
@@ -1059,13 +1043,7 @@ fn doShowdownDamage(
             },
             .hit => unreachable,
         }
-        if (move.effect == .JumpKick) {
-            battle.last_damage = 1;
-            _ = try applyDamage(battle, player, player.foe(), .None, options);
-        } else if (move.effect == .Explode) {
-            try Effects.explode(battle, player);
-            try buildRage(battle, player.foe(), options);
-        }
+        try missSideEffects(battle, player, move, options);
         return null;
     }
 
@@ -1127,6 +1105,18 @@ fn doShowdownDamage(
     }
 
     return null;
+}
+
+fn missSideEffects(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    if (move.effect == .JumpKick) {
+        // Recoil is supposed to be damage/8 but damage will always be 0 here
+        assert(battle.last_damage == 0);
+        battle.last_damage = 1;
+        _ = try applyDamage(battle, player, player.foe(), .None, options);
+    } else if (move.effect == .Explode) {
+        try Effects.explode(battle, player);
+        try buildRage(battle, player.foe(), options);
+    }
 }
 
 fn applyHits(
@@ -1942,7 +1932,7 @@ fn alwaysHappens(
         .PayDay => Effects.payDay(battle, player, options),
         .Rage => Effects.rage(battle, player),
         .Recoil => Effects.recoil(battle, player, options),
-        .JumpKick, .Binding => {},
+        .JumpKick => {},
         else => unreachable,
     };
 }
@@ -1954,7 +1944,12 @@ fn moveEffect(battle: anytype, player: Player, move: Move.Data, options: anytype
         .FlinchChance1, .FlinchChance2 => try Effects.flinchChance(battle, player, move, options),
         .FreezeChance => return Effects.freezeChance(battle, player, move, options),
         .HyperBeam => try Effects.hyperBeam(battle, player, options),
-        .MultiHit, .DoubleHit, .Twineedle => unreachable,
+        .MultiHit, .DoubleHit => unreachable,
+        // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
+        .Twineedle => {
+            if (showdown) unreachable;
+            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
+        },
         .ParalyzeChance1, .ParalyzeChance2 => try Effects.paralyzeChance(
             battle,
             player,
