@@ -427,7 +427,7 @@ pub fn Chance(comptime Rational: type) type {
             self.actions.get(player).psywave = power;
         }
 
-        pub fn metronome(self: *Self, player: Player, move: Move, n: u2) Error!void {
+        pub fn metronome(self: *Self, player: Player, move: Move, n: u3) Error!void {
             if (!enabled) return;
 
             try self.probability.update(1, Move.METRONOME.len - @as(u8, n));
@@ -916,7 +916,7 @@ const Null = struct {
         _ = .{ self, player, power, max };
     }
 
-    pub fn metronome(self: Null, player: Player, move: Move, n: u2) Error!void {
+    pub fn metronome(self: Null, player: Player, move: Move, n: u3) Error!void {
         _ = .{ self, player, move, n };
     }
 

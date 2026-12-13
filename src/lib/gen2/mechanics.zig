@@ -3265,7 +3265,7 @@ pub const Rolls = struct {
     fn metronome(battle: anytype, player: Player, options: anytype) !Move {
         const moves = battle.side(player).active.moves;
 
-        var n: u2 = 0;
+        var n: u3 = 0;
         for (moves) |m| {
             if (m.id == .None) break;
             if (Move.get(m.id).extra.metronome) n += 1;
