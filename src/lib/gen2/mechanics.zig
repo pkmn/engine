@@ -926,14 +926,14 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !bool {
     }
 
     if (volatiles.Nightmare) {
-        stored.hp -= @max(stored.stats.hp / 4, 1);
+        stored.hp -|= @max(stored.stats.hp / 4, 1);
         // ibid
         try options.log.damage(.{ ident, stored, .Nightmare });
         if (stored.hp == 0) return true;
     }
 
     if (volatiles.Curse) {
-        stored.hp -= @max(stored.stats.hp / 4, 1);
+        stored.hp -|= @max(stored.stats.hp / 4, 1);
         // ibid
         try options.log.damage(.{ ident, stored, .Curse });
         if (stored.hp == 0) return true;
@@ -1453,7 +1453,7 @@ pub const Effects = struct {
             foe.active.volatiles.Curse = true;
             try options.log.start(.{ foe_ident, .Curse });
 
-            side.stored().hp -= @max(side.stored().stats.hp / 2, 1);
+            side.stored().hp -|= @max(side.stored().stats.hp / 2, 1);
             try options.log.damage(.{ ident, side.stored(), .Curse });
         } else {
             const stats = &side.active.stats;
