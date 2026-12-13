@@ -264,7 +264,6 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .LeechSeed => {
             if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
             try Effects.leechSeed(battle, player, state, options);
         },
         .Toxic, .Poison => {

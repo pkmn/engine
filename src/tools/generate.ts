@@ -519,6 +519,13 @@ const moveFns = async (
       commands.splice(index, replacement === 'aftermove' ? 1 : 2);
       commands[index] = `${index === commands.length - 1 ? '' : 'if'}${replacement}`;
     },
+    // (checkhit, leechseed) -> leechseed (Effects.leechSeed invokes checkHit itself)
+    commands => {
+      const index = commands.indexOf('leechseed');
+      if (index > 0 && commands[index - 1] === 'checkhit') {
+        commands.splice(index - 1, 1);
+      }
+    },
     // (switchturn, ..., switchturn) -> swagger
     commands => {
       const index = commands.indexOf('switchturn');
