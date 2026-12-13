@@ -185,7 +185,7 @@ pub fn transitions(
     c1: Choice,
     c2: Choice,
     allocator: std.mem.Allocator,
-    out: *std.Io.Writer,
+    out: ?*std.Io.Writer,
     err: *std.Io.Writer,
     options: Options,
 ) !?Stats {
@@ -227,8 +227,6 @@ pub fn transitions(
     while (i < frontier.items.len) : (i += 1) {
         const f = frontier.items[i];
         const saved = stats.saved;
-
-        var r: Rational(u256) = .{ .p = 0, .q = 1 };
 
         try debug(out, f, .{
             .shape = true,
@@ -342,8 +340,6 @@ pub fn transitions(
                     q.reduce();
                     try p.add(q);
                     p.reduce();
-                    try r.add(q);
-                    r.reduce();
 
                     stats.saved += 1;
 
@@ -361,7 +357,7 @@ pub fn transitions(
                             .dim = true,
                             .newline = false,
                         });
-                        try out.writeAll(" → ");
+                        if (out) |w| try w.writeAll(" → ");
                         try debug(out, opts.chance.actions, .{
                             .shape = true,
                             .color = frontier.items.len - 1,
@@ -385,13 +381,6 @@ pub fn transitions(
         }}}}}}}}}}}}}}}}}}}}}}}}}}}}
 
         assert(stats.saved > saved);
-        // TODO: LLVM - float_from_int from 'u256' without intrinsics
-        // try out.print(
-        //     "    {f} ({d:.2}%)\n  = ──────────\n    {f} ({d:.2}%)\n\n",
-        //     .{r, 100 * @as(f128, @floatFromInt(r.p)) / @as(f128, @floatFromInt(r.q)),
-        //         p, 100 * @as(f128, @floatFromInt(p.p)) / @as(f128, @floatFromInt(p.q))},
-        // );
-
     }
 
     assert(frontier.items.len == i);
@@ -418,7 +407,7 @@ pub fn update(
     c2: Choice,
     options: anytype,
     allocator: std.mem.Allocator,
-    out: *std.Io.Writer,
+    out: ?*std.Io.Writer,
     err: *std.Io.Writer,
     transition: bool,
 ) !Result {
@@ -524,7 +513,8 @@ const Style = struct {
     indent: bool = true,
 };
 
-fn debug(writer: *std.Io.Writer, actions: Actions, style: Style) !void {
+fn debug(out: ?*std.Io.Writer, actions: Actions, style: Style) !void {
+    const writer = out orelse return;
     if (style.indent) try writer.writeAll("  ");
     if (tty) {
         const mod: usize = if (style.dim) 2 else 1;

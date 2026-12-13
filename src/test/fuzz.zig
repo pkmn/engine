@@ -243,7 +243,7 @@ pub fn update(
     // const stderr = std.Io.File.stderr().writer(std.testing.io, &.{});
     // const writer = &stderr.interface;
     return switch (gen) {
-        1 => pkmn.gen1.calc.update(battle, c1, c2, options, allocator, drop, drop, transitions),
+        1 => pkmn.gen1.calc.update(battle, c1, c2, options, allocator, null, drop, transitions),
         else => unreachable,
     } catch unreachable;
 }

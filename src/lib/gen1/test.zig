@@ -11562,7 +11562,7 @@ test "transitions" {
     // DEBUG
     // var stderr = std.Io.File.stderr().writer(std.testing.io, &.{});
     // const writer = &stderr.interface;
-    _ = try calc.transitions(battle, move(1), move(1), allocator, drop, drop, .{
+    _ = try calc.transitions(battle, move(1), move(1), allocator, null, drop, .{
         .durations = Durations{},
         .seed = seed,
         .cap = true,
@@ -11587,7 +11587,7 @@ test "transitions" {
             }},
         );
         try expectEqual(Result.Default, try tie.update(.{}, .{}, &data.NULL));
-        _ = try calc.transitions(tie, move(1), move(1), allocator, drop, drop, .{
+        _ = try calc.transitions(tie, move(1), move(1), allocator, null, drop, .{
             .durations = Durations{},
             .seed = seed,
             .cap = true,
@@ -11690,7 +11690,7 @@ fn Test(comptime rolls: anytype) type {
                 c2,
                 &self.options,
                 allocator,
-                drop,
+                null,
                 drop,
                 false,
             );
