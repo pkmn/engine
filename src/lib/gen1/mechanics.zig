@@ -884,9 +884,23 @@ fn doMove(
     const foe = battle.foe(player);
 
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
-    var move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
-    const counter = side.last_selected_move == .Counter;
-    const status = move.bp == 0;
+    const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
+
+    // Counter reads battle.last_damage before clearing it
+    if (side.last_selected_move == .Counter) return counterDamage(battle, player, move, options);
+
+    // Due to control flow shenanigans we need to clear last_damage for Pokémon Showdown
+    if (showdown) battle.last_damage = 0;
+
+    // The cartridge handles set damage moves in applyDamage but we short circuit to simplify things
+    if (move.effect == .SuperFang or move.effect == .SpecialDamage) {
+        return specialDamage(battle, player, move, options);
+    }
+    if (move.bp == 0) {
+        return doStatusMove(battle, player, mslot, auto, move, residual, options);
+    }
+
+    assert(move.target != .Self);
 
     var crit = false;
     var ohko = false;
@@ -895,89 +909,67 @@ fn doMove(
     var hits: u4 = 1;
     var effectiveness = Effectiveness.neutral;
 
-    // Due to control flow shenanigans we need to clear last_damage for Pokémon Showdown
-    if (showdown and !counter) battle.last_damage = 0;
-
-    // The cartridge handles set damage moves in applyDamage but we short circuit to simplify things
-    if (move.effect == .SuperFang or move.effect == .SpecialDamage) {
-        return specialDamage(battle, player, move, options);
-    }
-
     // Pokémon Showdown runs invulnerability / immunity checks before checking accuracy - simply
     // calling moveHit early covers most of that but we also need to check type immunity first
     var miss = showdown and miss: {
-        immune = move.target != .Self and !status and !counter and !glitch and
+        immune = !glitch and
             (@backingInt(move.type.effectiveness(foe.active.types.type1)) == 0 or
                 @backingInt(move.type.effectiveness(foe.active.types.type2)) == 0);
         if (immune and move.effect != .Binding) break :miss true;
         if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) break :miss true;
-        break :miss (move.target != .Self and
-            !try moveHit(battle, player, move, &immune, &mist, options));
+        break :miss !try moveHit(battle, player, move, &immune, &mist, options);
     };
+    assert(!mist);
     assert(!immune or miss or (showdown and move.effect == .Binding));
 
     var late = showdown and move.effect != .Explode;
-    const skip = status or immune;
-    if ((!showdown or (!skip or counter)) and !miss) damage: {
+    if ((!showdown or !immune) and !miss) damage: {
         if (showdown and move.effect.isMulti()) {
             try Effects.multiHit(battle, player, move, options);
             hits = side.active.volatiles.attacks;
             late = false;
         }
 
-        // Cartridge rolls for crit on all >0 BP moves (even Counter and OHKO which can't crit)
-        const check = if (showdown) !counter and move.effect != .OHKO else !status;
-        if (check) crit = try checkCriticalHit(battle, player, move, options);
-
-        if (counter) return counterDamage(battle, player, move, options);
+        // Cartridge rolls for crit on all >0 BP moves (even OHKO which can't crit)
+        if (!showdown or move.effect != .OHKO) {
+            crit = try checkCriticalHit(battle, player, move, options);
+        }
 
         battle.last_damage = 0;
 
         // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
         assert(move.effect != .MultiHit or move.bp > 0);
-        if (!skip) {
-            if (move.effect == .OHKO) {
-                if (!showdown and side.active.stats.spe < foe.active.stats.spe) {
-                    miss = true;
-                    break :damage;
-                }
-                ohko = true;
-                // This can overflow after adjustDamage, but will still be sufficient to OHKO
-                battle.last_damage = 65535;
-                if (showdown) break :damage; // skip adjustDamage / randomizeDamage
-            } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
-                if (!showdown) try options.chance.commit(player, .err);
-                return .Error;
+        if (move.effect == .OHKO) {
+            if (!showdown and side.active.stats.spe < foe.active.stats.spe) {
+                miss = true;
+                break :damage;
             }
-            if (!glitch) {
-                effectiveness = adjustDamage(battle, player);
-                immune = effectiveness == 0;
-            }
-            try randomizeDamage(battle, player, options);
+            ohko = true;
+            // This can overflow after adjustDamage, but will still be sufficient to OHKO
+            battle.last_damage = 65535;
+            if (showdown) break :damage; // skip adjustDamage / randomizeDamage
+        } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
+            if (!showdown) try options.chance.commit(player, .err);
+            return .Error;
         }
+        if (!glitch) {
+            effectiveness = adjustDamage(battle, player);
+            immune = effectiveness == 0;
+        }
+        try randomizeDamage(battle, player, options);
     }
 
     var missed = false;
     const zero = battle.last_damage == 0;
-    if (!showdown and !skip and !miss) {
+    if (!showdown and !miss) {
         missed = !try moveHit(battle, player, move, &immune, &mist, options);
+        assert(!mist);
         miss = missed or zero;
     }
 
-    assert(showdown or miss or battle.last_damage > 0 or skip);
+    assert(showdown or miss or battle.last_damage > 0);
     assert((!showdown and miss) or !(ohko and immune));
     assert(!immune or miss or move.effect == .Binding);
-
-    if (!showdown or !miss) {
-        if (move.effect == .MirrorMove) {
-            return mirrorMove(battle, player, mslot, auto, residual, options);
-        } else if (move.effect == .Metronome) {
-            return metronome(battle, player, mslot, auto, residual, options);
-        } else if (move.effect.onEnd()) {
-            try onEnd(battle, player, move, options);
-            return null;
-        }
-    }
 
     if (miss) {
         const foe_ident = battle.active(player.foe());
@@ -1010,9 +1002,6 @@ fn doMove(
                     try options.chance.commit(player, .glitch);
                 }
             }
-        } else if (mist) {
-            if (!foe.active.volatiles.Substitute) try log.activate(.{ foe_ident, .Mist });
-            try log.fail(.{ foe_ident, .None });
         } else {
             if (!showdown) try options.chance.commit(player, if (zero and !missed) .hit else .miss);
             try log.lastmiss(.{});
@@ -1025,8 +1014,6 @@ fn doMove(
             _ = try applyDamage(battle, player, player.foe(), .None, options);
         } else if (move.effect == .Explode) {
             try Effects.explode(battle, player);
-            try buildRage(battle, player.foe(), options);
-        } else if (showdown and move.effect == .Disable) {
             try buildRage(battle, player.foe(), options);
         }
         return null;
@@ -1056,7 +1043,9 @@ fn doMove(
                 try log.resisted(.{battle.active(player.foe())});
             }
         }
-        if (!skip) nullified = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        if (!showdown or !immune) {
+            nullified = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        }
         if (hit == 0 and ohko) try log.ohko(.{});
         hit += 1;
         if (foe.stored().hp == 0) break;
@@ -1104,7 +1093,7 @@ fn doMove(
     if (foe.stored().hp == 0) return null;
 
     // Pokémon Showdown builds Rage at the wrong time for non-MultiHit move
-    if (late and !sub and move.effect != .Disable) try buildRage(battle, player.foe(), options);
+    if (late and !sub) try buildRage(battle, player.foe(), options);
 
     if (!move.effect.isSpecial()) {
         // On the cartridge Rage is not considered to be "special" and thus gets executed for a
@@ -1116,16 +1105,66 @@ fn doMove(
         // puts the |-status| message before |-hitcount| instead of after
         if (move.effect == .Twineedle) {
             if (!showdown) try Effects.poison(battle, player, Move.get(.PoisonSting), options);
-        } else if (move.effect == .Disable) {
-            const result = try Effects.disable(battle, player, move, options);
-            if (showdown) try buildRage(battle, player.foe(), options);
-            return result;
         } else {
             return moveEffect(battle, player, move, options);
         }
     }
 
     return null;
+}
+
+fn doStatusMove(
+    battle: anytype,
+    player: Player,
+    mslot: u4,
+    auto: bool,
+    move: Move.Data,
+    residual: *bool,
+    options: anytype,
+) anyerror!?Result {
+    assert(move.bp == 0);
+    battle.last_damage = 0;
+
+    if (move.effect == .MirrorMove) {
+        return mirrorMove(battle, player, mslot, auto, residual, options);
+    } else if (move.effect == .Metronome) {
+        return metronome(battle, player, mslot, auto, residual, options);
+    }
+
+    if (showdown and move.target != .Self) {
+        var immune = false;
+        var mist = false;
+        if (!try moveHit(battle, player, move, &immune, &mist, options)) {
+            assert(!immune);
+            if (mist) {
+                const foe_ident = battle.active(player.foe());
+                if (!battle.foe(player).active.volatiles.Substitute) {
+                    try options.log.activate(.{ foe_ident, .Mist });
+                }
+                try options.log.fail(.{ foe_ident, .None });
+            } else {
+                try options.log.lastmiss(.{});
+                try options.log.miss(.{battle.active(player)});
+            }
+            if (move.effect == .Disable) try buildRage(battle, player.foe(), options);
+            return null;
+        }
+    }
+
+    if (move.effect.onEnd()) {
+        try onEnd(battle, player, move, options);
+        return null;
+    }
+
+    assert(move.effect == .Disable);
+    if (!showdown) {
+        try buildRage(battle, player.foe(), options);
+        return Effects.disable(battle, player, move, options);
+    } else {
+        const result = try Effects.disable(battle, player, move, options);
+        try buildRage(battle, player.foe(), options);
+        return result;
+    }
 }
 
 fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
@@ -1298,6 +1337,13 @@ fn specialDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
 
 fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
     const foe = battle.foe(player);
+
+    if (showdown) {
+        if (!try checkHit(battle, player, move, options)) return null;
+    } else {
+        // Cartridge rolls for crit on all >0 BP moves (even Counter which can't crit)
+        _ = try checkCriticalHit(battle, player, move, options);
+    }
 
     if (battle.last_damage == 0) {
         try options.log.fail(.{ battle.active(player), .None });
