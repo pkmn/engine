@@ -43,9 +43,9 @@ pub const Item = enum(u8) {
     GoldBerry, // Berry
     MintBerry, // HealSleep
     PSNCureBerry, // HealPoison
-    PRZCureBerry, // HealParalyze
     IceBerry, // HealBurn
     BurntBerry, // HealFreeze
+    PRZCureBerry, // HealParalyze
     MiracleBerry, // HealStatus
     BitterBerry, // HealConfusion
     MysteryBerry, // RestorePP

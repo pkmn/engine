@@ -1241,9 +1241,10 @@ const GEN: {[gen in GenerationNum]?: GenerateFn} = {
       values.push(s);
     }
     offset.effect = values.length;
+    // Status berries match Status bit positions (SLP, PSN, BRN, FRZ, PAR)
     const ORDER = [
-      'Berry', 'BerryJuice', 'GoldBerry', 'MintBerry', 'PSNCureBerry', 'PRZCureBerry',
-      'IceBerry', 'BurntBerry', 'MiracleBerry', 'BitterBerry', 'MysteryBerry',
+      'Berry', 'BerryJuice', 'GoldBerry', 'MintBerry', 'PSNCureBerry', 'IceBerry',
+      'BurntBerry', 'PRZCureBerry', 'MiracleBerry', 'BitterBerry', 'MysteryBerry',
     ];
     if (berries.length !== ORDER.length) {
       throw new Error(`Berries: ${berries.length} != ${ORDER.length}`);

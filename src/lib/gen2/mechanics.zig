@@ -1099,16 +1099,15 @@ fn betweenTurns(battle: anytype, mslot: u4, options: anytype) !?Result {
         var stored = side.stored();
         const ident = battle.active(player);
 
-        const num = @backingInt(stored.item);
-        if (num > @backingInt(Item.Berry)) {
+        const item = stored.item;
+        const num = @backingInt(item);
+        if (num >= @backingInt(Item.Berry)) {
             if (num <= @backingInt(Item.GoldBerry)) {
-                const proc = if (showdown)
-                    stored.hp <= stored.stats.hp
-                else
-                    stored.hp < stored.stats.hp;
+                const half = stored.stats.hp / 2;
+                const proc = if (showdown) stored.hp <= half else stored.hp < half;
                 if (proc) {
                     assert(stored.hp != 0);
-                    try options.log.enditem(.{ ident, stored.item, .Eat });
+                    try options.log.enditem(.{ ident, item, .Eat });
                     stored.item = .None;
 
                     const offset = num - @backingInt(Item.Berry);
@@ -1118,31 +1117,33 @@ fn betweenTurns(battle: anytype, mslot: u4, options: anytype) !?Result {
                     try options.log.heal(.{ ident, stored, reason });
                 }
             } else if (num < @backingInt(Item.BitterBerry)) {
-                const proc = if (stored.item == .MiracleBerry)
-                    Status.any(stored.status)
+                const status = stored.status;
+                const proc = if (item == .MiracleBerry)
+                    Status.any(status) or side.active.volatiles.Confusion
                 else
                     Status.is(
-                        stored.status,
+                        status,
                         @fromBackingInt(@intCast(num - @backingInt(Item.MintBerry) + 2)),
                     );
 
                 if (proc) {
-                    assert(Status.any(stored.status));
-                    try options.log.enditem(.{ ident, stored.item, .Eat });
+                    try options.log.enditem(.{ ident, item, .Eat });
                     stored.item = .None;
 
                     // FIXME wtf?
                     // side.active.volatiles.Toxic = false;
                     // side.active.volatiles.Nightmare = false;
-                    if (stored.item == .MiracleBerry) {
+                    if (item == .MiracleBerry and side.active.volatiles.Confusion) {
                         side.active.volatiles.Confusion = false;
                         try options.log.end(.{ ident, .Confusion });
                     }
-                    stored.status = 0;
+                    if (Status.any(status)) {
+                        stored.status = 0;
 
-                    // FIXME recalc stats
+                        // FIXME recalc stats
 
-                    try options.log.curestatus(.{ ident, stored.status, .Message });
+                        try options.log.curestatus(.{ ident, status, .Message });
+                    }
                 }
             } else if (num == @backingInt(Item.BitterBerry)) {
                 if (side.active.volatiles.Confusion) {
