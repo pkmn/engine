@@ -395,12 +395,42 @@ pub const Boosts = bitpack struct(u32) {
     comptime {
         assert(@sizeOf(Boosts) == 4);
     }
+
+    pub const Boost = enum(u3) {
+        atk = 0,
+        def = 1,
+        spe = 2,
+        spa = 3,
+        spd = 4,
+        accuracy = 5,
+        evasion = 6,
+    };
+
+    pub inline fn get(self: Boosts, boost: Boost) i4 {
+        const shift: u5 = @as(u5, @backingInt(boost)) * 4;
+        return @bitCast(@as(u4, @truncate(@as(u32, @bitCast(self)) >> shift)));
+    }
+
+    pub inline fn set(self: *Boosts, boost: Boost, val: i4) void {
+        assert(val >= -6 and val <= 6);
+        const shift: u5 = @as(u5, @backingInt(boost)) * 4;
+        const mask = @as(u32, 0xF) << shift;
+        const raw: u32 = @as(u4, @bitCast(val));
+        self.* = @bitCast((@as(u32, @bitCast(self.*)) & ~mask) | (raw << shift));
+    }
 };
 
 test Boosts {
-    const boosts: Boosts = .{ .spd = -6 };
+    var boosts: Boosts = .{ .spd = -6 };
     try expectEqual(0, boosts.atk);
     try expectEqual(-6, boosts.spd);
+    var stat: Boosts.Boost = .spd;
+    try expectEqual(-6, boosts.get(stat));
+    stat = .spe;
+    boosts.set(stat, 5);
+    try expectEqual(5, boosts.spe);
+    try expectEqual(-6, boosts.spd);
+    try expectEqual(0, boosts.spa);
 }
 
 pub const Item = items.Item;

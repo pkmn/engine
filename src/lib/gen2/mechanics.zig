@@ -1278,7 +1278,7 @@ pub const Effects = struct {
 
         const hp = @max(side.stored().stats.hp / 2, 1);
         if (side.stored().hp <= hp) {
-            try boostStat(battle, side, &side.active.stats, &side.active.boosts, "atk", 2);
+            modifyStat(battle, side, .up, .atk, 2);
             try options.log.boost(.{ ident, .Attack, @as(i8, 2), .Silent });
             return options.log.fail(.{ ident, .None });
         } else {
@@ -1288,7 +1288,7 @@ pub const Effects = struct {
             const before = side.active.boosts.atk;
             var i: usize = 0;
             while (i < 6 and side.active.stats.atk < MAX_STAT_VALUE) : (i += 1) {
-                try boostStat(battle, side, &side.active.stats, &side.active.boosts, "atk", 2);
+                modifyStat(battle, side, .up, .atk, 2);
             }
             try options.log.boost(.{ ident, .Attack, @as(i8, side.active.boosts.atk - before) });
         }
@@ -1458,17 +1458,17 @@ pub const Effects = struct {
 
             if (!(boosts.spe == -6 or stats.spe == 1)) {
                 assert(boosts.spe >= -6 and boosts.spe <= 6);
-                try unboostStat(battle, side, stats, boosts, "spe", 1);
+                modifyStat(battle, side, .down, .spe, 1);
                 try options.log.boost(.{ ident, .Speed, @as(i8, -1) });
             }
             if (!max_atk) {
                 assert(boosts.atk >= -6 and boosts.atk <= 6);
-                try boostStat(battle, side, stats, boosts, "atk", 1);
+                modifyStat(battle, side, .up, .atk, 1);
                 try options.log.boost(.{ ident, .Attack, @as(i8, 1) });
             }
             if (!max_def) {
                 assert(boosts.def >= -6 and boosts.def <= 6);
-                try boostStat(battle, side, stats, boosts, "def", 1);
+                modifyStat(battle, side, .up, .def, 1);
                 try options.log.boost(.{ ident, .Defense, @as(i8, 1) });
             }
         }
@@ -2583,86 +2583,57 @@ pub const Effects = struct {
         const boosts = &side.active.boosts;
 
         if (!state.proc) return;
-        inline for (STATS, STAT_UP_REASONS) |s, r| {
-            assert(@field(boosts, s) >= -6 and @field(boosts, s) <= 6);
-            if (@field(boosts, s) == 6 or @field(stats, s) == MAX_STAT_VALUE) {
+        const boost_stats = [_]Boosts.Boost{ .atk, .def, .spe, .spa, .spd };
+        inline for (boost_stats, STAT_UP_REASONS) |s, r| {
+            const val = boosts.get(s);
+            assert(val >= -6 and val <= 6);
+            if (val == 6 or statField(stats, s).* == MAX_STAT_VALUE) {
                 try options.log.boost(.{ battle.active(player), r, 0 });
             } else {
-                try boostStat(battle, side, stats, boosts, s, 1);
+                modifyStat(battle, side, .up, s, 1);
                 try options.log.boost(.{ battle.active(player), r, 1 });
             }
         }
     }
 
+    const StatMod = struct {
+        stat: Boosts.Boost,
+        n: u2 = 1,
+        reason: Boost,
+    };
+
     pub fn boost(battle: anytype, player: Player, state: *State, options: anytype) !void {
-        var log = options.log;
-        var side = battle.side(player);
+        const side = battle.side(player);
         const ident = battle.active(player);
-
-        if (state.miss) return log.fail(.{ ident, .None });
-
-        const stats = &side.active.stats;
-        var boosts = &side.active.boosts;
+        if (state.miss) return options.log.fail(.{ ident, .None });
 
         const move = Move.get(state.move);
-        switch (move.effect) {
-            .AttackUp1, .AttackUp2, .Rage, .Swagger => {
-                assert(boosts.atk >= -6 and boosts.atk <= 6);
-                if (boosts.atk == 6 or stats.atk == MAX_STAT_VALUE) {
-                    return log.fail(.{ ident, .None });
-                }
-                const n: u2 = if (move.effect == .AttackUp2 or move.effect == .Swagger) 2 else 1;
-                try boostStat(battle, side, stats, boosts, "atk", n);
-                const reason = if (showdown and move.effect == .Rage) Boost.Rage else Boost.Attack;
-                try log.boost(.{ ident, reason, n });
-            },
-            .DefenseUp1, .DefenseUp2, .SkullBash => {
-                assert(boosts.def >= -6 and boosts.def <= 6);
-                if (boosts.def == 6 or stats.def == MAX_STAT_VALUE) {
-                    return log.fail(.{ ident, .None });
-                }
-                const n: u2 = if (move.effect == .DefenseUp2) 2 else 1;
-                try boostStat(battle, side, stats, boosts, "def", n);
-                try log.boost(.{ ident, .Defense, n });
-            },
-            .SpeedUp2 => {
-                assert(boosts.spe >= -6 and boosts.spe <= 6);
-                if (boosts.spe == 6 or stats.spe == MAX_STAT_VALUE) {
-                    return log.fail(.{ ident, .None });
-                }
-                try boostStat(battle, side, stats, boosts, "spe", 2);
-                try log.boost(.{ ident, .Speed, 2 });
-            },
-            .SpAtkUp1 => {
-                assert(boosts.spa >= -6 and boosts.spa <= 6);
-                if (boosts.spa == 6 or stats.spa == MAX_STAT_VALUE) {
-                    return log.fail(.{ ident, .None });
-                }
-                try boostStat(battle, side, stats, boosts, "spa", 1);
-                try log.boost(.{ ident, .SpecialAttack, 1 });
-            },
-            .SpDefUp2 => {
-                assert(boosts.spd >= -6 and boosts.spd <= 6);
-                if (boosts.spd == 6 or stats.spd == MAX_STAT_VALUE) {
-                    return log.fail(.{ ident, .None });
-                }
-                try boostStat(battle, side, stats, boosts, "spd", 2);
-                try log.boost(.{ ident, .SpecialDefense, 2 });
-            },
-            .EvasionUp1 => {
-                assert(boosts.evasion >= -6 and boosts.evasion <= 6);
-                if (boosts.evasion == 6) return log.fail(.{ ident, .None });
-                boosts.evasion = @intCast(@min(6, @as(i8, boosts.evasion) + 1));
-                try log.boost(.{ ident, .Evasion, 1 });
-                if (state.move == .Minimize) side.active.volatiles.minimized = true;
-            },
+        const mod: StatMod = switch (move.effect) {
+            .AttackUp1 => .{ .stat = .atk, .reason = .Attack },
+            .AttackUp2, .Swagger => .{ .stat = .atk, .n = 2, .reason = .Attack },
+            .Rage => .{ .stat = .atk, .reason = if (showdown) .Rage else .Attack },
+            .DefenseUp1, .SkullBash => .{ .stat = .def, .reason = .Defense },
+            .DefenseUp2 => .{ .stat = .def, .n = 2, .reason = .Defense },
+            .SpeedUp2 => .{ .stat = .spe, .n = 2, .reason = .Speed },
+            .SpAtkUp1 => .{ .stat = .spa, .reason = .SpecialAttack },
+            .SpDefUp2 => .{ .stat = .spd, .n = 2, .reason = .SpecialDefense },
+            .EvasionUp1 => .{ .stat = .evasion, .reason = .Evasion },
             else => unreachable,
-        }
+        };
+        const val = side.active.boosts.get(mod.stat);
+        assert(val >= -6 and val <= 6);
+        const capped = mod.stat != .evasion and
+            statField(&side.active.stats, mod.stat).* == MAX_STAT_VALUE;
+        if (val == 6 or capped) return options.log.fail(.{ ident, .None });
+
+        modifyStat(battle, side, .up, mod.stat, mod.n);
+        try options.log.boost(.{ ident, mod.reason, mod.n });
+        if (state.move == .Minimize) side.active.volatiles.minimized = true;
     }
 
     pub fn unboost(battle: anytype, player: Player, state: *State, options: anytype) !void {
         var log = options.log;
-        var foe = battle.foe(player);
+        const foe = battle.foe(player);
         const foe_ident = battle.active(player.foe());
 
         if (foe.active.volatiles.Mist) {
@@ -2670,82 +2641,45 @@ pub const Effects = struct {
             return log.fail(.{ foe_ident, .None });
         }
 
-        const fail = foe.active.volatiles.Substitute or state.miss or !state.proc;
-
-        const stats = &foe.active.stats;
-        var boosts = &foe.active.boosts;
-
         const move = Move.get(state.move);
-        const none: Fail = .None;
-        switch (move.effect) {
-            .AttackDown1, .AttackDown2, .AttackDownChance => {
-                assert(boosts.atk >= -6 and boosts.atk <= 6);
-                if (fail or boosts.atk == -6) {
-                    return if (move.effect != .AttackDownChance) try log.fail(.{ foe_ident, none });
-                } else if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
-                    try options.log.lastmiss(.{});
-                    return options.log.miss(.{battle.active(player)});
-                } else if (stats.atk == 1) {
-                    return if (move.effect != .AttackDownChance) try log.fail(.{ foe_ident, none });
-                }
-                const n: u2 = if (move.effect == .AttackDown2) 2 else 1;
-                try unboostStat(battle, foe, stats, boosts, "atk", n);
-                try log.boost(.{ foe_ident, .Attack, -@as(i8, n) });
-            },
-            .DefenseDown1, .DefenseDown2, .DefenseDownChance => {
-                assert(boosts.def >= -6 and boosts.def <= 6);
-                if (fail or boosts.def == -6) {
-                    if (move.effect != .DefenseDownChance) try log.fail(.{ foe_ident, none });
-                    return;
-                } else if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
-                    try options.log.lastmiss(.{});
-                    return options.log.miss(.{battle.active(player)});
-                } else if (stats.def == 1) {
-                    if (move.effect != .DefenseDownChance) try log.fail(.{ foe_ident, none });
-                    return;
-                }
-                const n: u2 = if (move.effect == .DefenseDown2) 2 else 1;
-                try unboostStat(battle, foe, stats, boosts, "def", n);
-                try log.boost(.{ foe_ident, .Defense, -@as(i8, n) });
-            },
-            .SpeedDown1, .SpeedDown2, .SpeedDownChance => {
-                assert(boosts.spe >= -6 and boosts.spe <= 6);
-                if (fail or boosts.spe == -6) {
-                    return if (move.effect != .SpeedDownChance) try log.fail(.{ foe_ident, none });
-                } else if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
-                    try options.log.lastmiss(.{});
-                    return options.log.miss(.{battle.active(player)});
-                } else if (stats.spe == 1) {
-                    return if (move.effect != .SpeedDownChance) try log.fail(.{ foe_ident, none });
-                }
-                const n: u2 = if (move.effect == .SpeedDown2) 2 else 1;
-                try unboostStat(battle, foe, stats, boosts, "spe", n);
-                try log.boost(.{ foe_ident, .Speed, -@as(i8, n) });
-            },
-            .SpDefDownChance => {
-                assert(boosts.spd >= -6 and boosts.spd <= 6);
-                if (fail or boosts.spd == -6) return;
-                if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
-                    try options.log.lastmiss(.{});
-                    return options.log.miss(.{battle.active(player)});
-                } else if (stats.spd == 1) return;
-                try unboostStat(battle, foe, stats, boosts, "spd", 1);
-                try log.boost(.{ foe_ident, .SpecialDefense, -1 });
-            },
-            .AccuracyDown1, .AccuracyDownChance => {
-                assert(boosts.accuracy >= -6 and boosts.accuracy <= 6);
-                if (fail or boosts.accuracy == -6) {
-                    if (move.effect != .AccuracyDownChance) try log.fail(.{ foe_ident, none });
-                    return;
-                } else if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
-                    try options.log.lastmiss(.{});
-                    return options.log.miss(.{battle.active(player)});
-                }
-                boosts.accuracy = @intCast(@max(-6, @as(i8, boosts.accuracy) - 1));
-                try log.boost(.{ foe_ident, .Accuracy, -1 });
-            },
+        const mod: StatMod = switch (move.effect) {
+            .AttackDown1, .AttackDownChance => .{ .stat = .atk, .reason = .Attack },
+            .AttackDown2 => .{ .stat = .atk, .n = 2, .reason = .Attack },
+            .DefenseDown1, .DefenseDownChance => .{ .stat = .def, .reason = .Defense },
+            .DefenseDown2 => .{ .stat = .def, .n = 2, .reason = .Defense },
+            .SpeedDown1, .SpeedDownChance => .{ .stat = .spe, .reason = .Speed },
+            .SpeedDown2 => .{ .stat = .spe, .n = 2, .reason = .Speed },
+            .SpDefDownChance => .{ .stat = .spd, .reason = .SpecialDefense },
+            .AccuracyDown1, .AccuracyDownChance => .{ .stat = .accuracy, .reason = .Accuracy },
             else => unreachable,
+        };
+        const secondary = switch (move.effect) {
+            .AttackDownChance,
+            .DefenseDownChance,
+            .SpeedDownChance,
+            .SpDefDownChance,
+            .AccuracyDownChance,
+            => true,
+            else => false,
+        };
+        const fail = foe.active.volatiles.Substitute or state.miss or !state.proc;
+        const val = foe.active.boosts.get(mod.stat);
+        assert(val >= -6 and val <= 6);
+        if (fail or val == -6) {
+            if (!secondary) try log.fail(.{ foe_ident, .None });
+            return;
         }
+        if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
+            try log.lastmiss(.{});
+            return log.miss(.{battle.active(player)});
+        }
+        if (mod.stat != .accuracy and statField(&foe.active.stats, mod.stat).* == 1) {
+            if (!secondary) try log.fail(.{ foe_ident, .None });
+            return;
+        }
+
+        modifyStat(battle, foe, .down, mod.stat, mod.n);
+        try log.boost(.{ foe_ident, mod.reason, -@as(i8, mod.n) });
     }
 };
 
@@ -2773,50 +2707,40 @@ fn statusModify(status: u8, stats: *Stats(u16)) void {
     }
 }
 
-fn boostStat(
+fn modifyStat(
     battle: anytype,
     side: *Side,
-    stats: *Stats(u16),
-    boosts: *Boosts,
-    comptime s: []const u8,
+    comptime dir: enum { up, down },
+    stat: Boosts.Boost,
     n: u2,
-) !void {
-    @field(boosts, s) = @intCast(@min(6, @as(i8, @field(boosts, s)) + n));
-    const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, @field(boosts, s)) + 6))];
-    const stat: u32 = @field(unmodifiedStats(battle, side), s);
-    @field(stats, s) = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
-    if (comptime std.mem.eql(u8, s, "atk")) {
-        if (Status.is(side.stored().status, .BRN)) {
-            @field(stats, s) = @max(@field(stats, s) / 2, 1);
-        }
-    } else if (comptime std.mem.eql(u8, s, "spe")) {
-        if (Status.is(side.stored().status, .PAR)) {
-            @field(stats, s) = @max(@field(stats, s) / 4, 1);
-        }
+) void {
+    const up = dir == .up;
+    const cur: i8 = side.active.boosts.get(stat);
+    const val: i4 = @intCast(if (up) @min(6, cur + n) else @max(-6, cur - n));
+    side.active.boosts.set(stat, val);
+    if (stat == .accuracy or stat == .evasion) return;
+
+    const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
+    const base: u32 = statField(unmodifiedStats(battle, side), stat).*;
+    const scaled = (base * mod) >> 16;
+    const ptr = statField(&side.active.stats, stat);
+    ptr.* = @intCast(if (up) @min(MAX_STAT_VALUE, scaled) else @max(1, scaled));
+    if (stat == .atk and Status.is(side.stored().status, .BRN)) {
+        ptr.* = @max(ptr.* / 2, 1);
+    } else if (stat == .spe and Status.is(side.stored().status, .PAR)) {
+        ptr.* = @max(ptr.* / 4, 1);
     }
 }
 
-fn unboostStat(
-    battle: anytype,
-    side: *Side,
-    stats: *Stats(u16),
-    boosts: *Boosts,
-    comptime s: []const u8,
-    n: u2,
-) !void {
-    @field(boosts, s) = @intCast(@max(-6, @as(i8, @field(boosts, s)) - n));
-    const mod = STAT_BOOSTS[@as(u4, @intCast(@as(i8, @field(boosts, s)) + 6))];
-    const stat: u32 = @field(unmodifiedStats(battle, side), s);
-    @field(stats, s) = @intCast(@max(1, (stat * mod) >> 16));
-    if (comptime std.mem.eql(u8, s, "atk")) {
-        if (Status.is(side.stored().status, .BRN)) {
-            @field(stats, s) = @max(@field(stats, s) / 2, 1);
-        }
-    } else if (comptime std.mem.eql(u8, s, "spe")) {
-        if (Status.is(side.stored().status, .PAR)) {
-            @field(stats, s) = @max(@field(stats, s) / 4, 1);
-        }
-    }
+fn statField(stats: *Stats(u16), stat: Boosts.Boost) *u16 {
+    return switch (stat) {
+        .atk => &stats.atk,
+        .def => &stats.def,
+        .spe => &stats.spe,
+        .spa => &stats.spa,
+        .spd => &stats.spd,
+        .accuracy, .evasion => unreachable,
+    };
 }
 
 fn isForced(active: anytype) bool {

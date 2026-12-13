@@ -494,21 +494,19 @@ pub const Boosts = extern struct {
         } };
     }
 
-    pub inline fn get(self: Boosts, comptime boost: Boost) i4 {
+    pub inline fn get(self: Boosts, boost: Boost) i4 {
         const i = @backingInt(boost);
-        const byte = self.data[i >> 1];
-        return @bitCast(@as(u4, @truncate(if (i & 1 == 0) byte else byte >> 4)));
+        const shift: u3 = @as(u3, i & 1) * 4;
+        return @bitCast(@as(u4, @truncate(self.data[i >> 1] >> shift)));
     }
 
-    pub inline fn set(self: *Boosts, comptime boost: Boost, val: i4) void {
+    pub inline fn set(self: *Boosts, boost: Boost, val: i4) void {
         assert(val >= -6 and val <= 6);
         const i = @backingInt(boost);
+        const shift: u3 = @as(u3, i & 1) * 4;
+        const mask = @as(u8, 0x0F) << shift;
         const raw: u8 = @as(u4, @bitCast(val));
-        if (i & 1 == 0) {
-            self.data[i >> 1] = (self.data[i >> 1] & 0xF0) | raw;
-        } else {
-            self.data[i >> 1] = (self.data[i >> 1] & 0x0F) | (raw << 4);
-        }
+        self.data[i >> 1] = (self.data[i >> 1] & ~mask) | (raw << shift);
     }
 
     pub inline fn atk(self: Boosts) i4 {

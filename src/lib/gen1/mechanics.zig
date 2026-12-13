@@ -2663,122 +2663,43 @@ pub const Effects = struct {
         options.chance.observe(.binding, player, .started);
     }
 
+    const StatMod = struct {
+        stat: data.Boosts.Boost,
+        n: u2 = 1,
+        reason: Boost,
+    };
+
     fn boost(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var log = options.log;
-        var side = battle.side(player);
-        const ident = battle.active(player);
-
-        var stats = &side.active.stats;
-        var boosts = &side.active.boosts;
-
-        switch (move.effect) {
-            .AttackUp1, .AttackUp2, .Rage => {
-                var val = boosts.atk();
-                assert(val >= -6 and val <= 6);
-                if (val == 6) return log.fail(.{ ident, .None });
-                const n: u2 = if (move.effect == .AttackUp2) 2 else 1;
-                val = @intCast(@min(6, @as(i8, val) + n));
-                boosts.set(.atk, val);
-                const reason: Boost = if (move.effect == .Rage) .Rage else .Attack;
-                if (stats.atk == MAX_STAT_VALUE) {
-                    boosts.set(.atk, val - 1);
-                    if (showdown) {
-                        try log.boost(.{ ident, reason, n });
-                        try log.boost(.{ ident, .Attack, -1 });
-                        if (move.effect == .Rage) return;
-                    }
-                    return log.fail(.{ ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, side).atk;
-                stats.atk = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
-                try log.boost(.{ ident, reason, n });
-                // Pokémon Showdown doesn't re-apply status modifiers after Rage boosts
-                if (showdown and move.effect == .Rage) return;
-            },
-            .DefenseUp1, .DefenseUp2 => {
-                var val = boosts.def();
-                assert(val >= -6 and val <= 6);
-                if (val == 6) return log.fail(.{ ident, .None });
-                const n: u2 = if (move.effect == .DefenseUp2) 2 else 1;
-                val = @intCast(@min(6, @as(i8, val) + n));
-                boosts.set(.def, val);
-                if (stats.def == MAX_STAT_VALUE) {
-                    boosts.set(.def, val - 1);
-                    if (showdown) {
-                        try log.boost(.{ ident, .Defense, n });
-                        try log.boost(.{ ident, .Defense, -1 });
-                    }
-                    return log.fail(.{ ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, side).def;
-                stats.def = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
-                try log.boost(.{ ident, .Defense, n });
-            },
-            .SpeedUp2 => {
-                var val = boosts.spe();
-                assert(val >= -6 and val <= 6);
-                if (val == 6) return log.fail(.{ ident, .None });
-                val = @intCast(@min(6, @as(i8, val) + 2));
-                boosts.set(.spe, val);
-                if (stats.spe == MAX_STAT_VALUE) {
-                    boosts.set(.spe, val - 1);
-                    if (showdown) {
-                        try log.boost(.{ ident, .Speed, 2 });
-                        try log.boost(.{ ident, .Speed, -1 });
-                    }
-                    return log.fail(.{ ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, side).spe;
-                stats.spe = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
-                try log.boost(.{ ident, .Speed, 2 });
-            },
-            .SpecialUp1, .SpecialUp2 => {
-                var val = boosts.spc();
-                assert(val >= -6 and val <= 6);
-                if (val == 6) return log.fail(.{ ident, .None });
-                const n: u2 = if (move.effect == .SpecialUp2) 2 else 1;
-                val = @intCast(@min(6, @as(i8, val) + n));
-                boosts.set(.spc, val);
-                if (stats.spc == MAX_STAT_VALUE) {
-                    boosts.set(.spc, val - 1);
-                    if (showdown) {
-                        try log.boost(.{ ident, .SpecialAttack, n });
-                        try log.boost(.{ ident, .SpecialAttack, -1 });
-                        try log.boost(.{ ident, .SpecialDefense, n });
-                        try log.boost(.{ ident, .SpecialDefense, -1 });
-                    }
-                    return log.fail(.{ ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, side).spc;
-                stats.spc = @intCast(@min(MAX_STAT_VALUE, (stat * mod) >> 16));
-                try log.boost(.{ ident, .SpecialAttack, n });
-                try log.boost(.{ ident, .SpecialDefense, n });
-            },
-            .EvasionUp1 => {
-                const val = boosts.evasion();
-                assert(val >= -6 and val <= 6);
-                if (val == 6) return log.fail(.{ ident, .None });
-                boosts.set(.evasion, @intCast(@min(6, @as(i8, val) + 1)));
-                try log.boost(.{ ident, .Evasion, 1 });
-            },
+        const mod: StatMod = switch (move.effect) {
+            .AttackUp1 => .{ .stat = .atk, .reason = .Attack },
+            .AttackUp2 => .{ .stat = .atk, .n = 2, .reason = .Attack },
+            .Rage => .{ .stat = .atk, .reason = .Rage },
+            .DefenseUp1 => .{ .stat = .def, .reason = .Defense },
+            .DefenseUp2 => .{ .stat = .def, .n = 2, .reason = .Defense },
+            .SpeedUp2 => .{ .stat = .spe, .n = 2, .reason = .Speed },
+            .SpecialUp1 => .{ .stat = .spc, .reason = .SpecialAttack },
+            .SpecialUp2 => .{ .stat = .spc, .n = 2, .reason = .SpecialAttack },
+            .EvasionUp1 => .{ .stat = .evasion, .reason = .Evasion },
             else => unreachable,
-        }
+        };
+        const side = battle.side(player);
+        const ident = battle.active(player);
+        if (!try modifyStat(battle, side, ident, .up, mod, true, options)) return;
+        // Pokémon Showdown doesn't re-apply status modifiers after Rage boosts
+        if (showdown and move.effect == .Rage) return;
 
         // GLITCH: Stat modification errors glitch
         statusModify(battle.foe(player).stored().status, &battle.foe(player).active.stats);
     }
 
     fn unboost(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var log = options.log;
-        var foe = battle.foe(player);
+        const foe = battle.foe(player);
         const foe_ident = battle.active(player.foe());
         const secondary = move.effect.isStatDownChance();
 
-        if (foe.active.volatiles.Substitute) return if (!secondary) log.fail(.{ foe_ident, .None });
+        if (foe.active.volatiles.Substitute) {
+            return if (!secondary) options.log.fail(.{ foe_ident, .None });
+        }
 
         if (secondary) {
             const proc = try Rolls.unboost(battle, player, options);
@@ -2788,106 +2709,92 @@ pub const Effects = struct {
             if (!showdown and !try checkHit(battle, player, move, options)) return;
         }
 
-        var stats = &foe.active.stats;
-        var boosts = &foe.active.boosts;
-        const fail = showdown or !secondary;
-
-        switch (move.effect) {
-            .AttackDown1, .AttackDownChance => {
-                var val = boosts.atk();
-                assert(val >= -6 and val <= 6);
-                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                val = @intCast(@max(-6, @as(i8, val) - 1));
-                boosts.set(.atk, val);
-                if (stats.atk == 1) {
-                    boosts.set(.atk, val + 1);
-                    if (showdown) {
-                        try log.boost(.{ foe_ident, .Attack, -1 });
-                        try log.boost(.{ foe_ident, .Attack, 1 });
-                    }
-                    return log.fail(.{ foe_ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, foe).atk;
-                stats.atk = @intCast(@max(1, (stat * mod) >> 16));
-                try log.boost(.{ foe_ident, .Attack, -1 });
-            },
-            .DefenseDown1, .DefenseDown2, .DefenseDownChance => {
-                var val = boosts.def();
-                assert(val >= -6 and val <= 6);
-                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                const n: u2 = if (move.effect == .DefenseDown2) 2 else 1;
-                val = @intCast(@max(-6, @as(i8, val) - n));
-                boosts.set(.def, val);
-                if (stats.def == 1) {
-                    boosts.set(.def, val + 1);
-                    if (showdown) {
-                        try log.boost(.{ foe_ident, .Defense, -@as(i8, n) });
-                        try log.boost(.{ foe_ident, .Defense, 1 });
-                    }
-                    return log.fail(.{ foe_ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, foe).def;
-                stats.def = @intCast(@max(1, (stat * mod) >> 16));
-                try log.boost(.{ foe_ident, .Defense, -@as(i8, n) });
-            },
-            .SpeedDown1, .SpeedDownChance => {
-                var val = boosts.spe();
-                assert(val >= -6 and val <= 6);
-                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                val = @intCast(@max(-6, @as(i8, val) - 1));
-                boosts.set(.spe, val);
-                if (stats.spe == 1) {
-                    boosts.set(.spe, val + 1);
-                    if (showdown) {
-                        try log.boost(.{ foe_ident, .Speed, -1 });
-                        try log.boost(.{ foe_ident, .Speed, 1 });
-                    }
-                    return log.fail(.{ foe_ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, foe).spe;
-                stats.spe = @intCast(@max(1, (stat * mod) >> 16));
-                try log.boost(.{ foe_ident, .Speed, -1 });
-                assert(val >= -6);
-            },
-            .SpecialDownChance => {
-                var val = boosts.spc();
-                assert(val >= -6 and val <= 6);
-                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                val = @intCast(@max(-6, @as(i8, val) - 1));
-                boosts.set(.spc, val);
-                if (stats.spc == 1) {
-                    boosts.set(.spc, val + 1);
-                    if (showdown) {
-                        try log.boost(.{ foe_ident, .SpecialAttack, -1 });
-                        try log.boost(.{ foe_ident, .SpecialAttack, 1 });
-                        try log.boost(.{ foe_ident, .SpecialDefense, -1 });
-                        try log.boost(.{ foe_ident, .SpecialDefense, 1 });
-                    }
-                    return log.fail(.{ foe_ident, .None });
-                }
-                const mod = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-                const stat: u32 = unmodifiedStats(battle, foe).spc;
-                stats.spc = @intCast(@max(1, (stat * mod) >> 16));
-                try log.boost(.{ foe_ident, .SpecialAttack, -1 });
-                try log.boost(.{ foe_ident, .SpecialDefense, -1 });
-            },
-            .AccuracyDown1 => {
-                const val = boosts.accuracy();
-                assert(val >= -6 and val <= 6);
-                if (val == -6) return if (fail) try log.fail(.{ foe_ident, .None });
-                boosts.set(.accuracy, @intCast(@max(-6, @as(i8, val) - 1)));
-                try log.boost(.{ foe_ident, .Accuracy, -1 });
-            },
+        const mod: StatMod = switch (move.effect) {
+            .AttackDown1, .AttackDownChance => .{ .stat = .atk, .reason = .Attack },
+            .DefenseDown1, .DefenseDownChance => .{ .stat = .def, .reason = .Defense },
+            .DefenseDown2 => .{ .stat = .def, .n = 2, .reason = .Defense },
+            .SpeedDown1, .SpeedDownChance => .{ .stat = .spe, .reason = .Speed },
+            .SpecialDownChance => .{ .stat = .spc, .reason = .SpecialAttack },
+            .AccuracyDown1 => .{ .stat = .accuracy, .reason = .Accuracy },
             else => unreachable,
-        }
+        };
+        const fail = showdown or !secondary;
+        if (!try modifyStat(battle, foe, foe_ident, .down, mod, fail, options)) return;
 
         // GLITCH: Stat modification errors glitch
-        statusModify(foe.stored().status, stats);
+        statusModify(foe.stored().status, &foe.active.stats);
+    }
+
+    fn modifyStat(
+        battle: anytype,
+        side: *Side,
+        ident: ID,
+        comptime dir: enum { up, down },
+        mod: StatMod,
+        fail: bool,
+        options: anytype,
+    ) !bool {
+        var log = options.log;
+        const up = dir == .up;
+        const limit: i4 = if (up) 6 else -6;
+        const delta: i8 = if (up) mod.n else -@as(i8, mod.n);
+        const undo: i8 = if (up) -1 else 1;
+        const base_reason: Boost = if (mod.stat == .atk) .Attack else mod.reason;
+
+        var val = side.active.boosts.get(mod.stat);
+        assert(val >= -6 and val <= 6);
+        if (val == limit) {
+            if (fail) try log.fail(.{ ident, .None });
+            return false;
+        }
+        val = @intCast(if (up) @min(6, @as(i8, val) + mod.n) else @max(-6, @as(i8, val) - mod.n));
+        side.active.boosts.set(mod.stat, val);
+
+        if (mod.stat != .accuracy and mod.stat != .evasion) {
+            const ptr = statField(&side.active.stats, mod.stat);
+            const bound: u16 = if (up) MAX_STAT_VALUE else 1;
+            if (ptr.* == bound) {
+                side.active.boosts.set(mod.stat, val + @as(i4, undo));
+                if (showdown) {
+                    if (mod.stat == .spc) {
+                        try log.boost(.{ ident, .SpecialAttack, delta });
+                        try log.boost(.{ ident, .SpecialAttack, undo });
+                        try log.boost(.{ ident, .SpecialDefense, delta });
+                        try log.boost(.{ ident, .SpecialDefense, undo });
+                    } else {
+                        try log.boost(.{ ident, mod.reason, delta });
+                        try log.boost(.{ ident, base_reason, undo });
+                        if (up and mod.reason == .Rage) return false;
+                    }
+                }
+                try log.fail(.{ ident, .None });
+                return false;
+            }
+            const mult = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
+            const base: u32 = statField(unmodifiedStats(battle, side), mod.stat).*;
+            const scaled = (base * mult) >> 16;
+            ptr.* = @intCast(if (up) @min(MAX_STAT_VALUE, scaled) else @max(1, scaled));
+        }
+
+        if (mod.stat == .spc) {
+            try log.boost(.{ ident, .SpecialAttack, delta });
+            try log.boost(.{ ident, .SpecialDefense, delta });
+        } else {
+            try log.boost(.{ ident, mod.reason, delta });
+        }
+        return true;
     }
 };
+
+fn statField(stats: *Stats(u16), stat: data.Boosts.Boost) *u16 {
+    return switch (stat) {
+        .atk => &stats.atk,
+        .def => &stats.def,
+        .spe => &stats.spe,
+        .spc => &stats.spc,
+        .accuracy, .evasion => unreachable,
+    };
+}
 
 fn copyStats(dst: *Stats(u16), src: *const Stats(u16)) void {
     dst.atk = src.atk;
