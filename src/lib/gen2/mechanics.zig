@@ -1243,9 +1243,15 @@ pub fn destinyBond(battle: anytype, player: Player, _: *State, options: anytype)
 }
 
 pub const Effects = struct {
-    pub fn attract(battle: anytype, player: Player, _: *State, options: anytype) !void {
+    pub fn attract(battle: anytype, player: Player, state: *State, options: anytype) !void {
         const side = battle.side(player);
         var foe = battle.foe(player);
+
+        if (state.miss) {
+            if (!showdown) return options.log.fail(.{ battle.active(player.foe()), .None });
+            try options.log.lastmiss(.{});
+            return options.log.miss(.{battle.active(player)});
+        }
 
         const gender: u8 = @backingInt(side.stored().dvs.gender);
         const foe_gender: u8 = @backingInt(foe.stored().dvs.gender);
@@ -1393,7 +1399,9 @@ pub const Effects = struct {
         side.active.types.type2 = side.active.types.type1;
     }
 
-    pub fn conversion2(battle: anytype, player: Player, _: *State, options: anytype) !void {
+    pub fn conversion2(battle: anytype, player: Player, state: *State, options: anytype) !void {
+        if (state.miss) return options.log.fail(.{ battle.active(player), .None });
+
         var side = battle.side(player);
 
         const last = battle.foe(player).lastMove(false);
@@ -1496,11 +1504,16 @@ pub const Effects = struct {
         try options.log.singlemove(.{ battle.active(player), Move.DestinyBond });
     }
 
-    pub fn disable(battle: anytype, player: Player, _: *State, options: anytype) !void {
+    pub fn disable(battle: anytype, player: Player, state: *State, options: anytype) !void {
         var foe = battle.foe(player);
         var volatiles = &foe.active.volatiles;
         const foe_ident = battle.active(player.foe());
 
+        if (state.miss) {
+            if (!showdown) return options.log.fail(.{ foe_ident, .None });
+            try options.log.lastmiss(.{});
+            return options.log.miss(.{battle.active(player)});
+        }
         if (volatiles.disable.move != 0) return options.log.fail(.{ foe_ident, .None });
 
         const last = battle.foe(player).lastMove(false);
@@ -1556,9 +1569,8 @@ pub const Effects = struct {
         const foe_ident = battle.active(player.foe());
 
         const last = battle.foe(player).lastMove(true);
-        const failed = volatiles.Encore or
-            (last == .None or last == .Struggle or
-                last == .Encore or last == .MirrorMove);
+        const failed = last == .None or last == .Struggle or
+            last == .Encore or last == .MirrorMove;
         if (failed) return options.log.fail(.{ foe_ident, .None });
 
         var slot: u3 = 0;
@@ -1573,11 +1585,15 @@ pub const Effects = struct {
         const move = foe.active.move(slot);
         if (move.pp == 0) return options.log.fail(.{ foe_ident, .None });
 
+        if (state.miss) {
+            if (!showdown) return options.log.fail(.{ foe_ident, .None });
+            try options.log.lastmiss(.{});
+            return options.log.miss(.{battle.active(player)});
+        }
+        if (volatiles.Encore) return options.log.fail(.{ foe_ident, .None });
+
         volatiles.Encore = true;
         volatiles.encore = Rolls.encoreDuration(battle, player, options);
-
-        // TODO ???
-        _ = state;
 
         try options.log.start(.{ foe_ident, .Encore, move.id });
     }
@@ -1678,8 +1694,14 @@ pub const Effects = struct {
         try switchIn(battle, player.foe(), slot, .Drag, options);
     }
 
-    pub fn foresight(battle: anytype, player: Player, _: *State, options: anytype) !void {
+    pub fn foresight(battle: anytype, player: Player, state: *State, options: anytype) !void {
         var foe = battle.foe(player);
+
+        if (state.miss) {
+            if (!showdown) return options.log.fail(.{ battle.active(player), .None });
+            try options.log.lastmiss(.{});
+            return options.log.miss(.{battle.active(player)});
+        }
 
         if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
             try options.log.lastmiss(.{});
@@ -2389,11 +2411,15 @@ pub const Effects = struct {
         var foe_stored = foe.stored();
         const foe_ident = battle.active(player.foe());
 
+        if (Status.is(foe_stored.status, .SLP)) {
+            return options.log.fail(.{ foe_ident, .Sleep });
+        }
+        if (state.miss) {
+            try options.log.lastmiss(.{});
+            return options.log.miss(.{battle.active(player)});
+        }
         if (Status.any(foe_stored.status)) {
-            return options.log.fail(.{
-                foe_ident,
-                if (Status.is(foe_stored.status, .SLP)) Fail.Sleep else Fail.None,
-            });
+            return options.log.fail(.{ foe_ident, .None });
         }
 
         if (foe.active.volatiles.Substitute) {
