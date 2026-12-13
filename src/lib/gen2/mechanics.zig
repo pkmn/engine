@@ -1427,8 +1427,8 @@ pub const Effects = struct {
         }
 
         const move = Move.get(last);
-        if (state.bp == 0) return;
-        if (move.type.special() != (last == .MirrorCoat)) return;
+        if (move.bp == 0) return;
+        if (move.type.special() != (state.move == .MirrorCoat)) return;
         if (state.damage == 0) return;
 
         state.damage *|= 2;
@@ -1595,7 +1595,7 @@ pub const Effects = struct {
         const foe = battle.foe(player);
         assert(foe.stored().hp > 0);
         // FIXME crit?
-        if (state.damage > foe.stored().hp) state.damage = foe.stored().hp - 1;
+        if (state.damage >= foe.stored().hp) state.damage = foe.stored().hp - 1;
     }
 
     pub fn fixedDamage(battle: anytype, player: Player, state: *State, options: anytype) !void {
@@ -1727,15 +1727,15 @@ pub const Effects = struct {
             return;
         }
 
-        assert(volatiles.fury_cutter >= 0 and volatiles.fury_cutter <= 5);
-        if (volatiles.fury_cutter == 5) return;
-        volatiles.fury_cutter += 1;
+        assert(volatiles.fury_cutter <= 5);
+        if (volatiles.fury_cutter < 5) volatiles.fury_cutter += 1;
+        const shift: u3 = @intCast(volatiles.fury_cutter - 1);
 
         if (showdown) {
-            state.bp *= 2;
+            state.bp <<= shift;
             assert(state.bp <= 160);
         } else {
-            state.damage *|= 2;
+            state.damage = @intCast(@min(65535, @as(u32, state.damage) << @as(u5, shift)));
         }
     }
 
@@ -1746,7 +1746,7 @@ pub const Effects = struct {
     pub fn happiness(battle: anytype, player: Player, state: *State, _: anytype) !void {
         const val = battle.side(player).stored().happiness;
         const frustration = Move.get(state.move).effect == .Frustration;
-        state.bp = ((if (frustration) 255 - val else val) * 10) / 25;
+        state.bp = @intCast((@as(u16, if (frustration) 255 - val else val) * 10) / 25);
     }
 
     pub fn haze(battle: anytype, player: Player, _: *State, options: anytype) !void {
@@ -2019,9 +2019,15 @@ pub const Effects = struct {
             const foe_ident = battle.active(player.foe());
 
             state.damage = 0;
-            if (state.immune()) return options.log.immune(.{ foe_ident, .None });
-            const delta = side.stored().level -| foe.stored().level;
-            if (delta == 0) return options.log.immune(.{ foe_ident, .OHKO });
+            if (state.immune()) {
+                state.miss = true;
+                return options.log.immune(.{ foe_ident, .None });
+            }
+            if (side.stored().level < foe.stored().level) {
+                state.miss = true;
+                return options.log.immune(.{ foe_ident, .OHKO });
+            }
+            const delta = side.stored().level - foe.stored().level;
 
             state.accuracy = 2 * delta +| Gen12.percent(30);
             try checkHit(battle, player, state, options);
@@ -2043,8 +2049,8 @@ pub const Effects = struct {
         }
 
         const avg = @max((foe.stored().hp + side.stored().hp) / 2, 1);
-        foe.stored().hp -= avg;
-        side.stored().hp = avg;
+        foe.stored().hp = @min(foe.stored().stats.hp, avg);
+        side.stored().hp = @min(side.stored().stats.hp, avg);
 
         try options.log.sethp(.{ foe_ident, foe.stored(), .Silent });
         try options.log.sethp(.{ ident, side.stored(), .None });
@@ -2219,8 +2225,6 @@ pub const Effects = struct {
 
         pub fn damage(battle: anytype, player: Player, state: *State, _: anytype) !void {
             const side = battle.side(player);
-
-            assert(side.active.volatiles.Rage);
             state.damage *|= (side.active.volatiles.rage +| 1);
         }
     };
@@ -2275,12 +2279,12 @@ pub const Effects = struct {
             if (x < 43) break :power 40;
             break :power 20;
         } else power: {
-            const x = @max(1, stored.hp * 48 / stored.stats.hp);
-            if (x < 1) break :power 200;
-            if (x < 4) break :power 150;
-            if (x < 9) break :power 100;
-            if (x < 16) break :power 80;
-            if (x < 32) break :power 40;
+            const x = stored.hp * 48 / stored.stats.hp;
+            if (x < 2) break :power 200;
+            if (x < 5) break :power 150;
+            if (x < 10) break :power 100;
+            if (x < 17) break :power 80;
+            if (x < 33) break :power 40;
             break :power 20;
         };
 
@@ -2316,7 +2320,9 @@ pub const Effects = struct {
             side.active.volatiles.attacks += 1;
             side.active.volatiles.Rollout = side.active.volatiles.attacks != 5;
 
-            if (side.active.volatiles.DefenseCurl) state.damage *|= 2;
+            const shift: u5 = @intCast(side.active.volatiles.attacks - 1 +
+                @intFromBool(side.active.volatiles.DefenseCurl));
+            state.damage = @intCast(@min(65535, @as(u32, state.damage) << shift));
         }
     };
 
