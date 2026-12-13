@@ -920,8 +920,6 @@ fn doCartridgeDamage(
     const crit = try checkCriticalHit(battle, player, move, options);
     battle.last_damage = 0;
 
-    var effectiveness = Effectiveness.neutral;
-    var immune = false;
     // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
     assert(move.effect != .MultiHit or move.bp > 0);
     if (move.effect == .OHKO) {
@@ -935,24 +933,20 @@ fn doCartridgeDamage(
         try options.chance.commit(player, .err);
         return .Error;
     }
-    if (!glitch) {
-        effectiveness = adjustDamage(battle, player);
-        immune = effectiveness == 0;
-    }
+    const effectiveness = if (glitch) Effectiveness.neutral else adjustDamage(battle, player);
     try randomizeDamage(battle, player, options);
 
     const zero = battle.last_damage == 0;
-    var mist = false;
-    const missed = !try moveHit(battle, player, move, &immune, &mist, options);
-    assert(!mist);
+    const hit_result = try moveHit(battle, player, move, options);
+    assert(hit_result != .mist);
 
-    if (missed or zero) {
-        if (immune) {
+    if (hit_result != .hit or zero) {
+        if (effectiveness == 0 or hit_result == .immune) {
             try log.immune(.{ foe_ident, .None });
             if (move.effect == .Binding) {
                 // Rather obnoxiously, the cartridge sets the Binding volatile in canMove and
                 // then simply clears it later on if the move happens to miss in moveHit.
-                // However, moveHit can return true and we'll still end up in the outer miss
+                // However, moveHit can return .hit and we'll still end up in the outer miss
                 // handling block because attacking into an immune Pokemon does zero damage
                 // (considered missing)
                 assert(zero);
@@ -969,7 +963,7 @@ fn doCartridgeDamage(
                 try options.chance.commit(player, .glitch);
             }
         } else {
-            try options.chance.commit(player, if (zero and !missed) .hit else .miss);
+            try options.chance.commit(player, if (hit_result == .hit) .hit else .miss);
             try log.lastmiss(.{});
             try log.miss(.{battle.active(player)});
         }
@@ -986,7 +980,7 @@ fn doCartridgeDamage(
     }
     try options.chance.commit(player, .hit);
     assert(battle.last_damage > 0);
-    assert(!immune);
+    assert(effectiveness != 0);
 
     // On the cartridge MultiHit doesn't get set up until after damage has been applied for the
     // first time but its more convenient and efficient to set it up here (Pokémon Showdown sets
@@ -1046,16 +1040,16 @@ fn doShowdownDamage(
         if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
             break :outcome .ohko;
         }
-        var dream_immune = false;
-        var mist = false;
-        if (!try moveHit(battle, player, move, &dream_immune, &mist, options)) {
-            assert(!mist);
-            break :outcome if (dream_immune) .immune else .miss;
-        }
-        break :outcome .hit;
+        break :outcome switch (try moveHit(battle, player, move, options)) {
+            .hit => .hit,
+            .miss => .miss,
+            .immune => .immune,
+            .mist => unreachable,
+        };
     };
 
     if (outcome != .hit) {
+        @branchHint(.unlikely);
         switch (outcome) {
             .ohko => try log.immune(.{ foe_ident, .OHKO }),
             .immune => try log.immune(.{ foe_ident, .None }),
@@ -1207,22 +1201,25 @@ fn doStatusMove(
     }
 
     if (showdown and move.target != .Self) {
-        var immune = false;
-        var mist = false;
-        if (!try moveHit(battle, player, move, &immune, &mist, options)) {
-            assert(!immune);
-            if (mist) {
+        switch (try moveHit(battle, player, move, options)) {
+            .hit => {},
+            .mist => {
+                @branchHint(.unlikely);
                 const foe_ident = battle.active(player.foe());
                 if (!battle.foe(player).active.volatiles.Substitute) {
                     try options.log.activate(.{ foe_ident, .Mist });
                 }
                 try options.log.fail(.{ foe_ident, .None });
-            } else {
+                return null;
+            },
+            .miss => {
+                @branchHint(.unlikely);
                 try options.log.lastmiss(.{});
                 try options.log.miss(.{battle.active(player)});
-            }
-            if (move.effect == .Disable) try buildRage(battle, player.foe(), options);
-            return null;
+                if (move.effect == .Disable) try buildRage(battle, player.foe(), options);
+                return null;
+            },
+            .immune => unreachable,
         }
     }
 
@@ -1547,55 +1544,48 @@ fn metronome(
     }
 }
 
+const Hit = enum(u8) { hit, miss, immune, mist };
+
 fn checkHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
-    var immune = false;
-    var mist = false;
-
-    if (try moveHit(battle, player, move, &immune, &mist, options)) {
-        if (!showdown) try options.chance.commit(player, .hit);
-        return true;
-    }
-
-    assert(!immune);
-    if (mist) {
-        assert(!showdown);
-        const foe_ident = battle.active(player.foe());
-        try options.log.activate(.{ foe_ident, .Mist });
-        try options.log.fail(.{ foe_ident, .None });
-    } else {
-        try options.log.lastmiss(.{});
-        try options.log.miss(.{battle.active(player)});
+    switch (try moveHit(battle, player, move, options)) {
+        .hit => {
+            if (!showdown) try options.chance.commit(player, .hit);
+            return true;
+        },
+        .mist => {
+            assert(!showdown);
+            const foe_ident = battle.active(player.foe());
+            try options.log.activate(.{ foe_ident, .Mist });
+            try options.log.fail(.{ foe_ident, .None });
+        },
+        .miss => {
+            try options.log.lastmiss(.{});
+            try options.log.miss(.{battle.active(player)});
+        },
+        .immune => unreachable,
     }
 
     if (!showdown) try options.chance.commit(player, .miss);
     return false;
 }
 
-fn moveHit(
-    battle: anytype,
-    player: Player,
-    move: Move.Data,
-    immune: *bool,
-    mist: *bool,
-    options: anytype,
-) !bool {
+fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !Hit {
     var side = battle.side(player);
     const foe = battle.foe(player);
 
-    var miss = miss: {
+    const result: Hit = result: {
         assert(!side.active.volatiles.Bide);
 
         // Invulnerability trumps everything on Pokémon Showdown
         if (showdown) {
-            if (move.effect == .Swift) return true;
-            if (foe.active.volatiles.Invulnerable) break :miss true;
+            if (move.effect == .Swift) return .hit;
+            if (foe.active.volatiles.Invulnerable) break :result .miss;
         }
         if (move.effect == .DreamEater and (!Status.is(foe.stored().status, .SLP) or
             (showdown and foe.active.volatiles.Substitute)))
         {
-            immune.* = true;
-            if (showdown) return false;
-            break :miss true;
+            if (showdown) return .immune;
+            break :result .immune;
         }
         if (!showdown) {
             if (move.effect == .Swift) {
@@ -1606,18 +1596,19 @@ fn moveHit(
                 // we flag that the move hit (as Swift trivially does), but pass the probability of
                 // the hit as zero to ensure it doesn't actually get saved.
                 try options.chance.hit(player, true, 0);
-                return true;
+                return .hit;
             }
-            if (foe.active.volatiles.Invulnerable) break :miss true;
+            if (foe.active.volatiles.Invulnerable) break :result .miss;
         }
 
         // Hyper Beam + Sleep glitch needs to be special cased here due to control flow differences
-        if (showdown and move.effect == .Sleep and foe.active.volatiles.Recharging) return true;
+        if (showdown and move.effect == .Sleep and foe.active.volatiles.Recharging) return .hit;
 
         // Conversion / Haze / Light Screen / Reflect qualify but do not call moveHit
+        var mist = false;
         if (foe.active.volatiles.Mist and move.effect.isStatDown()) {
-            mist.* = true;
-            if (!showdown) break :miss true;
+            if (!showdown) break :result .mist;
+            mist = true;
         }
 
         // GLITCH: Thrash / Petal Dance / Rage get their accuracy overwritten on subsequent hits
@@ -1638,22 +1629,23 @@ fn moveHit(
         if (overwrite) side.active.volatiles.state = @intCast(accuracy);
 
         // GLITCH: max accuracy is 255 so 1/256 chance of miss
-        break :miss !try Rolls.hit(battle, player, @intCast(accuracy), options);
+        if (try Rolls.hit(battle, player, @intCast(accuracy), options)) {
+            // Pokémon Showdown reports miss instead of fail when Mist-blocked moves 1/256 miss
+            if (!showdown or !mist) {
+                @branchHint(.likely);
+                return .hit;
+            }
+            break :result .mist;
+        }
+        break :result .miss;
     };
 
-    // Pokémon Showdown reports miss instead of fail for moves blocked by Mist that 1/256 miss
-    if (showdown and mist.*) {
-        mist.* = !miss;
-        miss = true;
-    }
-
-    if (!miss) return true;
     if (!showdown or !foe.active.volatiles.Invulnerable) battle.last_damage = 0;
 
     side.active.volatiles.Binding = false;
     options.chance.observe(.binding, player, .None);
 
-    return false;
+    return result;
 }
 
 fn checkFaint(
