@@ -1260,6 +1260,8 @@ pub const Effects = struct {
         } else if (foe.active.volatiles.Flying or foe.active.volatiles.Underground) {
             try options.log.lastmiss(.{});
             return options.log.miss(.{battle.active(player)});
+        } else if (foe.active.volatiles.Attract) {
+            return options.log.fail(.{ battle.active(player.foe()), .None });
         }
 
         foe.active.volatiles.Attract = true;
@@ -1346,6 +1348,9 @@ pub const Effects = struct {
         var foe = battle.foe(player);
         var foe_stored = foe.stored();
 
+        if (state.miss) return;
+        // Nothing is immune to Fire-type, but Ghosts are immune to burnChance called by Tri Attack
+        if (state.immune()) return;
         if (foe.active.volatiles.Substitute) return;
         if (Status.any(foe_stored.status)) {
             if (Status.is(foe_stored.status, .FRZ)) {
@@ -1361,8 +1366,6 @@ pub const Effects = struct {
         }
         if (!state.proc) return;
         if (foe.conditions.Safeguard) return;
-        // Nothing is immune to Fire-type, but Ghosts are immune to burnChance called by Tri Attack
-        if (state.immune()) return;
         if (foe.active.types.includes(Move.get(state.move).type) and state.move != .TriAttack) {
             return;
         }
@@ -1489,7 +1492,7 @@ pub const Effects = struct {
 
     pub fn defrost(battle: anytype, player: Player, _: *State, options: anytype) !void {
         var side = battle.side(player);
-        assert(Status.is(side.stored().status, .FRZ));
+        if (!Status.is(side.stored().status, .FRZ)) return;
         try options.log.curestatus(.{ battle.active(player), side.stored().status, .Message });
         side.stored().status = 0;
     }
@@ -1510,11 +1513,14 @@ pub const Effects = struct {
         if (last == .None or last == .Struggle) return options.log.fail(.{ foe_ident, .None });
 
         var slot: u3 = 0;
-        for (foe.active.moves) |m| {
-            assert(m.id != .None);
-            slot += 1;
-            if (m.id == last) break;
+        for (foe.active.moves, 0..) |m, i| {
+            if (m.id == .None) break;
+            if (m.id == last) {
+                slot = @intCast(i + 1);
+                break;
+            }
         }
+        if (slot == 0) return options.log.fail(.{ foe_ident, .None });
         const move = foe.active.move(slot);
         if (move.pp == 0) return options.log.fail(.{ foe_ident, .None });
 
@@ -1558,15 +1564,18 @@ pub const Effects = struct {
         const last = battle.foe(player).lastMove(true);
         const failed = volatiles.Encore or
             (last == .None or last == .Struggle or
-                last == .Encore or .last == .MirrorMove);
+                last == .Encore or last == .MirrorMove);
         if (failed) return options.log.fail(.{ foe_ident, .None });
 
         var slot: u3 = 0;
-        for (foe.active.moves) |m| {
-            assert(m.id != .None);
-            slot += 1;
-            if (m.id == last) break;
+        for (foe.active.moves, 0..) |m, i| {
+            if (m.id == .None) break;
+            if (m.id == last) {
+                slot = @intCast(i + 1);
+                break;
+            }
         }
+        if (slot == 0) return options.log.fail(.{ foe_ident, .None });
         const move = foe.active.move(slot);
         if (move.pp == 0) return options.log.fail(.{ foe_ident, .None });
 
@@ -1686,7 +1695,7 @@ pub const Effects = struct {
         }
 
         foe.active.volatiles.Foresight = true;
-        try options.log.start(.{ battle.active(player.foe()), .FocusEnergy });
+        try options.log.start(.{ battle.active(player.foe()), .Foresight });
     }
 
     pub fn freezeChance(battle: anytype, player: Player, state: *State, options: anytype) !void {
@@ -1777,7 +1786,7 @@ pub const Effects = struct {
             // Adding the sleep status runs the sleep condition handler to roll duration
             if (showdown) battle.rng.advance(1);
             side.active.volatiles.Toxic = false;
-            stored.status = Status.slf(2);
+            stored.status = Status.slf(3);
             recomputeStats(battle, side);
             try options.log.status(.{ ident, stored.status, .From, Move.Rest });
             stored.hp = stored.stats.hp;
@@ -2106,16 +2115,19 @@ pub const Effects = struct {
         var side = battle.side(player);
         var foe = battle.foe(player);
 
-        if (foe.active.volatiles.PerishSong) {
+        if (side.active.volatiles.PerishSong and foe.active.volatiles.PerishSong) {
             return options.log.fail(.{ battle.active(player.foe()), .None });
-        } else if (!side.active.volatiles.PerishSong) {
+        }
+        if (!side.active.volatiles.PerishSong) {
             side.active.volatiles.PerishSong = true;
             side.active.volatiles.perish_song = 4;
             try options.log.start(.{ battle.active(player), .PerishSong3Silent });
         }
-        foe.active.volatiles.PerishSong = true;
-        foe.active.volatiles.perish_song = 4;
-        try options.log.start(.{ battle.active(player.foe()), .PerishSong3Silent });
+        if (!foe.active.volatiles.PerishSong) {
+            foe.active.volatiles.PerishSong = true;
+            foe.active.volatiles.perish_song = 4;
+            try options.log.start(.{ battle.active(player.foe()), .PerishSong3Silent });
+        }
 
         try options.log.fieldactivate(.{}); // FIXME .PerishSong
     }
@@ -2186,9 +2198,12 @@ pub const Effects = struct {
 
         const failed = !state.first or volatiles.Substitute or
             !try Rolls.protect(battle, player, volatiles.protect, options);
-        if (failed) return options.log.fail(.{ battle.active(player), .None });
+        if (failed) {
+            volatiles.protect = 0;
+            return options.log.fail(.{ battle.active(player), .None });
+        }
 
-        volatiles.protect = @max(8, volatiles.protect + 1);
+        volatiles.protect = @min(8, volatiles.protect + 1);
         if (state.move == .Endure) {
             volatiles.Endure = true;
         } else {
@@ -2411,7 +2426,7 @@ pub const Effects = struct {
 
         var n: u3 = 0;
         for (side.active.moves, 0..) |m, i| {
-            if (state.mslot - 1 != i and Move.get(m.id).extra.sleep_talk) n += 1;
+            if (m.id != .None and state.mslot - 1 != i and Move.get(m.id).extra.sleep_talk) n += 1;
         }
         if (n == 0) return options.log.fail(.{ battle.active(player), .None });
 
@@ -2461,7 +2476,7 @@ pub const Effects = struct {
             var move_slot = foe.stored().move(slot);
             assert(move_slot.pp > 0);
 
-            move_slot.pp = @as(u6, @intCast(move_slot.pp)) -% 1;
+            move_slot.pp -= pp;
             assert(foe.active.move(slot).pp == foe.stored().move(slot).pp);
         }
 
@@ -3123,7 +3138,8 @@ pub const Rolls = struct {
 
         // TODO: consider throwing error instead of rerolling?
         const overridden = if (options.calc.overridden(player, 0, .move_slot)) |val|
-            if (val != mslot and Move.get(moves[val - 1].id).extra.sleep_talk) val else null
+            if (val != mslot and moves[val - 1].id != .None and
+                Move.get(moves[val - 1].id).extra.sleep_talk) val else null
         else
             null;
 
@@ -3132,7 +3148,9 @@ pub const Rolls = struct {
                 var r = battle.rng.range(u4, 0, n) + 1;
                 var i: usize = 0;
                 while (i < moves.len and r > 0) : (i += 1) {
-                    if (i + 1 != mslot and Move.get(moves[i].id).extra.sleep_talk) {
+                    if (i + 1 != mslot and moves[i].id != .None and
+                        Move.get(moves[i].id).extra.sleep_talk)
+                    {
                         r -= 1;
                         if (r == 0) break :slot @intCast(i + 1);
                     }
@@ -3141,7 +3159,8 @@ pub const Rolls = struct {
             } else {
                 while (true) {
                     const r: u4 = @intCast(battle.rng.next() & 3);
-                    if (r + 1 == mslot or !Move.get(moves[r].id).extra.sleep_talk) continue;
+                    if (r + 1 == mslot or moves[r].id == .None or
+                        !Move.get(moves[r].id).extra.sleep_talk) continue;
                     break :slot @intCast(r + 1);
                 }
             }
