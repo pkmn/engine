@@ -2887,7 +2887,7 @@ pub const Rolls = struct {
         else if (showdown)
             battle.rng.chance(u8, 1, 2)
         else
-            battle.rng.next() > Gen12.percent(50) + 1;
+            battle.rng.next() >= Gen12.percent(50) + 1;
 
         try options.chance.attract(player, cant);
         return cant;
@@ -2946,7 +2946,7 @@ pub const Rolls = struct {
         const status: TriAttack = if (options.calc.overridden(player, 0, .tri_attack)) |val|
             @fromBackingInt(@backingInt(val) - 1)
         else if (showdown)
-            @fromBackingInt(battle.rng.range(u2, 0, 2))
+            @fromBackingInt(battle.rng.range(u2, 0, 3))
         else loop: {
             while (true) {
                 const r = std.math.rotr(u8, battle.rng.next(), 4) & 3;
@@ -2960,7 +2960,7 @@ pub const Rolls = struct {
 
     fn present(battle: anytype, player: Player, options: anytype) !u8 {
         const power = if (options.calc.overridden(player, 0, .present)) |val|
-            (val - 1) * 40
+            @as(u8, val - 1) * 40
         else if (showdown) power: {
             const r = battle.rng.range(u8, 0, 10);
             if (r < 2) break :power 0;
@@ -2982,7 +2982,7 @@ pub const Rolls = struct {
 
     fn magnitude(battle: anytype, player: Player, options: anytype) !u8 {
         const num: u8 = if (options.calc.overridden(player, 0, .magnitude)) |val|
-            val + 3
+            @as(u8, val) + 3
         else if (showdown) num: {
             const r = battle.rng.range(u8, 0, 100);
             if (r < 5) break :num 4;
@@ -2995,7 +2995,7 @@ pub const Rolls = struct {
         } else num: {
             const r = battle.rng.next();
             if (r <= Gen12.percent(5) + 1) break :num 4;
-            if (r <= Gen12.percent(15)) break :num 5;
+            if (r <= Gen12.percent(15) + 1) break :num 5;
             if (r <= Gen12.percent(35)) break :num 6;
             if (r <= Gen12.percent(65) + 1) break :num 7;
             if (r <= Gen12.percent(85) + 1) break :num 8;
@@ -3009,14 +3009,14 @@ pub const Rolls = struct {
     }
 
     fn tripleKick(battle: anytype, player: Player, options: anytype) !u2 {
-        const hits = if (options.calc.overridden(player, 0, .triple_kick)) |val|
+        const hits: u2 = if (options.calc.overridden(player, 0, .triple_kick)) |val|
             val
         else if (showdown)
             battle.rng.range(u2, 1, 4)
         else power: {
             while (true) {
                 const r = battle.rng.next() & 3;
-                if (r != 0) break :power r - 1;
+                if (r != 0) break :power @intCast(r);
             }
         };
 
@@ -3028,7 +3028,7 @@ pub const Rolls = struct {
     fn spite(battle: anytype, player: Player, options: anytype) !u3 {
         assert(!showdown);
         const pp: u3 = if (options.calc.overridden(player, 0, .spite)) |val|
-            val + 1
+            val
         else
             @intCast((battle.rng.next() & 3) + 2);
 
@@ -3259,17 +3259,27 @@ pub const Rolls = struct {
 
         const move: Move = overridden orelse move: {
             if (showdown) {
-                var r = battle.rng.range(u8, 0, @as(u8, @intCast(Move.METRONOME.len - n)));
+                var known: [4]u8 = undefined;
+                var k: usize = 0;
                 for (moves) |m| {
                     if (m.id == .None) break;
-                    if (@backingInt(m.id) > @backingInt(Move.METRONOME[r])) break;
-                    if (Move.get(m.id).extra.metronome) r -= 1;
+                    if (!Move.get(m.id).extra.metronome) continue;
+                    const id = @backingInt(m.id);
+                    var i = k;
+                    while (i > 0 and known[i - 1] > id) : (i -= 1) known[i] = known[i - 1];
+                    known[i] = id;
+                    k += 1;
+                }
+                var r = battle.rng.range(u8, 0, @as(u8, @intCast(Move.METRONOME.len - n)));
+                for (known[0..k]) |id| {
+                    if (id > @backingInt(Move.METRONOME[r])) break;
+                    r += 1;
                 }
                 break :move Move.METRONOME[r];
             } else {
                 outer: while (true) {
                     const r = battle.rng.next();
-                    if (r == 0 or r >= Move.size) continue;
+                    if (r == 0 or r > Move.size) continue;
                     const selected: Move = @fromBackingInt(r);
                     if (!Move.get(selected).extra.metronome) continue;
                     for (moves) |m| if (m.id == selected) continue :outer;
@@ -3323,13 +3333,13 @@ pub const Rolls = struct {
         else duration: {
             while (true) {
                 const r = battle.rng.next() & 7;
-                if (r != 0) break :duration @intCast(r + 1);
+                if (r != 0) break :duration @intCast(r);
             }
         };
 
-        assert(duration >= 2 and duration <= (if (showdown) 5 else 7));
+        assert(duration >= (if (showdown) 2 else 1) and duration <= (if (showdown) 5 else 7));
         options.chance.duration(player, duration);
-        return duration;
+        return if (showdown) duration else @as(u4, duration) + 1;
     }
 
     fn attackingDuration(battle: anytype, player: Player, options: anytype) u3 {
