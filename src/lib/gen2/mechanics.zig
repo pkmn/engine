@@ -151,7 +151,11 @@ fn start(battle: anytype, options: anytype) !Result {
 }
 
 fn findFirstAlive(side: *const Side) u8 {
-    for (side.pokemon, 0..) |pokemon, i| if (pokemon.hp > 0) return side.pokemon[i].position;
+    for (side.pokemon, 0..) |pokemon, i| {
+        if (pokemon.position == 0) break;
+        const slot: u8 = @intCast(i + 1);
+        if (side.get(slot).hp > 0) return slot;
+    }
     return 0;
 }
 
@@ -1644,16 +1648,19 @@ pub const Effects = struct {
         var n: u4 = 0;
         var i: u4 = 0;
         for (foe.pokemon, 0..) |pokemon, j| {
-            if (pokemon.species == .None) break;
+            if (pokemon.position == 0) break;
+            const slot: u4 = @intCast(j + 1);
+            const p = foe.get(slot);
+            if (p.species == .None) break;
             n += 1;
-            if (pokemon.position == 1) continue;
-            if (pokemon.hp > 0) {
-                SLOTS[i] = @intCast(foe.pokemon[j].position);
+            if (slot == 1) continue;
+            if (p.hp > 0) {
+                SLOTS[i] = slot;
                 i += 1;
             }
         }
 
-        if (n == 0) return options.log.fail(.{ battle.active(player), .None });
+        if (i == 0) return options.log.fail(.{ battle.active(player), .None });
 
         const slot = try Rolls.forceSwitch(battle, player, SLOTS[0..i], n, options);
         try switchIn(battle, player.foe(), slot, .Drag, options);
@@ -3127,7 +3134,7 @@ pub const Rolls = struct {
     ) !u4 {
         const foe = battle.foe(player);
 
-        assert(slots.len < 5);
+        assert(slots.len <= 5);
         assert(n > 0 and n <= 6);
 
         // TODO: consider throwing error instead of rerolling?
@@ -3142,7 +3149,7 @@ pub const Rolls = struct {
             } else {
                 while (true) {
                     const r = battle.rng.next() & 7;
-                    if (r > n or r == 1) continue;
+                    if (r <= 1 or r > n) continue;
                     if (foe.get(r).hp > 0) break :slot @intCast(r);
                 }
             }
@@ -3150,7 +3157,7 @@ pub const Rolls = struct {
 
         assert(n >= 1 and n <= 6);
         assert(slot >= 1 and slot <= 6);
-        try options.chance.forceSwitch(player, slot, n);
+        try options.chance.forceSwitch(player, slot, @intCast(slots.len));
         return slot;
     }
 
