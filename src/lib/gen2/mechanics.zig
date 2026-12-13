@@ -1212,14 +1212,15 @@ pub fn buildRage(battle: anytype, player: Player, state: *State, options: anytyp
     assert(!state.miss); // TODO
     var foe = battle.foe(player);
     if (foe.active.volatiles.Rage) {
+        const foe_ident = battle.active(player.foe());
         if (showdown) {
-            // TODO if showdown boost
-            if (foe.active.boosts.atk < 6) {
-                try Effects.boost(battle, player, state, options);
+            if (foe.active.boosts.atk < 6 and foe.active.stats.atk < MAX_STAT_VALUE) {
+                modifyStat(battle, foe, .up, .atk, 1);
+                try options.log.boost(.{ foe_ident, .Rage, 1 });
             }
         } else {
             foe.active.volatiles.rage +|= 1;
-            try options.log.activate(.{ battle.active(player), .Rage });
+            try options.log.activate(.{ foe_ident, .Rage });
         }
     }
 }
@@ -1280,7 +1281,7 @@ pub const Effects = struct {
         const ident = battle.active(player);
 
         assert(side.active.boosts.atk >= -6 and side.active.boosts.atk <= 6);
-        if (side.active.boosts.atk == 6 or side.active.boosts.atk == MAX_STAT_VALUE) {
+        if (side.active.boosts.atk == 6 or side.active.stats.atk == MAX_STAT_VALUE) {
             return options.log.fail(.{ ident, .None });
         }
 
@@ -1298,7 +1299,7 @@ pub const Effects = struct {
             while (i < 6 and side.active.stats.atk < MAX_STAT_VALUE) : (i += 1) {
                 modifyStat(battle, side, .up, .atk, 2);
             }
-            try options.log.boost(.{ ident, .Attack, @as(i8, side.active.boosts.atk - before) });
+            try options.log.boost(.{ ident, .Attack, @as(i8, side.active.boosts.atk) - before });
         }
     }
 
@@ -2200,6 +2201,8 @@ pub const Effects = struct {
         }
 
         side.active.boosts = foe.active.boosts;
+        recomputeStats(battle, side);
+        statusModify(side.stored().status, &side.active.stats);
         try options.log.copyboost(.{ battle.active(player), battle.active(player.foe()) });
     }
 
@@ -2598,9 +2601,7 @@ pub const Effects = struct {
         inline for (boost_stats, STAT_UP_REASONS) |s, r| {
             const val = boosts.get(s);
             assert(val >= -6 and val <= 6);
-            if (val == 6 or statField(stats, s).* == MAX_STAT_VALUE) {
-                try options.log.boost(.{ battle.active(player), r, 0 });
-            } else {
+            if (val < 6 and statField(stats, s).* < MAX_STAT_VALUE) {
                 modifyStat(battle, side, .up, s, 1);
                 try options.log.boost(.{ battle.active(player), r, 1 });
             }
@@ -2616,14 +2617,21 @@ pub const Effects = struct {
     pub fn boost(battle: anytype, player: Player, state: *State, options: anytype) !void {
         const side = battle.side(player);
         const ident = battle.active(player);
-        if (state.miss) return options.log.fail(.{ ident, .None });
-
         const move = Move.get(state.move);
+        const secondary = move.effect == .AttackUpChance or move.effect == .DefenseUpChance;
+        if (state.miss or (secondary and !state.proc)) {
+            if (!secondary) try options.log.fail(.{ ident, .None });
+            return;
+        }
+
         const mod: StatMod = switch (move.effect) {
-            .AttackUp1 => .{ .stat = .atk, .reason = .Attack },
+            .AttackUp1, .AttackUpChance => .{ .stat = .atk, .reason = .Attack },
             .AttackUp2, .Swagger => .{ .stat = .atk, .n = 2, .reason = .Attack },
             .Rage => .{ .stat = .atk, .reason = if (showdown) .Rage else .Attack },
-            .DefenseUp1, .SkullBash => .{ .stat = .def, .reason = .Defense },
+            .DefenseUp1, .DefenseUpChance, .DefenseCurl, .SkullBash => .{
+                .stat = .def,
+                .reason = .Defense,
+            },
             .DefenseUp2 => .{ .stat = .def, .n = 2, .reason = .Defense },
             .SpeedUp2 => .{ .stat = .spe, .n = 2, .reason = .Speed },
             .SpAtkUp1 => .{ .stat = .spa, .reason = .SpecialAttack },
@@ -2635,7 +2643,10 @@ pub const Effects = struct {
         assert(val >= -6 and val <= 6);
         const capped = mod.stat != .evasion and
             statField(&side.active.stats, mod.stat).* == MAX_STAT_VALUE;
-        if (val == 6 or capped) return options.log.fail(.{ ident, .None });
+        if (val == 6 or capped) {
+            if (!secondary) try options.log.fail(.{ ident, .None });
+            return;
+        }
 
         modifyStat(battle, side, .up, mod.stat, mod.n);
         try options.log.boost(.{ ident, mod.reason, mod.n });
@@ -2662,6 +2673,7 @@ pub const Effects = struct {
             .SpeedDown2 => .{ .stat = .spe, .n = 2, .reason = .Speed },
             .SpDefDownChance => .{ .stat = .spd, .reason = .SpecialDefense },
             .AccuracyDown1, .AccuracyDownChance => .{ .stat = .accuracy, .reason = .Accuracy },
+            .EvasionDown1 => .{ .stat = .evasion, .reason = .Evasion },
             else => unreachable,
         };
         const secondary = switch (move.effect) {
@@ -2684,7 +2696,9 @@ pub const Effects = struct {
             try log.lastmiss(.{});
             return log.miss(.{battle.active(player)});
         }
-        if (mod.stat != .accuracy and statField(&foe.active.stats, mod.stat).* == 1) {
+        if (mod.stat != .accuracy and mod.stat != .evasion and
+            statField(&foe.active.stats, mod.stat).* == 1)
+        {
             if (!secondary) try log.fail(.{ foe_ident, .None });
             return;
         }
@@ -2735,7 +2749,7 @@ fn modifyStat(
     const base: u32 = statField(unmodifiedStats(battle, side), stat).*;
     const scaled = (base * mod) >> 16;
     const ptr = statField(&side.active.stats, stat);
-    ptr.* = @intCast(if (up) @min(MAX_STAT_VALUE, scaled) else @max(1, scaled));
+    ptr.* = @intCast(@max(1, @min(MAX_STAT_VALUE, scaled)));
     if (stat == .atk and Status.is(side.stored().status, .BRN)) {
         ptr.* = @max(ptr.* / 2, 1);
     } else if (stat == .spe and Status.is(side.stored().status, .PAR)) {
