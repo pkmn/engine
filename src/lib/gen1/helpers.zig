@@ -7,11 +7,9 @@ const std = @import("std");
 const assert = std.debug.assert;
 const Choice = common.Choice;
 const DVs = data.DVs;
-const expectEqual = std.testing.expectEqual;
 const Move = data.Move;
 const MoveSlot = data.MoveSlot;
 const PSRNG = rng.PSRNG;
-const Result = common.Result;
 const showdown = options.showdown;
 const Species = data.Species;
 const Stats = data.Stats;
@@ -269,57 +267,4 @@ pub fn move(slot: u4) Choice {
 /// Convenience helper to create a switch-type choice for the provided team slot.
 pub fn swtch(slot: u4) Choice {
     return .{ .type = .Switch, .data = slot };
-}
-
-/// The size of the beginning slice of the active part of a Generation I battle.
-pub const ACTIVE_BATTLE_BEGIN_SIZE: usize = @sizeOf(data.Side) - @sizeOf([6]data.Pokemon);
-/// The size of the ending slice of the active part of a Generation I battle.
-pub const ACTIVE_BATTLE_END_SIZE: usize =
-    @sizeOf(data.Battle(data.PRNG)) - @sizeOf(data.Side) - @sizeOf([6]data.Pokemon);
-
-/// Decomposes `battle` into `begin` and `end` slices containing just the
-/// active / changing parts of a Generation I battle. The remaining bytes from
-// `battle` are read-only and do not change over the course of applying updates.
-/// In a MCTS implementation only the active parts should be stored in each node
-/// and recomposed with the inactive 'template' bytes as needed before updates.
-pub fn decompose(
-    battle: *const data.Battle(data.PRNG),
-    begin: *[ACTIVE_BATTLE_BEGIN_SIZE]u8,
-    end: *[ACTIVE_BATTLE_END_SIZE]u8,
-) void {
-    const b = std.mem.asBytes(battle);
-    @memcpy(begin, b[@sizeOf([6]data.Pokemon)..@sizeOf(data.Side)]);
-    @memcpy(end, b[@sizeOf(data.Side) + @sizeOf([6]data.Pokemon) ..]);
-}
-
-/// Overwrites the active slices of `battle` with previously decomposed `begin`
-/// and `end` slices.
-pub fn recompose(
-    battle: *data.Battle(data.PRNG),
-    begin: [ACTIVE_BATTLE_BEGIN_SIZE]u8,
-    end: [ACTIVE_BATTLE_END_SIZE]u8,
-) void {
-    const b = std.mem.asBytes(battle);
-    @memcpy(b[@sizeOf([6]data.Pokemon)..@sizeOf(data.Side)], &begin);
-    @memcpy(b[@sizeOf(data.Side) + @sizeOf([6]data.Pokemon) ..], &end);
-}
-
-test decompose {
-    var battle = Battle.init(
-        0x12345678,
-        &.{.{ .species = .Charmander, .hp = 5, .level = 5, .stats = .{}, .moves = &.{.Scratch} }},
-        &.{.{ .species = .Squirtle, .hp = 4, .level = 5, .stats = .{}, .moves = &.{.Tackle} }},
-    );
-    const original = battle;
-
-    var begin: [ACTIVE_BATTLE_BEGIN_SIZE]u8 = undefined;
-    var end: [ACTIVE_BATTLE_END_SIZE]u8 = undefined;
-    decompose(&battle, &begin, &end);
-
-    // mutate battle to ensure recompose can restore it back to its original state
-    try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
-
-    var template = battle;
-    recompose(&template, begin, end);
-    try expectEqual(original, template);
 }
