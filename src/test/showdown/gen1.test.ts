@@ -6615,6 +6615,38 @@ describe('Gen 1', () => {
         '|turn|4',
       ]);
     }
+    // Non-first move slot thawed without switching (no desync)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, FRZ,
+        HIT, NO_CRIT, MIN_DMG, NO_BRN,
+      ], [
+        {species: 'Slowbro', evs, moves: ['Psychic', 'Amnesia']},
+      ], [
+        {species: 'Mew', evs, moves: ['Blizzard', 'Fire Blast']},
+      ]);
+
+      battle.makeChoices('move 2', 'move 1');
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(31);
+
+      verify(battle, [
+        '|move|p2a: Mew|Blizzard|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|343/393',
+        '|-status|p1a: Slowbro|frz',
+        '|cant|p1a: Slowbro|frz',
+        '|turn|2',
+        '|move|p2a: Mew|Fire Blast|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|293/393 frz',
+        '|-curestatus|p1a: Slowbro|frz|[msg]',
+        '|move|p1a: Slowbro|Amnesia|p1a: Slowbro',
+        '|-boost|p1a: Slowbro|spa|2',
+        '|-boost|p1a: Slowbro|spd|2',
+        '|turn|3',
+      ]);
+    }
     // Glitch Move 0x00 (thaw before ever selecting a move, smogon/pokemon-showdown#12159)
     {
       const battle = startBattle([
@@ -7625,43 +7657,88 @@ describe('Gen 1', () => {
   });
 
   test('Struggle bypassing / Switch PP underflow', () => {
-    const battle = startBattle([HIT, NO_CRIT, MIN_DMG, MIN_WRAP, HIT, NO_CRIT, MIN_DMG, MIN_WRAP], [
-      {species: 'Victreebel', evs, moves: ['Wrap', 'Vine Whip']},
-      {species: 'Seel', evs, moves: ['Bubble']},
-    ], [
-      {species: 'Kadabra', evs, moves: ['Splash']},
-      {species: 'Mr. Mime', evs, moves: ['Splash']},
-    ], b => {
-      b.p1.pokemon[0].moveSlots[0].pp = 1;
-    });
+    // Regular
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, MIN_WRAP, HIT, NO_CRIT, MIN_DMG, MIN_WRAP,
+      ], [
+        {species: 'Victreebel', evs, moves: ['Wrap', 'Vine Whip']},
+        {species: 'Seel', evs, moves: ['Bubble']},
+      ], [
+        {species: 'Kadabra', evs, moves: ['Splash']},
+        {species: 'Mr. Mime', evs, moves: ['Splash']},
+      ], b => {
+        b.p1.pokemon[0].moveSlots[0].pp = 1;
+      });
 
-    const kadabra = battle.p2.pokemon[0].hp;
-    const mrmime = battle.p2.pokemon[1].hp;
+      const kadabra = battle.p2.pokemon[0].hp;
+      const mrmime = battle.p2.pokemon[1].hp;
 
-    battle.makeChoices('move 1', 'move 1');
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(0);
-    expect(battle.p2.pokemon[0].hp).toBe(kadabra - 22);
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(0);
+      expect(battle.p2.pokemon[0].hp).toBe(kadabra - 22);
 
-    expect(choices(battle, 'p1')).toEqual(['switch 2', 'move 1']);
+      expect(choices(battle, 'p1')).toEqual(['switch 2', 'move 1']);
 
-    battle.makeChoices('move 1', 'switch 2');
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(63);
-    expect(battle.p2.pokemon[0].hp).toBe(mrmime - 16);
+      battle.makeChoices('move 1', 'switch 2');
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(63);
+      expect(battle.p2.pokemon[0].hp).toBe(mrmime - 16);
 
-    verify(battle, [
-      '|switch|p1a: Victreebel|Victreebel|363/363',
-      '|switch|p2a: Kadabra|Kadabra|283/283',
-      '|turn|1',
-      '|move|p2a: Kadabra|Splash|p2a: Kadabra',
-      '|-nothing',
-      '|move|p1a: Victreebel|Wrap|p2a: Kadabra',
-      '|-damage|p2a: Kadabra|261/283',
-      '|turn|2',
-      '|switch|p2a: Mr. Mime|Mr. Mime|283/283',
-      '|move|p1a: Victreebel|Wrap|p2a: Mr. Mime',
-      '|-damage|p2a: Mr. Mime|267/283',
-      '|turn|3',
-    ]);
+      verify(battle, [
+        '|switch|p1a: Victreebel|Victreebel|363/363',
+        '|switch|p2a: Kadabra|Kadabra|283/283',
+        '|turn|1',
+        '|move|p2a: Kadabra|Splash|p2a: Kadabra',
+        '|-nothing',
+        '|move|p1a: Victreebel|Wrap|p2a: Kadabra',
+        '|-damage|p2a: Kadabra|261/283',
+        '|turn|2',
+        '|switch|p2a: Mr. Mime|Mr. Mime|283/283',
+        '|move|p1a: Victreebel|Wrap|p2a: Mr. Mime',
+        '|-damage|p2a: Mr. Mime|267/283',
+        '|turn|3',
+      ]);
+    }
+    // Non-first move slot (target switches out of Binding)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, MIN_WRAP, HIT, NO_CRIT, MIN_DMG, MIN_WRAP,
+      ], [
+        {species: 'Victreebel', evs, moves: ['Vine Whip', 'Wrap']},
+        {species: 'Seel', evs, moves: ['Bubble']},
+      ], [
+        {species: 'Kadabra', evs, moves: ['Splash']},
+        {species: 'Mr. Mime', evs, moves: ['Splash']},
+      ], b => {
+        b.p1.pokemon[0].moveSlots[1].pp = 1;
+      });
+
+      const kadabra = battle.p2.pokemon[0].hp;
+      const mrmime = battle.p2.pokemon[1].hp;
+
+      battle.makeChoices('move 2', 'move 1');
+      expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(0);
+      expect(battle.p2.pokemon[0].hp).toBe(kadabra - 22);
+
+      battle.makeChoices('move 1', 'switch 2');
+      expect(battle.p1.pokemon[0].moveSlots[1].pp).toBe(63);
+      expect(battle.p2.pokemon[0].hp).toBe(mrmime - 16);
+
+      verify(battle, [
+        '|switch|p1a: Victreebel|Victreebel|363/363',
+        '|switch|p2a: Kadabra|Kadabra|283/283',
+        '|turn|1',
+        '|move|p2a: Kadabra|Splash|p2a: Kadabra',
+        '|-nothing',
+        '|move|p1a: Victreebel|Wrap|p2a: Kadabra',
+        '|-damage|p2a: Kadabra|261/283',
+        '|turn|2',
+        '|switch|p2a: Mr. Mime|Mr. Mime|283/283',
+        '|move|p1a: Victreebel|Wrap|p2a: Mr. Mime',
+        '|-damage|p2a: Mr. Mime|267/283',
+        '|turn|3',
+      ]);
+    }
   });
 
   // Fixed by smogon/pokemon-showdown#11859

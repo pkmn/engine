@@ -8818,6 +8818,52 @@ test "Freeze top move selection glitch" {
         try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
         try t.verify();
     }
+    // Non-first move slot thawed without switching (no desync)
+    {
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, FRZ,
+                HIT, ~CRIT, MIN_DMG, NO_BRN,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, FRZ,
+                ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Slowbro, .moves = &.{ .Psychic, .Amnesia } }},
+            &.{.{ .species = .Mew, .moves = &.{ .Blizzard, .FireBlast } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 50;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        t.expected.p1.get(1).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.cant(.{ P1.ident(1), .Freeze });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(1)));
+        try t.expectProbability(23587, 12582912); // (229/256) * (206/256) * (1/39) * (26/256)
+
+        try t.log.expected.move(.{ P2.ident(1), Move.FireBlast, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 50;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try t.log.expected.move(.{ P1.ident(1), Move.Amnesia, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .SpecialAttack, 2 });
+        try t.log.expected.boost(.{ P1.ident(1), .SpecialDefense, 2 });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try expectEqual(31, t.actual.p1.get(1).move(2).pp);
+        try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
+        try t.verify();
+    }
     // Glitch Move 0x00 (thaw before ever selecting a move, smogon/pokemon-showdown#12159)
     {
         // zig fmt: off
@@ -10307,6 +10353,48 @@ test "Struggle bypassing / Switch PP underflow" {
         try expectEqual(Result.Default, try t.update(forced, swtch(2)));
         try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
         try expectEqual(63, t.actual.p1.get(1).move(1).pp);
+
+        try t.verify();
+    }
+    // Non-first move slot (target switches out of Binding)
+    {
+        var t = Test((if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, MIN_WRAP, HIT, ~CRIT, MIN_DMG, MIN_WRAP }
+        else
+            .{ MIN_WRAP, ~CRIT, MIN_DMG, HIT, MIN_WRAP, ~CRIT, MIN_DMG, HIT })).init(
+            &.{
+                .{ .species = .Victreebel, .moves = &.{ .VineWhip, .Wrap } },
+                .{ .species = .Seel, .moves = &.{.Bubble} },
+            },
+            &.{
+                .{ .species = .Kadabra, .moves = &.{.Splash} },
+                .{ .species = .MrMime, .moves = &.{.Splash} },
+            },
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).move(2).pp = 1;
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 22;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(1)));
+        try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
+        try expectEqual(0, t.actual.p1.get(1).move(2).pp);
+
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 16;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, swtch(2)));
+        try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
+        try expectEqual(63, t.actual.p1.get(1).move(2).pp);
 
         try t.verify();
     }

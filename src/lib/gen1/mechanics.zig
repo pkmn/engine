@@ -410,14 +410,12 @@ fn executeMove(
             side.active.volatiles.Binding or side.active.volatiles.Bide or
             side.last_selected_move == .HyperBeam or
             Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP);
-        // If it wasn't Hyper Beam or the continuation of a move effect then we must have just
-        // thawed, in which case we will desync unless the last_selected_move happened to be at
-        // index 1 and the current Pokémon has the same move in its first slot
+        // If it wasn't Hyper Beam or the continuation of a move effect then we must have either
+        // been Binding before the foe switched or just thawed/woken up. In link battles
+        // LinkBattleExchangeData sends wPlayerMoveListIndex (mslot) so the opponent executes
+        // wEnemyMonMoves[mslot - 1], which desyncs unless it matches our last_selected_move.
         if (!auto) {
-            // side.active.moves(slot) is safe to check even though the slot in question might not
-            // technically be from this Pokémon because it must be exactly 1 to not desync and
-            // every Pokémon must have at least one move
-            if (mslot != 1 or side.active.move(mslot).id != side.last_selected_move) {
+            if (side.active.move(mslot).id != side.last_selected_move) {
                 return .Error;
             } else {
                 auto = true;
