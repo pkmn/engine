@@ -201,7 +201,6 @@ pub fn FixedRNG(comptime gen: comptime_int, comptime len: usize) type {
         }
 
         pub fn advance(self: *Self, n: usize) void {
-            assert(showdown);
             for (0..n) |_| _ = self.next();
         }
 
