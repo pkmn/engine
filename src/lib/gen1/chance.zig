@@ -363,6 +363,18 @@ pub const Duration = bitpack struct(u32) {
     /// Duration-based effects tracked by `Duration` and `Observation`.
     pub const Field = enum { attacking, binding, sleep, disable, confusion };
 
+    pub fn get(self: Duration, comptime field: Field) u4 {
+        return if (field == .sleep) Sleeps.get(self.sleeps, 0) else @field(self, @tagName(field));
+    }
+
+    pub fn set(self: *Duration, comptime field: Field, val: u4) void {
+        if (field == .sleep) {
+            self.sleeps = Sleeps.set(self.sleeps, 0, @intCast(val));
+        } else {
+            @field(self, @tagName(field)) = @intCast(val);
+        }
+    }
+
     pub fn format(
         self: Duration,
         writer: *std.Io.Writer,
@@ -636,13 +648,12 @@ pub fn Chance(comptime Rational: type) type {
         pub fn observed(self: *const Self, comptime field: Duration.Field, player: Player) u4 {
             if (!enabled) return 0;
 
-            const d = self.durations.get(player);
-            return if (field == .sleep) Sleeps.get(d.sleeps, 0) else @field(d, @tagName(field));
+            return self.durations.get(player).get(field);
         }
 
         pub fn observe(
             self: *Self,
-            comptime field: Action.Field,
+            comptime field: Duration.Field,
             player: Player,
             obs: Optional(Observation(.confusion)),
         ) void {
@@ -660,12 +671,7 @@ pub fn Chance(comptime Rational: type) type {
                 },
                 .None => {
                     @field(a, @tagName(field)) = .None;
-                    if (field == .sleep) {
-                        var d = self.durations.get(player);
-                        d.sleeps = Sleeps.set(d.sleeps, 0, 0);
-                    } else {
-                        @field(self.durations.get(player), @tagName(field)) = 0;
-                    }
+                    self.durations.get(player).set(field, 0);
                 },
                 .started => {
                     const haze_continuing = @hasField(@TypeOf(val), "haze_continuing") and
@@ -677,53 +683,56 @@ pub fn Chance(comptime Rational: type) type {
                         else => a.duration > 0,
                     });
                     if (!haze_continuing) @field(a, @tagName(field)) = .started;
-                    if (field == .sleep) {
-                        var d = self.durations.get(player);
-                        d.sleeps = Sleeps.set(d.sleeps, 0, 1);
-                    } else {
-                        @field(self.durations.get(player), @tagName(field)) = 1;
-                    }
+                    self.durations.get(player).set(field, 1);
                 },
                 else => unreachable,
             }
         }
 
-        pub fn haze(self: *Self, comptime field: Action.Field, player: Player) void {
+        pub fn haze(self: *Self, comptime field: Duration.Field, player: Player) void {
             if (!enabled) return;
 
             var a = self.actions.get(player);
             const val = @field(a, @tagName(field));
             if (val != .None) @field(a, @tagName(field)) = hazed(val);
-            if (field == .sleep) {
-                var d = self.durations.get(player);
-                d.sleeps = Sleeps.set(d.sleeps, 0, 0);
+            self.durations.get(player).set(field, 0);
+        }
+
+        fn updateDuration(
+            self: *Self,
+            comptime field: Duration.Field,
+            comptime min: u4,
+            comptime max: u4,
+            player: Player,
+            obs: Optional(Observation(field)),
+        ) Error!void {
+            if (!enabled) return;
+
+            var a = self.actions.get(player);
+            const slot = &@field(a, @tagName(field));
+            assert(slot.* == .None or slot.* == .started);
+            slot.* = obs;
+
+            const d = self.durations.get(player);
+            const n = d.get(field);
+            if (field == .sleep and obs == .None) {
+                d.set(field, 0);
+            } else if (obs == .ended) {
+                assert(n >= min and n <= max);
+                if (n != max) try self.probability.update(1, max + 1 - n);
+                d.set(field, 0);
             } else {
-                @field(self.durations.get(player), @tagName(field)) = 0;
+                assert(obs == .continuing);
+                assert(n >= 1 and n < max);
+                if (min == 1 or n >= min) {
+                    try self.probability.update(max - n, max + 1 - n);
+                }
+                d.set(field, n + 1);
             }
         }
 
         pub fn sleep(self: *Self, player: Player, obs: Optional(Observation(.sleep))) Error!void {
-            if (!enabled) return;
-
-            var a = self.actions.get(player);
-            assert(a.sleep == .None or a.sleep == .started);
-            a.sleep = obs;
-
-            var d = self.durations.get(player);
-            const n = Sleeps.get(d.sleeps, 0);
-
-            if (obs == .None) {
-                d.sleeps = Sleeps.set(d.sleeps, 0, 0);
-            } else if (obs == .ended) {
-                assert(n >= 1 and n <= 7);
-                if (n != 7) try self.probability.update(1, 8 - @as(u4, n));
-                d.sleeps = Sleeps.set(d.sleeps, 0, 0);
-            } else {
-                assert(obs == .continuing);
-                assert(n >= 1 and n < 7);
-                try self.probability.update(8 - @as(u4, n) - 1, 8 - @as(u4, n));
-                d.sleeps = Sleeps.set(d.sleeps, 0, n + 1);
-            }
+            return self.updateDuration(.sleep, 1, 7, player, obs);
         }
 
         pub fn confusion(
@@ -731,25 +740,7 @@ pub fn Chance(comptime Rational: type) type {
             player: Player,
             obs: Optional(Observation(.confusion)),
         ) Error!void {
-            if (!enabled) return;
-
-            var a = self.actions.get(player);
-            assert(a.confusion == .None or a.confusion == .started);
-            a.confusion = obs;
-
-            var d = self.durations.get(player);
-            const n = d.confusion;
-
-            if (obs == .ended) {
-                assert(n >= 2 and n <= 5);
-                if (n != 5) try self.probability.update(1, 6 - @as(u4, n));
-                d.confusion = 0;
-            } else {
-                assert(obs == .continuing);
-                assert(n >= 1 and n < 5);
-                if (n > 1) try self.probability.update(6 - @as(u4, n) - 1, 6 - @as(u4, n));
-                d.confusion += 1;
-            }
+            return self.updateDuration(.confusion, 2, 5, player, obs);
         }
 
         pub fn disable(
@@ -757,51 +748,16 @@ pub fn Chance(comptime Rational: type) type {
             player: Player,
             obs: Optional(Observation(.disable)),
         ) Error!void {
-            if (!enabled) return;
-
-            var a = self.actions.get(player);
-            assert(a.disable == .None or a.disable == .started);
-            a.disable = obs;
-
-            var d = self.durations.get(player);
-            const n = d.disable;
-
-            if (obs == .ended) {
-                assert(n >= 1 and n <= 8);
-                if (n != 8) try self.probability.update(1, 9 - @as(u4, n));
-                d.disable = 0;
-            } else {
-                assert(obs == .continuing);
-                assert(n >= 1 and n < 8);
-                try self.probability.update(9 - @as(u4, n) - 1, 9 - @as(u4, n));
-                d.disable += 1;
-            }
+            return self.updateDuration(.disable, 1, 8, player, obs);
         }
 
+        // "3-4 turns" includes the turn for the initial attack *plus* the forced attacks
         pub fn attacking(
             self: *Self,
             player: Player,
             obs: Optional(Observation(.attacking)),
         ) Error!void {
-            if (!enabled) return;
-
-            var a = self.actions.get(player);
-            assert(a.attacking == .None or a.attacking == .started);
-            a.attacking = obs;
-
-            var d = self.durations.get(player);
-            const n = d.attacking;
-            if (obs == .ended) {
-                // "3-4 turns" includes the turn for the initial attack *plus* the forced attacks
-                assert(n >= 2 and n <= 3);
-                if (n != 3) try self.probability.update(1, 4 - @as(u4, n));
-                d.attacking = 0;
-            } else {
-                assert(obs == .continuing);
-                assert(n >= 1 and n < 3);
-                if (n > 1) try self.probability.update(4 - @as(u4, n) - 1, 4 - @as(u4, n));
-                d.attacking += 1;
-            }
+            return self.updateDuration(.attacking, 2, 3, player, obs);
         }
 
         pub fn binding(
@@ -1343,14 +1299,14 @@ const Null = struct {
 
     pub fn observe(
         self: Null,
-        comptime field: Action.Field,
+        comptime field: Duration.Field,
         player: Player,
         obs: Optional(Observation(.confusion)),
     ) void {
         _ = .{ self, field, player, obs };
     }
 
-    pub fn haze(self: Null, comptime field: Action.Field, player: Player) void {
+    pub fn haze(self: Null, comptime field: Duration.Field, player: Player) void {
         _ = .{ self, field, player };
     }
 
