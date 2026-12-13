@@ -261,8 +261,12 @@ pub fn Chance(comptime Rational: type) type {
         pub fn hit(self: *Self, player: Player, ok: bool, accuracy: u8) Error!void {
             if (!enabled) return;
 
-            const p = if (ok) accuracy else @as(u8, @intCast(256 - @as(u9, accuracy)));
-            try self.probability.update(p, 256);
+            if (accuracy == 0) {
+                assert(!ok);
+            } else {
+                const p = if (ok) accuracy else @as(u8, @intCast(256 - @as(u9, accuracy)));
+                try self.probability.update(p, 256);
+            }
             self.actions.get(player).hit = if (ok) .true else .false;
         }
 
@@ -329,7 +333,11 @@ pub fn Chance(comptime Rational: type) type {
         pub fn protect(self: *Self, player: Player, num: u8, ok: bool) Error!void {
             if (!enabled) return;
 
-            try self.probability.update(@as(u8, if (ok) num + 1 else 255 - num - 1), 255);
+            if (num == 0 or num == 255) {
+                assert(ok == (num == 255));
+            } else {
+                try self.probability.update(@as(u8, if (ok) num else 255 - num), 255);
+            }
             self.actions.get(player).protect = if (ok) .true else .false;
         }
 
@@ -415,7 +423,7 @@ pub fn Chance(comptime Rational: type) type {
         pub fn psywave(self: *Self, player: Player, power: u8, max: u8) Error!void {
             if (!enabled) return;
 
-            try self.probability.update(1, max);
+            try self.probability.update(1, max - 1);
             self.actions.get(player).psywave = power;
         }
 
@@ -483,6 +491,12 @@ test "Chance.hit" {
     try chance.hit(.P2, false, 229);
     try expectValue(Optional(bool).false, chance.actions.p2.hit);
     try expectProbability(&chance.probability, 27, 256);
+
+    chance.reset();
+
+    try chance.hit(.P1, false, 0);
+    try expectValue(Optional(bool).false, chance.actions.p1.hit);
+    try expectProbability(&chance.probability, 1, 1);
 }
 
 test "Chance.criticalHit" {
@@ -595,14 +609,26 @@ test "Chance.protect" {
     var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
 
     try chance.protect(.P1, 15, false);
-    try expectProbability(&chance.probability, 239, 255);
+    try expectProbability(&chance.probability, 16, 17);
     try expectValue(Optional(bool).false, chance.actions.p1.protect);
 
     chance.reset();
 
     try chance.protect(.P2, 63, true);
-    try expectProbability(&chance.probability, 64, 255);
+    try expectProbability(&chance.probability, 21, 85);
     try expectValue(Optional(bool).true, chance.actions.p2.protect);
+
+    chance.reset();
+
+    try chance.protect(.P1, 255, true);
+    try expectProbability(&chance.probability, 1, 1);
+    try expectValue(Optional(bool).true, chance.actions.p1.protect);
+
+    chance.reset();
+
+    try chance.protect(.P2, 0, false);
+    try expectProbability(&chance.probability, 1, 1);
+    try expectValue(Optional(bool).false, chance.actions.p2.protect);
 }
 
 test "Chance.triAttack" {
@@ -702,7 +728,7 @@ test "Chance.psywave" {
     var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
 
     try chance.psywave(.P2, 100, 150);
-    try expectProbability(&chance.probability, 1, 150);
+    try expectProbability(&chance.probability, 1, 149);
     try expectValue(100, chance.actions.p2.psywave);
 }
 
