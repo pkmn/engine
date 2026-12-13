@@ -902,18 +902,18 @@ test "Chance.criticalHit" {
         try expectValue(Optional(bool).false, chance.actions.p2.critical_hit);
     } else {
         try expectProbability(&chance.probability, 1, 1);
-        try expectValue(Optional(bool).None, chance.actions.p1.critical_hit);
+        try expectValue(Optional(bool).None, chance.actions.p2.critical_hit);
 
-        try chance.hit(.P1, true, 128);
+        try chance.hit(.P2, true, 128);
 
         try expectProbability(&chance.probability, 1, 1);
-        try expectValue(Optional(bool).None, chance.actions.p1.critical_hit);
+        try expectValue(Optional(bool).None, chance.actions.p2.critical_hit);
 
-        try chance.damage(.P1, 217);
-        try chance.commit(.P1, .hit);
+        try chance.damage(.P2, 217);
+        try chance.commit(.P2, .hit);
 
         try expectProbability(&chance.probability, 251, 19968); // (1/2) * (251/256) * (1/39)
-        try expectValue(Optional(bool).false, chance.actions.p1.critical_hit);
+        try expectValue(Optional(bool).false, chance.actions.p2.critical_hit);
     }
 }
 
