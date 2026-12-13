@@ -868,10 +868,14 @@ pub fn reportOutcome(battle: anytype, player: Player, state: *State, options: an
 
 pub fn effectChance(battle: anytype, player: Player, state: *State, options: anytype) !void {
     const rate = Move.get(state.move).chance;
-    assert(rate > 0);
+    const sub = battle.foe(player).active.volatiles.Substitute;
+    if (rate == 0 or state.miss) {
+        if (!showdown and !sub) battle.rng.advance(1);
+        state.proc = false;
+        return;
+    }
     // FIXME: only commit secondary chance roll if effect actually is successful (doesn't fail)
-    state.proc = !battle.foe(player).active.volatiles.Substitute and
-        try Rolls.secondaryChance(battle, player, rate, options);
+    state.proc = !sub and try Rolls.secondaryChance(battle, player, rate, options);
 }
 
 fn handleResidual(battle: anytype, player: Player, options: anytype) !bool {
