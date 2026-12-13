@@ -406,12 +406,12 @@ pub const Boosts = bitpack struct(u32) {
         evasion = 6,
     };
 
-    pub inline fn get(self: Boosts, boost: Boost) i4 {
+    pub fn get(self: Boosts, boost: Boost) i4 {
         const shift: u5 = @as(u5, @backingInt(boost)) * 4;
         return @bitCast(@as(u4, @truncate(@as(u32, @bitCast(self)) >> shift)));
     }
 
-    pub inline fn set(self: *Boosts, boost: Boost, val: i4) void {
+    pub fn set(self: *Boosts, boost: Boost, val: i4) void {
         assert(val >= -6 and val <= 6);
         const shift: u5 = @as(u5, @backingInt(boost)) * 4;
         const mask = @as(u32, 0xF) << shift;

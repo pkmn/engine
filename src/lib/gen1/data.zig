@@ -479,7 +479,7 @@ pub const Boosts = extern struct {
         evasion = 5,
     };
 
-    pub inline fn init(b: struct {
+    pub fn init(b: struct {
         atk: i4 = 0,
         def: i4 = 0,
         spe: i4 = 0,
@@ -494,13 +494,13 @@ pub const Boosts = extern struct {
         } };
     }
 
-    pub inline fn get(self: Boosts, boost: Boost) i4 {
+    pub fn get(self: Boosts, boost: Boost) i4 {
         const i = @backingInt(boost);
         const shift: u3 = @as(u3, i & 1) * 4;
         return @bitCast(@as(u4, @truncate(self.data[i >> 1] >> shift)));
     }
 
-    pub inline fn set(self: *Boosts, boost: Boost, val: i4) void {
+    pub fn set(self: *Boosts, boost: Boost, val: i4) void {
         assert(val >= -6 and val <= 6);
         const i = @backingInt(boost);
         const shift: u3 = @as(u3, i & 1) * 4;
@@ -509,27 +509,27 @@ pub const Boosts = extern struct {
         self.data[i >> 1] = (self.data[i >> 1] & ~mask) | (raw << shift);
     }
 
-    pub inline fn atk(self: Boosts) i4 {
+    pub fn atk(self: Boosts) i4 {
         return self.get(.atk);
     }
 
-    pub inline fn def(self: Boosts) i4 {
+    pub fn def(self: Boosts) i4 {
         return self.get(.def);
     }
 
-    pub inline fn spe(self: Boosts) i4 {
+    pub fn spe(self: Boosts) i4 {
         return self.get(.spe);
     }
 
-    pub inline fn spc(self: Boosts) i4 {
+    pub fn spc(self: Boosts) i4 {
         return self.get(.spc);
     }
 
-    pub inline fn accuracy(self: Boosts) i4 {
+    pub fn accuracy(self: Boosts) i4 {
         return self.get(.accuracy);
     }
 
-    pub inline fn evasion(self: Boosts) i4 {
+    pub fn evasion(self: Boosts) i4 {
         return self.get(.evasion);
     }
 
