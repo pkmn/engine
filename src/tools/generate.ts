@@ -613,12 +613,12 @@ const moveFns = async (
       '    (volatiles.BeatUp or volatiles.Thrashing or volatiles.Bide);',
       'if (!skip_pp) _ = decrementPP(side, state.move, state.mslot); // TODO if no pp return',
     ),
-    domove: () => write('if (!try doMove(!SECONDARY, battle, player, state, options)) return;'),
+    domove: () => write('try doMove(!SECONDARY, battle, player, state, options);'),
     stab: effect => effect === 'OHKO'
       ? write('try Effects.ohko.immune(battle, player, state, options);')
       : write('try adjustDamage(battle, player, state, options);'),
     domovesecondary: () =>
-      write('if (!try doMove(SECONDARY, battle, player, state, options)) return;'),
+      write('try doMove(SECONDARY, battle, player, state, options);'),
     checkfaint: () => write('if (try destinyBond(battle, player, state, options)) return;'),
     kingsrock: effect => effect === 'DrainHP'
       ? write('if (state.move != .DreamEater) try kingsRock(battle, player, state, options);')
@@ -737,7 +737,7 @@ const moveFns = async (
     if (array === unboosts) {
       write('try checkHit(battle, player, state, options);');
     } else if (array === boostChances || array === unboostChances) {
-      write('if (!try doMove(SECONDARY, battle, player, state, options)) return;');
+      write('try doMove(SECONDARY, battle, player, state, options);');
       write('if (!try afterMove(!KINGS, battle, player, state, options)) return;');
       if (array === unboostChances) {
         write(

@@ -41,7 +41,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
     switch (move.effect) {
         .AlwaysHit, .HighCritical, .Priority, .JumpKick, .None => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
         .DoubleHit, .MultiHit => {
@@ -63,25 +63,25 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .PayDay => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             try Effects.payDay(battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
         .BurnChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.burnChance(battle, player, state, options);
         },
         .FreezeChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.freezeChance(battle, player, state, options);
         },
         .ParalyzeChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.paralyzeChance(battle, player, state, options);
         },
@@ -112,7 +112,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .RazorWind, .SolarBeam, .FlyDig => {
             if (!try canCharge(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
         .Binding => {
@@ -146,13 +146,13 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .FlinchChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.flinchChance(battle, player, state, options);
         },
         .Recoil => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             try Effects.recoil(battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
@@ -180,7 +180,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .PoisonChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.poisonChance(battle, player, state, options);
         },
@@ -240,13 +240,13 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .ConfusionChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.confusionChance(battle, player, state, options);
         },
         .HyperBeam => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             try Effects.hyperBeam(battle, player, state, options);
             _ = try afterMove(!KINGS, battle, player, state, options);
         },
@@ -258,7 +258,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .DreamEater, .DrainHP => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             try Effects.drainHP(battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
@@ -394,14 +394,14 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .SkullBash => {
             if (!try canCharge(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             if (!try afterMove(KINGS, battle, player, state, options)) return;
             // TODO endturn
             try Effects.boost(battle, player, state, options);
         },
         .SkyAttack => {
             if (!try canCharge(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.flinchChance(battle, player, state, options);
             try kingsRock(battle, player, state, options);
@@ -420,7 +420,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .TriAttack => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.triAttack(battle, player, state, options);
         },
@@ -453,7 +453,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .Thief => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             try Effects.thief(battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
@@ -637,7 +637,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .FlameWheel, .SacredFire => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             try Effects.defrost(battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.burnChance(battle, player, state, options);
@@ -678,7 +678,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .RapidSpin => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(!SECONDARY, battle, player, state, options)) return;
+            try doMove(!SECONDARY, battle, player, state, options);
             try Effects.rapidSpin(battle, player, state, options);
             _ = try afterMove(KINGS, battle, player, state, options);
         },
@@ -726,7 +726,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .AllStatUpChance => {
             if (!try canMove(battle, player, state, options)) return;
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.allStatUpChance(battle, player, state, options);
         },
@@ -769,7 +769,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         },
         .AttackUpChance, .DefenseUpChance => {
             _ = try canMove(battle, player, state, options);
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             try Effects.boost(battle, player, state, options);
         },
@@ -786,7 +786,7 @@ pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype)
         .SpDefDownChance, .SpeedDownChance => {
         // zig fmt: on
             _ = try canMove(battle, player, state, options);
-            if (!try doMove(SECONDARY, battle, player, state, options)) return;
+            try doMove(SECONDARY, battle, player, state, options);
             if (!try afterMove(!KINGS, battle, player, state, options)) return;
             // GLITCH: moves that lower Defense can do so after breaking a Substitute
             if (move.effect == .DefenseDownChance) {

@@ -579,7 +579,7 @@ pub fn doMove(
     player: Player,
     state: *State,
     options: anytype,
-) !bool {
+) !void {
     try checkCriticalHit(battle, player, state, options);
     try calcDamage(battle, player, state, options);
     try adjustDamage(battle, player, state, options);
@@ -588,10 +588,6 @@ pub fn doMove(
     if (secondary) try effectChance(battle, player, state, options);
     try applyDamage(battle, player, state, options);
     try reportOutcome(battle, player, state, options);
-    if (try destinyBond(battle, player, state, options)) return false;
-    try buildRage(battle, player, state, options);
-    try kingsRock(battle, player, state, options);
-    return true;
 }
 
 pub fn afterMove(
