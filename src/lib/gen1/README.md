@@ -764,14 +764,15 @@ compatibility mode, the implications of these differences are outlined below:
   hit/miss and determining number of hits *after* the other two). While it's often desirable to
   rearrange code for performance or to improve readability this can only be done if it doesn't
   affect accuracy.
-- **Speed-ties**: In addition to [breaking switch-in speed ties with an RNG
-  call](https://www.smogon.com/forums/threads/adv-switch-priority.3622189/), speed ties in Pokémon
-  Showdown actually result in a large number of spurious frame advancements due to the internal
-  implementation details of Pokémon Showdown's event and "action" systems. Ultimately, without
-  keeping track of all of the handlers for the internal events Pokémon Showdown invents and
-  implementing the same "action" system, matching Pokémon Showdown's RNG in the presence of speed
-  ties proves impossible, and thus the reference Pokémon Showdown implementation pkmn engine aims to
-  match has been [patched](../../../docs/TESTING.md#patches) to change this behavior.
+- **Speed-ties**: Unlike Pokémon Red—where voluntary switches resolve before priority/speed
+  comparison and speed ties still invoke `BattleRandom` on post-switch speeds to order residual
+  damage—Pokémon Showdown breaks switch-in speed ties using pre-switch speeds and produces a large
+  number of spurious frame advancements due to the internal implementation details of Pokémon
+  Showdown's event and "action" systems. Ultimately, without keeping track of all of the handlers
+  for the internal events Pokémon Showdown invents and implementing the same "action" system,
+  matching Pokémon Showdown's RNG in the presence of speed ties proves impossible, and thus the
+  reference Pokémon Showdown implementation pkmn engine aims to match has been
+  [patched](../../../docs/TESTING.md#patches) to change this behavior.
 - **Effects**: Pokémon Showdown occasionally incorrectly inserts RNG calls in move effect handlers
   when they're not relevant:
   - Roar / Whirlwind roll to hit and can "miss" as opposed to simply failing
@@ -832,6 +833,7 @@ table provides a rough mapping between pkmn and Pokémon Red methods:
 | ------------------------- | ------------------------------------------------------- |
 | `start`                   | `StartBattle`                                           |
 | `update`                  | `MainInBattleLoop`                                      |
+| `replace`                 | `ChooseNextMon` / `ReplaceFaintedEnemyMon`              |
 | `findFirstAlive`          | `findFirstAlive*MonLoop` / `AnyPartyAlive`              |
 | `selectMove` / `saveMove` | `selectPlayerMove`                                      |
 | `switchIn`                | `SwitchPlayerMon` / `SendOutMon`                        |

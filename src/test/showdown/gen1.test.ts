@@ -315,6 +315,62 @@ describe('Gen 1', () => {
     }
   });
 
+  test('turn order (switch residual)', () => {
+    // Slower burned switch-in vs faster sleeping foe waking up
+    {
+      const battle = startBattle([], [
+        {species: 'Pikachu', evs, moves: ['Splash']},
+        {species: 'Snorlax', evs, moves: ['Splash']},
+      ], [
+        {species: 'Jolteon', evs, moves: ['Splash']},
+      ], b => {
+        b.p1.pokemon[1].hp = 1;
+        b.p1.pokemon[1].status = 'brn' as any;
+        b.p2.pokemon[0].status = 'slp' as any;
+        b.p2.pokemon[0].statusState = b.initEffectState({id: 'slp', time: 1, startTime: 1});
+      });
+
+      battle.makeChoices('switch 2', 'move 1');
+      expect(battle.p2.pokemon[0].status).toBe('slp');
+
+      verify(battle, [
+        '|switch|p1a: Pikachu|Pikachu|273/273',
+        '|switch|p2a: Jolteon|Jolteon|333/333 slp',
+        '|turn|1',
+        '|switch|p1a: Snorlax|Snorlax|1/523 brn',
+        '|-damage|p1a: Snorlax|0 fnt|[from] brn',
+        '|faint|p1a: Snorlax',
+      ]);
+    }
+    // Faster Haze cures slower poisoned switch-in before residual damage on cartridge
+    {
+      const battle = startBattle([], [
+        {species: 'Pikachu', evs, moves: ['Splash']},
+        {species: 'Snorlax', evs, moves: ['Splash']},
+      ], [
+        {species: 'Zubat', evs, moves: ['Haze']},
+      ], b => {
+        b.p1.pokemon[1].status = 'psn' as any;
+      });
+
+      battle.makeChoices('switch 2', 'move 1');
+      expect(battle.p1.pokemon[0].status).toBe('');
+
+      verify(battle, [
+        '|switch|p1a: Pikachu|Pikachu|273/273',
+        '|switch|p2a: Zubat|Zubat|283/283',
+        '|turn|1',
+        '|switch|p1a: Snorlax|Snorlax|523/523 psn',
+        '|-damage|p1a: Snorlax|491/523 psn|[from] psn',
+        '|move|p2a: Zubat|Haze|p2a: Zubat',
+        '|-activate|p2a: Zubat|move: Haze',
+        '|-clearallboost|[silent]',
+        '|-curestatus|p1a: Snorlax|psn|[silent]',
+        '|turn|2',
+      ]);
+    }
+  });
+
   test('turn order (complex speed tie)', () => {
     // multiple events
     {
@@ -2306,10 +2362,10 @@ describe('Gen 1', () => {
     // fainting
     {
       const battle = startBattle([HIT, HIT, NO_CRIT, MIN_DMG], [
-        {species: 'Seadra', evs, moves: ['Toxic']},
+        {species: 'Electrode', evs, moves: ['Toxic']},
         {species: 'Ninetales', evs, moves: ['Dig']},
       ], [
-        {species: 'Shellder', evs, moves: ['Splash']},
+        {species: 'Dugtrio', evs, moves: ['Splash']},
         {species: 'Arcanine', evs, moves: ['Splash']},
       ]);
 
@@ -2317,7 +2373,7 @@ describe('Gen 1', () => {
       let p2hp = battle.p2.pokemon[1].hp;
 
       battle.makeChoices('move 1', 'move 1');
-      expect(battle.p2.pokemon[0].hp).toBe(15);
+      expect(battle.p2.pokemon[0].hp).toBe(14);
 
       battle.makeChoices('switch 2', 'switch 2');
 
@@ -2332,11 +2388,11 @@ describe('Gen 1', () => {
       expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 141);
 
       verify(battle, [
-        '|move|p1a: Seadra|Toxic|p2a: Shellder',
-        '|-status|p2a: Shellder|tox',
-        '|move|p2a: Shellder|Splash|p2a: Shellder',
+        '|move|p1a: Electrode|Toxic|p2a: Dugtrio',
+        '|-status|p2a: Dugtrio|tox',
+        '|move|p2a: Dugtrio|Splash|p2a: Dugtrio',
         '|-nothing',
-        '|-damage|p2a: Shellder|15/263 tox|[from] psn',
+        '|-damage|p2a: Dugtrio|14/273 tox|[from] psn',
         '|turn|2',
         '|switch|p1a: Ninetales|Ninetales|349/349',
         '|switch|p2a: Arcanine|Arcanine|383/383',
@@ -2346,9 +2402,9 @@ describe('Gen 1', () => {
         '|move|p2a: Arcanine|Splash|p2a: Arcanine',
         '|-nothing',
         '|turn|4',
-        '|switch|p2a: Shellder|Shellder|15/263 psn',
-        '|-damage|p2a: Shellder|0 fnt|[from] psn',
-        '|faint|p2a: Shellder',
+        '|switch|p2a: Dugtrio|Dugtrio|14/273 psn',
+        '|-damage|p2a: Dugtrio|0 fnt|[from] psn',
+        '|faint|p2a: Dugtrio',
         '|switch|p2a: Arcanine|Arcanine|383/383',
         '|turn|5',
         '|move|p1a: Ninetales|Dig|p2a: Arcanine|[from] move: Dig',

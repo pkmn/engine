@@ -230,9 +230,15 @@ test "switching (brn/par)" {
     defer t.deinit();
 
     try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
-    t.expected.p1.get(2).hp -= 18;
-    try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Burn });
+    if (showdown) {
+        t.expected.p1.get(2).hp -= 18;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Burn });
+    }
     try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+    if (!showdown) {
+        t.expected.p1.get(2).hp -= 18;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Burn });
+    }
     try t.log.expected.turn(.{2});
 
     try expectEqual(Result.Default, try t.update(swtch(2), swtch(2)));
@@ -403,7 +409,7 @@ test "turn order (basic speed tie)" {
     }
     // Switch vs. Switch
     {
-        var t = Test((if (showdown) .{TIE_2} else .{})).init(
+        var t = Test(.{TIE_2}).init(
             &.{
                 .{ .species = .Zapdos, .moves = &.{.DrillPeck} },
                 .{ .species = .Dodrio, .moves = &.{.FuryAttack} },
@@ -425,7 +431,7 @@ test "turn order (basic speed tie)" {
         try t.log.expected.turn(.{2});
 
         try expectEqual(Result.Default, try t.update(swtch(2), swtch(2)));
-        try t.expectProbability(1, if (showdown) 2 else 1);
+        try t.expectProbability(1, 2);
 
         try t.verify();
     }
@@ -457,6 +463,138 @@ test "turn order (basic speed tie)" {
     }
 }
 
+test "turn order (switch residual)" {
+    // Slower burned switch-in vs faster sleeping foe waking up
+    {
+        var t = Test(.{}).init(
+            &.{
+                .{ .species = .Pikachu, .moves = &.{.Splash} },
+                .{
+                    .species = .Snorlax,
+                    .hp = 1,
+                    .status = Status.init(.BRN),
+                    .moves = &.{.Splash},
+                },
+            },
+            &.{.{ .species = .Jolteon, .status = Status.slp(1), .moves = &.{.Splash} }},
+        );
+        defer t.deinit();
+
+        t.options.chance.durations.p2.sleeps = chance.Sleeps.set(0, 0, 1);
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        if (!showdown) {
+            try t.log.expected.curestatus(.{ P2.ident(1), t.expected.p2.get(1).status, .Message });
+            t.expected.p2.get(1).status = 0;
+        }
+        t.expected.p1.get(2).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Burn });
+        try t.log.expected.faint(.{ P1.ident(2), true });
+
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(swtch(2), forced));
+        try expectEqual(if (showdown) Status.slp(1) else 0, t.actual.p2.get(1).status);
+        try t.expectProbability(1, if (showdown) 1 else 7);
+
+        try t.verify();
+    }
+    // Faster Haze cures slower poisoned switch-in before residual damage on cartridge
+    {
+        var t = Test(.{}).init(
+            &.{
+                .{ .species = .Pikachu, .moves = &.{.Splash} },
+                .{ .species = .Snorlax, .status = Status.init(.PSN), .moves = &.{.Splash} },
+            },
+            &.{.{ .species = .Zubat, .moves = &.{.Haze} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        if (showdown) {
+            t.expected.p1.get(2).hp -= 32;
+            try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Poison });
+        }
+        try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Haze });
+        try t.log.expected.clearallboost(.{});
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Silent });
+        t.expected.p1.get(2).status = 0;
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+        try t.verify();
+    }
+    // Stale Quick Attack priority orders slower switch-in residual before faster foe on cartridge
+    if (!showdown) {
+        var t = Test(.{ ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Pikachu, .moves = &.{.QuickAttack} },
+                .{
+                    .species = .Snorlax,
+                    .hp = 1,
+                    .status = Status.init(.BRN),
+                    .moves = &.{.Splash},
+                },
+            },
+            &.{.{ .species = .Electrode, .moves = &.{.Splash} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.QuickAttack, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 26;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        // P1's stale last_selected_move is Quick Attack, so Snorlax takes burn before Electrode
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        t.expected.p1.get(2).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Burn });
+        try t.log.expected.faint(.{ P1.ident(2), true });
+
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(swtch(2), move(1)));
+        try t.expectProbability(1, 1);
+        try t.verify();
+    }
+    // Double switch into equal-speed 1-HP burned mons breaks tie for residual faint order
+    if (!showdown) {
+        var t = Test(.{TIE_2}).init(
+            &.{
+                .{ .species = .Pikachu, .moves = &.{.Splash} },
+                .{
+                    .species = .Snorlax,
+                    .hp = 1,
+                    .status = Status.init(.BRN),
+                    .moves = &.{.Splash},
+                },
+            },
+            &.{
+                .{ .species = .Charmander, .moves = &.{.Splash} },
+                .{
+                    .species = .Snorlax,
+                    .hp = 1,
+                    .status = Status.init(.BRN),
+                    .moves = &.{.Splash},
+                },
+            },
+        );
+        defer t.deinit();
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        t.expected.p2.get(2).hp = 0;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .Burn });
+        try t.log.expected.faint(.{ P2.ident(2), true });
+
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(swtch(2), swtch(2)));
+        try expectEqual(1, t.actual.p1.get(1).hp);
+        try t.expectProbability(1, 2);
+        try t.verify();
+    }
+}
+
 test "turn order (complex speed tie)" {
     {
         const fly = comptime metronome(.Fly);
@@ -474,7 +612,7 @@ test "turn order (complex speed tie)" {
                 TIE_2, ~CRIT, fly, ~CRIT, dig,
                 TIE_1, ~CRIT, MIN_DMG, ~CRIT, MIN_DMG, HIT,
                 ~CRIT, MIN_DMG, HIT, ~CRIT, swift, ~CRIT, MIN_DMG,
-                ~CRIT, petal_dance, THRASH_3, ~CRIT, MIN_DMG, HIT,
+                TIE_1, petal_dance, THRASH_3, ~CRIT, MIN_DMG, HIT,
             }
         // zig fmt: on
         ).init(
@@ -532,7 +670,8 @@ test "turn order (complex speed tie)" {
         try t.log.expected.turn(.{5});
 
         try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
-        try t.expectProbability(9605, 69435392); // (1/163) * (255/256) * (226/256) * (1/39)
+        // (1/2 on cartridge) * (1/163) * (255/256) * (226/256) * (1/39)
+        try t.expectProbability(9605, if (showdown) 69435392 else 138870784);
 
         try t.verify();
     }
@@ -1427,6 +1566,10 @@ test "Poison effect" {
         try t.log.expected.move(.{ P1.ident(1), Move.Toxic, P2.ident(2) });
         t.expected.p2.get(2).status = if (showdown) Status.TOX else Status.init(.PSN);
         try t.log.expected.status(.{ P2.ident(2), t.expected.p2.get(2).status, .None });
+        if (!showdown) {
+            t.expected.p2.get(2).hp -= 20;
+            try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .Poison });
+        }
         try t.log.expected.turn(.{4});
 
         // Toxic damage increases each turn
@@ -1439,7 +1582,7 @@ test "Poison effect" {
         try t.log.expected.move(.{ P2.ident(2), Move.PoisonGas, P1.ident(2) });
         t.expected.p1.get(2).status = Status.init(.PSN);
         try t.log.expected.status(.{ P1.ident(2), t.expected.p1.get(2).status, .None });
-        t.expected.p2.get(2).hp -= 20;
+        t.expected.p2.get(2).hp -= if (showdown) 20 else 40;
         try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .Poison });
         try t.log.expected.turn(.{5});
 
@@ -1453,7 +1596,7 @@ test "Poison effect" {
         try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Poison });
         try t.log.expected.move(.{ P2.ident(2), Move.Splash, P2.ident(2) });
         try t.log.expected.activate(.{ P2.ident(2), .Splash });
-        t.expected.p2.get(2).hp -= 40;
+        t.expected.p2.get(2).hp -= if (showdown) 40 else 60;
         try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .Poison });
         try t.log.expected.turn(.{6});
 
@@ -1466,7 +1609,7 @@ test "Poison effect" {
         try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .Poison });
         try t.log.expected.move(.{ P2.ident(2), Move.Splash, P2.ident(2) });
         try t.log.expected.activate(.{ P2.ident(2), .Splash });
-        t.expected.p2.get(2).hp -= 60;
+        t.expected.p2.get(2).hp -= if (showdown) 60 else 80;
         try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .Poison });
         try t.log.expected.turn(.{7});
 
@@ -3081,11 +3224,11 @@ test "Fly/Dig effect" {
         else
             .{ HIT, ~CRIT, MIN_DMG, HIT })).init(
             &.{
-                .{ .species = .Seadra, .hp = 31, .moves = &.{.Toxic} },
+                .{ .species = .Electrode, .hp = 31, .moves = &.{.Toxic} },
                 .{ .species = .Ninetales, .moves = &.{.Dig} },
             },
             &.{
-                .{ .species = .Shellder, .hp = 31, .moves = &.{.Splash} },
+                .{ .species = .Dugtrio, .hp = 31, .moves = &.{.Splash} },
                 .{ .species = .Arcanine, .moves = &.{.Splash} },
             },
         );
@@ -3096,7 +3239,7 @@ test "Fly/Dig effect" {
         try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
         try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
         try t.log.expected.activate(.{ P2.ident(1), .Splash });
-        t.expected.p2.get(1).hp -= 16;
+        t.expected.p2.get(1).hp -= 17;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
         try t.log.expected.turn(.{2});
 
@@ -4925,23 +5068,34 @@ test "LeechSeed effect" {
     try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
     try t.log.expected.move(.{ P1.ident(2), Move.LeechSeed, P2.ident(2) });
     try t.log.expected.start(.{ P2.ident(2), .LeechSeed });
-    try t.log.expected.turn(.{6});
+    if (showdown) {
+        try t.log.expected.turn(.{6});
 
-    // Switching breaks Leech Seed
-    try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
+        // Switching breaks Leech Seed
+        try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
 
-    try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
-    try t.log.expected.activate(.{ P1.ident(2), .Splash });
-    try t.log.expected.move(.{ P2.ident(2), Move.Splash, P2.ident(2) });
-    try t.log.expected.activate(.{ P2.ident(2), .Splash });
-    t.expected.p2.get(2).hp = 0;
-    try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .LeechSeed });
-    t.expected.p1.get(2).hp += 24;
-    try t.log.expected.heal(.{ P1.ident(2), t.expected.p1.get(2), .Silent });
-    try t.log.expected.faint(.{ P2.ident(2), true });
+        try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
+        try t.log.expected.activate(.{ P1.ident(2), .Splash });
+        try t.log.expected.move(.{ P2.ident(2), Move.Splash, P2.ident(2) });
+        try t.log.expected.activate(.{ P2.ident(2), .Splash });
+        t.expected.p2.get(2).hp = 0;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .LeechSeed });
+        t.expected.p1.get(2).hp += 24;
+        try t.log.expected.heal(.{ P1.ident(2), t.expected.p1.get(2), .Silent });
+        try t.log.expected.faint(.{ P2.ident(2), true });
 
-    // Leech Seed's uncapped damage is added back
-    try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), move(1)));
+        // Leech Seed's uncapped damage is added back
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), move(1)));
+    } else {
+        t.expected.p2.get(2).hp = 0;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .LeechSeed });
+        t.expected.p1.get(2).hp += 24;
+        try t.log.expected.heal(.{ P1.ident(2), t.expected.p1.get(2), .Silent });
+        try t.log.expected.faint(.{ P2.ident(2), true });
+
+        // Switching breaks Leech Seed; slower switch-in takes uncapped Leech Seed residual
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(1), swtch(2)));
+    }
     try t.verify();
 }
 
@@ -8505,7 +8659,7 @@ test "Counter glitches" {
             if (showdown) .{
                 HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
             } else .{
-                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT,
+                ~CRIT, MIN_DMG, HIT, TIE_1, ~CRIT, MIN_DMG, HIT, ~CRIT,
             }
         // zig fmt: on
         ).init(
@@ -8538,7 +8692,8 @@ test "Counter glitches" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(swtch(2), move(2)));
-        try t.expectProbability(9317, 425984); // (242/256) * (231/256) * (1/39)
+        // (1/2 on cartridge) * (242/256) * (231/256) * (1/39)
+        try t.expectProbability(9317, if (showdown) 425984 else 851968);
 
         // P1 chooses Fight while asleep -> opponent sees slot 1 (Counter) as wEnemySelectedMove
         try t.log.expected.cant(.{ P1.ident(2), .Sleep });

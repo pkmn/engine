@@ -72,14 +72,22 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
     assert(c1.type != .Pass or c2.type != .Pass or battle.turn == 0);
     if (battle.turn == 0) return start(battle, options);
 
+    var p1 = battle.side(.P1);
+    var p2 = battle.side(.P2);
+    if (p1.stored().hp == 0 or p2.stored().hp == 0) return replace(battle, c1, c2, options);
+
     var s1 = false;
     var s2 = false;
 
     if (!selectMove(battle, .P1, c1, c2, &s1)) return .Error;
     if (!selectMove(battle, .P2, c2, c1, &s2)) return .Error;
 
-    var p1 = battle.side(.P1);
-    var p2 = battle.side(.P2);
+    // On cartridge, SwitchPlayerMon / SwitchEnemyMon run during move selection before turn order;
+    // Pokémon Showdown defers voluntary switches to doTurn
+    if (!showdown) {
+        if (c1.type == .Switch) try switchIn(battle, .P1, c1.data, false, options);
+        if (c2.type == .Switch) try switchIn(battle, .P2, c2.data, false, options);
+    }
 
     if (try turnOrder(battle, c1, c2, options) == .P1) {
         if (try doTurn(battle, .P1, c1, s1, .P2, c2, s2, options)) |r| return r;
@@ -111,6 +119,25 @@ fn start(battle: anytype, options: anytype) !Result {
     return endTurn(battle, options);
 }
 
+fn replace(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result {
+    const r1 = battle.side(.P1).stored().hp == 0;
+    const r2 = battle.side(.P2).stored().hp == 0;
+    assert(r1 or r2);
+    assert(if (r1) c1.type == .Switch else c1.type == .Pass);
+    assert(if (r2) c2.type == .Switch else c2.type == .Pass);
+
+    // Pokémon Showdown orders double faint replacements by Speed (rolling a speed tie if equal)
+    if (showdown and r1 and r2 and try speedOrder(battle, options) == .P2) {
+        try switchIn(battle, .P2, c2.data, false, options);
+        try switchIn(battle, .P1, c1.data, false, options);
+    } else {
+        if (r1) try switchIn(battle, .P1, c1.data, false, options);
+        if (r2) try switchIn(battle, .P2, c2.data, false, options);
+    }
+
+    return endTurn(battle, options);
+}
+
 fn findFirstAlive(side: *const Side) u8 {
     for (side.pokemon, 0..) |pokemon, i| if (pokemon.hp > 0) return side.order[i];
     return 0;
@@ -123,7 +150,8 @@ fn selectMove(
     foe_choice: Choice,
     skip_turn: *bool,
 ) bool {
-    if (choice.type == .Pass) return true;
+    if (pkmn.options.calc and choice.type == .Pass) return true;
+    assert(choice.type != .Pass);
 
     var side = battle.side(player);
     var volatiles = &side.active.volatiles;
@@ -278,35 +306,38 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
 }
 
 fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player {
-    assert(c1.type != .Pass or c2.type != .Pass);
+    if (pkmn.options.calc) {
+        assert(c1.type != .Pass or c2.type != .Pass);
+        if (c1.type == .Pass) return .P2;
+        if (c2.type == .Pass) return .P1;
+    } else {
+        assert(c1.type != .Pass and c2.type != .Pass);
+    }
 
-    if (c1.type == .Pass) return .P2;
-    if (c2.type == .Pass) return .P1;
-
-    if ((c1.type == .Switch) != (c2.type == .Switch)) return if (c1.type == .Switch) .P1 else .P2;
-
-    // https://www.smogon.com/forums/threads/adv-switch-priority.3622189/
-    // > In Gen 1 it's irrelevant [which player switches first] because switches happen instantly on
-    // > your own screen without waiting for the other player's choice (and their choice will appear
-    // > to happen first for them too, unless they attacked in which case your switch happens first)
-    // A cartridge-compatible implemention must not advance the RNG so we simply default to P1
-    const double_switch = c1.type == .Switch and c2.type == .Switch;
-    if (!showdown and double_switch) return .P1;
+    // Pokémon Showdown schedules voluntary switches in turnOrder: single switches outprioritize
+    // moves, and double switches compare pre-switch Speed without checking stale move priority
+    if (showdown and (c1.type == .Switch or c2.type == .Switch)) {
+        if ((c1.type == .Switch) != (c2.type == .Switch)) {
+            return if (c1.type == .Switch) .P1 else .P2;
+        }
+        return speedOrder(battle, options);
+    }
 
     const m1 = battle.side(.P1).last_selected_move;
     const m2 = battle.side(.P2).last_selected_move;
-    if (!showdown or !double_switch) {
-        if ((m1 == .QuickAttack) != (m2 == .QuickAttack)) {
-            return if (m1 == .QuickAttack) .P1 else .P2;
-        } else if ((m1 == .Counter) != (m2 == .Counter)) {
-            return if (m1 == .Counter) .P2 else .P1;
-        }
+    if ((m1 == .QuickAttack) != (m2 == .QuickAttack)) {
+        return if (m1 == .QuickAttack) .P1 else .P2;
+    } else if ((m1 == .Counter) != (m2 == .Counter)) {
+        return if (m1 == .Counter) .P2 else .P1;
     }
 
+    return speedOrder(battle, options);
+}
+
+fn speedOrder(battle: anytype, options: anytype) !Player {
     const spe1 = battle.side(.P1).active.stats.spe;
     const spe2 = battle.side(.P2).active.stats.spe;
     if (spe1 == spe2) return if (try Rolls.speedTie(battle, options)) .P1 else .P2;
-
     return if (spe1 > spe2) .P1 else .P2;
 }
 
@@ -321,45 +352,45 @@ fn doTurn(
     options: anytype,
 ) !?Result {
     assert(player_choice.type != .Pass);
+    assert(battle.side(player).stored().hp > 0 and battle.side(foe_player).stored().hp > 0);
 
     var residual = true;
-    var replace = battle.side(player).stored().hp == 0;
-    if (try executeMove(
-        battle,
-        player,
-        player_choice,
-        player_skip,
-        &residual,
-        options,
-    )) |r| return r;
-    if (!replace) {
-        if (player_choice.type != .Switch) {
-            if (try checkFaint(battle, foe_player, true, options)) |r| return r;
-        }
-        if (residual) try handleResidual(battle, player, options);
-        if (try checkFaint(battle, player, false, options)) |r| return r;
-    } else if (foe_choice.type == .Pass) return null;
+    if (player_choice.type == .Switch) {
+        // Pokémon Showdown defers voluntary switches to doTurn rather than before turnOrder
+        if (showdown) try switchIn(battle, player, player_choice.data, false, options);
+    } else {
+        if (try executeMove(
+            battle,
+            player,
+            player_choice,
+            player_skip,
+            &residual,
+            options,
+        )) |r| return r;
+        if (try checkFaint(battle, foe_player, true, options)) |r| return r;
+    }
+    if (residual) try handleResidual(battle, player, options);
+    if (try checkFaint(battle, player, false, options)) |r| return r;
 
     if (!showdown) options.chance.clearPending();
 
     residual = true;
-    replace = battle.side(foe_player).stored().hp == 0;
     const calc = pkmn.options.calc and foe_choice.type == .Pass;
-    if (if (calc) null else try executeMove(
-        battle,
-        foe_player,
-        foe_choice,
-        foe_skip,
-        &residual,
-        options,
-    )) |r| return r;
-    if (!replace) {
-        if (!calc and foe_choice.type != .Switch) {
-            if (try checkFaint(battle, player, true, options)) |r| return r;
-        }
-        if (residual) try handleResidual(battle, foe_player, options);
-        if (try checkFaint(battle, foe_player, false, options)) |r| return r;
+    if (foe_choice.type == .Switch) {
+        if (showdown) try switchIn(battle, foe_player, foe_choice.data, false, options);
+    } else if (!calc) {
+        if (try executeMove(
+            battle,
+            foe_player,
+            foe_choice,
+            foe_skip,
+            &residual,
+            options,
+        )) |r| return r;
+        if (try checkFaint(battle, player, true, options)) |r| return r;
     }
+    if (residual) try handleResidual(battle, foe_player, options);
+    if (try checkFaint(battle, foe_player, false, options)) |r| return r;
 
     // Flinch is bugged on Pokémon Showdown because it gets implemented with a duration which causes
     // it to get removed in the non-existent "residual" phase instead of during move selection
@@ -379,13 +410,9 @@ fn executeMove(
     residual: *bool,
     options: anytype,
 ) !?Result {
+    assert(choice.type == .Move);
+
     var side = battle.side(player);
-
-    if (choice.type == .Switch) {
-        try switchIn(battle, player, choice.data, false, options);
-        return null;
-    }
-
     if (side.last_selected_move == .SKIP_TURN) {
         if (!showdown and battle.foe(player).active.volatiles.Binding) {
             try options.log.cant(.{ battle.active(player), .Bound });
@@ -393,7 +420,6 @@ fn executeMove(
         return null;
     }
 
-    assert(choice.type == .Move);
     var mslot: u4 = @intCast(choice.data);
     var auto = showdown;
 
