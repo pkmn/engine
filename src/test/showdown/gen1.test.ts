@@ -4107,6 +4107,33 @@ describe('Gen 1', () => {
         '|turn|5',
       ]);
     }
+    // 0-damage Binding continuation (e.g. Wrap vs. Ghost) builds Rage
+    {
+      const b = startBattle([HIT, NO_CRIT, MIN_DMG, HIT, MIN_WRAP], [
+        {species: 'Weezing', evs, moves: ['Wrap']},
+      ], [
+        {species: 'Haunter', evs, moves: ['Rage']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      expect(b.p2.pokemon[0].boosts.atk).toBe(1);
+      b.makeChoices('move 1', 'move 1');
+      expect(b.p2.pokemon[0].boosts.atk).toBe(2);
+
+      verify(b, [
+        '|move|p2a: Haunter|Rage|p1a: Weezing',
+        '|-damage|p1a: Weezing|324/333',
+        '|move|p1a: Weezing|Wrap|p2a: Haunter',
+        '|-damage|p2a: Haunter|293/293',
+        '|-boost|p2a: Haunter|atk|1|[from] Rage',
+        '|turn|2',
+        '|cant|p2a: Haunter|partiallytrapped',
+        '|move|p1a: Weezing|Wrap|p2a: Haunter|[from] move: Wrap',
+        '|-damage|p2a: Haunter|293/293',
+        '|-boost|p2a: Haunter|atk|1|[from] Rage',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('Mimic effect', () => {

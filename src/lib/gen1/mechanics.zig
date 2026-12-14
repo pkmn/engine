@@ -833,12 +833,15 @@ fn handleBinding(battle: anytype, player: Player, options: anytype) !void {
         battle.active(player.foe()),
         side.last_selected_move,
     });
+    const sub = showdown and battle.foe(player).active.volatiles.Substitute;
     if (showdown or battle.last_damage != 0) {
-        const sub = showdown and battle.foe(player).active.volatiles.Substitute;
         _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-        if (battle.foe(player).stored().hp > 0 and !sub) {
-            try buildRage(battle, player.foe(), options);
-        }
+    }
+    // On cartridge, partial-trapping continuations jump to GetPlayerAnimationType /
+    // GetEnemyAnimationType with wMoveMissed cleared and call HandleBuildingRage even when
+    // wDamage == 0 (e.g. Wrap vs. Ghost)
+    if (battle.foe(player).stored().hp > 0 and !sub) {
+        try buildRage(battle, player.foe(), options);
     }
 }
 

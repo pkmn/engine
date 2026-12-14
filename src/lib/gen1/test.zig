@@ -5716,6 +5716,43 @@ test "Rage effect" {
         try expectEqual(Result.Default, try s.update(forced, move(2)));
         try s.verify();
     }
+    // 0-damage Binding continuation (e.g. Wrap vs. Ghost) still calls HandleBuildingRage on cart
+    {
+        const MIN_WRAP = MIN;
+        var s = Test(if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, HIT, MIN_WRAP }
+        else
+            .{ ~CRIT, MIN_DMG, HIT, MIN_WRAP, ~CRIT, HIT }).init(
+            &.{.{ .species = .Weezing, .moves = &.{.Wrap} }},
+            &.{.{ .species = .Haunter, .moves = &.{.Rage} }},
+        );
+        defer s.deinit();
+
+        // Haunter starts Rage; Weezing's Wrap is immune (0 damage) yet sets Binding
+        try s.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 9;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1) });
+        if (showdown) {
+            try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+            try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        } else {
+            try s.log.expected.immune(.{ P2.ident(1), .None });
+        }
+        try s.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+        try expectEqual(if (showdown) 1 else 0, s.actual.p2.active.boosts.atk());
+
+        // 0-damage Wrap continuation still builds Haunter's Rage
+        try s.log.expected.cant(.{ P2.ident(1), .Bound });
+        try s.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1), Move.Wrap });
+        if (showdown) try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        try s.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try s.update(forced, forced));
+        try expectEqual(if (showdown) 2 else 1, s.actual.p2.active.boosts.atk());
+        try s.verify();
+    }
 }
 
 // Move.Mimic
