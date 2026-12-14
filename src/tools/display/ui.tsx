@@ -125,11 +125,29 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
         (selected.type === 'Normal' || selected.type === 'Fighting')
       )
     );
-    const mismatch = counterable !== (side.lastMoveCounterable && !side.lastMoveCounter) ? '*' : '';
+    const foeCounterable = side.lastMoveCounterable && !side.lastMoveCounter;
+    const counterMismatch = counterable !== foeCounterable;
+    const priorityMismatch = !showdown && (
+      side.lastMoveQuickAttack !== (selected?.id === 'quickattack') ||
+      side.lastMoveCounter !== (selected?.id === 'counter')
+    );
+    const mismatch = counterMismatch ? '*' : '';
+    const priority = priorityMismatch
+      ? `[${side.lastMoveQuickAttack ? '+1' : side.lastMoveCounter ? '-1' : '0'}] ` : '';
     const index = side.lastMoveIndex ? ` (${side.lastMoveIndex})` : '';
+    const notes = [];
+    if (counterMismatch) notes.push(`Counterable: ${foeCounterable ? 'foe' : 'self'} only`);
+    if (priorityMismatch) {
+      const perceived = side.lastMoveQuickAttack
+        ? 'Quick Attack (+1)' : side.lastMoveCounter ? 'Counter (-1)' : 'normal priority (0)';
+      notes.push(`Foe perceives ${perceived}`);
+    }
+    if (side.lastMoveOverwritten) notes.push('Move data overwritten');
     header = <div className='details'>
       <div><strong>Last Used</strong><br />{used}</div>
-      <div><strong>Last Selected</strong><br />{move}{mismatch}{index}</div>
+      <div title={notes.join('; ')}>
+        <strong>Last Selected</strong><br />{priority}{move}{mismatch}{index}
+      </div>
     </div>;
   }
 

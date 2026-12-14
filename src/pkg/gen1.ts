@@ -150,7 +150,8 @@ export class Battle implements Gen1.Battle {
       Side.encode(gen, !!options.showdown, lookup, battle, side, data, offset);
       offset += SIZES.Side;
       const index = side.lastMoveIndex ?? 0;
-      const flags = (+!!side.lastMoveOverwritten << 2) |
+      const flags = (+!!side.lastMoveOverwritten << 3) |
+        (+!!side.lastMoveQuickAttack << 2) |
         (+!!side.lastMoveCounter << 1) |
         +!!side.lastMoveCounterable;
       if (options.showdown) {
@@ -255,8 +256,12 @@ export class Side implements Gen1.Side {
     return this.lastMoveFlag(1);
   }
 
-  get lastMoveOverwritten(): boolean {
+  get lastMoveQuickAttack(): boolean {
     return this.lastMoveFlag(2);
+  }
+
+  get lastMoveOverwritten(): boolean {
+    return this.lastMoveFlag(3);
   }
 
   private lastMoveFlag(bit: number): boolean {
@@ -275,6 +280,7 @@ export class Side implements Gen1.Side {
       lastMoveIndex: this.lastMoveIndex,
       lastMoveCounterable: this.lastMoveCounterable,
       lastMoveCounter: this.lastMoveCounter,
+      lastMoveQuickAttack: this.lastMoveQuickAttack,
       lastMoveOverwritten: this.lastMoveOverwritten,
     };
   }

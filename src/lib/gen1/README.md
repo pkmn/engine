@@ -42,6 +42,7 @@ The following information is required to simulate a Generation I Pokémon battle
 | `battle.last_moves.index`            | `PlayerMoveListIndex`              | -                                      |
 | `battle.last_moves.counterable`      | -                                  | `side.lastMove`                        |
 | `battle.last_moves.counter`          | -                                  | `side.lastSelectedMove`                |
+| `battle.last_moves.quick_attack`     | -                                  | -                                      |
 | `battle.last_moves.overwritten`      | -                                  | -                                      |
 | `side.order`                         | -                                  | `pokemon.position`                     |
 | `{pokemon,active}.moves`             | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
@@ -298,7 +299,8 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
   - the active Pokémon's level and current and max HP can always be referred to the `Pokemon`
     struct
 - **`Side`**: `ActivePokemon` + 6× `Pokemon` + active (`3`) + last used (`8`) + last selected
-  (`8`) + counterable (`1`) + counter (`1`) + overwritten (`1`) + last move index (`3`)
+  (`8`) + counterable (`1`) + counter (`1`) + quick attack (`1`) + overwritten (`1`) + last move
+  index (`3`)
   - `order` doesn't need to be stored as the party can always be rearranged as switches occur
 - **`Battle`**: 2× `Side` + seed (9× `8` + `4`) + turn (`10`) + last damage (`10`)
 - **`Type.CHART`**: attacking types (`15`) × defending types (`15`) × effectiveness (`2`)[^2]
@@ -311,8 +313,8 @@ padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
 | ----------------- | ----------- | ------------ | -------- |
 | `Pokemon`         | 192         | 147          | 30.6%    |
 | `ActivePokemon`   | 256         | 210          | 21.9%    |
-| `Side`            | 1472        | 1117         | 31.8%    |
-| `Battle`          | 3072        | 2330         | 31.8%    |
+| `Side`            | 1472        | 1118         | 31.7%    |
+| `Battle`          | 3072        | 2332         | 31.7%    |
 | `Type.CHART`      | 1800        | 450          | 300.0%   |
 | `Type.PRECEDENCE` | 232         | 232          | 0.0%     |
 | `Moves.DATA`      | 5280        | 3960         | 33.3%    |
@@ -369,14 +371,16 @@ data in the browser for ease of debugging.
   each player (required to detect desyncs). In the case of the move index, 0 is used as an empty
   value and 1-4 represent actual moves:
   - if `showdown` is enabled byte 372 is used to store the last selected move index of `side[0]` and
-    byte 373 stores three flags: bit 0 indicates whether `side[0]`'s last executed move is
+    byte 373 stores four flags: bit 0 indicates whether `side[0]`'s last executed move is
     counterable, bit 1 indicates whether the opponent perceives `side[0]`'s last selected move as
-    Counter, and bit 2 indicates whether `side[0]`'s own move data was overwritten to be
-    counterable; bytes 374 and 375 store the same information for `side[1]`
+    Counter, bit 2 indicates whether the opponent perceives `side[0]`'s last selected move as Quick
+    Attack, and bit 3 indicates whether `side[0]`'s own move data was overwritten to be counterable;
+    bytes 374 and 375 store the same information for `side[1]`
   - otherwise the first 4 bits of byte 372 store the last selected move index of `side[0]`, bit 4
     stores whether `side[0]`'s last executed move is counterable, bit 5 stores whether the opponent
-    perceives `side[0]`'s last selected move as Counter, and bit 6 stores whether `side[0]`'s own
-    move data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten without being reloaded by
+    perceives `side[0]`'s last selected move as Counter, bit 6 stores whether the opponent perceives
+    `side[0]`'s last selected move as Quick Attack, and bit 7 stores whether `side[0]`'s own move
+    data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten without being reloaded by
     `GetCurrentMove` (by confusion self-hit—used both for Rage's 40 BP glitch and Counter
     desyncs—or, for Counter desyncs only, by Bide unleash or preserved across `SKIP_TURN`), with the
     same information for `side[1]` stored in byte 373
@@ -678,8 +682,10 @@ called out in the `|rule|` section at the beginning of a battle's log):
   Glitch Move `0x00`, freezing a recharging target clears `Recharging` (Pokémon Showdown leaves it
   set), an invulnerable user fails `Transform` (Pokémon Showdown lets it succeed), a slower
   flinch on a `Rage` user persists to the next turn (Pokémon Showdown clears it at end of turn),
-  and `Disable` checks the target's actual remaining PP rather than desyncing against the
-  opponent's never-decremented `wEnemyMonPP`).
+  `Disable` checks the target's actual remaining PP rather than desyncing against the opponent's
+  never-decremented `wEnemyMonPP`, and turn-order priority checks compare both sides' own
+  `last_selected_move` rather than desyncing when skipped move selection causes `wPlayerSelectedMove`
+  and `wEnemySelectedMove` to disagree on `Quick Attack` or `Counter`).
   However, for [**division by
   zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), Pokémon Showdown
   silently patches the damage calculation to divide by 1 instead of 0.

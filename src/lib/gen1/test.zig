@@ -595,6 +595,84 @@ test "turn order (switch residual)" {
     }
 }
 
+test "turn order (priority desync)" {
+    if (showdown) return error.SkipZigTest;
+    // Slower sleeping switch-in with Quick Attack in slot 1 reverses turn order between GBs
+    {
+        var t = Test(.{}).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.Splash} },
+                .{
+                    .species = .Rhyhorn,
+                    .status = Status.slf(2),
+                    .moves = &.{ .QuickAttack, .Splash },
+                },
+            },
+            &.{.{ .species = .Electrode, .moves = &.{.Splash} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        // GB1 has Splash vs Splash (Electrode faster); GB2 loads slot 1 Quick Attack (P1 first)
+        try expectEqual(Result.Error, try t.update(forced, move(1)));
+        try t.verify();
+    }
+    // Faster sleeping mon agrees on turn order, then switching into a speed tie desyncs on RNG
+    {
+        var t = Test(.{}).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.Splash} },
+                .{
+                    .species = .Electrode,
+                    .status = Status.slf(3),
+                    .moves = &.{ .QuickAttack, .Splash },
+                },
+                .{ .species = .Starmie, .moves = &.{.Splash} },
+            },
+            &.{.{ .species = .Starmie, .moves = &.{.Splash} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        // Electrode outspeeds Starmie, so both GBs order P1 first without rolling BattleRandom
+        try t.log.expected.cant(.{ P1.ident(2), .Sleep });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+        try expect(t.battle.actual.lastMove(.P1).quick_attack);
+
+        // Switching to equal-speed Starmie keeps GB1=Splash (rolls speed tie) vs GB2=QuickAttack
+        try t.log.expected.switched(.{ P1.ident(3), t.expected.p1.get(3) });
+        try expectEqual(Result.Error, try t.update(swtch(3), move(1)));
+        try t.verify();
+    }
+}
+
 test "turn order (complex speed tie)" {
     {
         const fly = comptime metronome(.Fly);
@@ -8854,7 +8932,7 @@ test "Counter glitches" {
             if (showdown) .{
                 HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
             } else .{
-                ~CRIT, MIN_DMG, HIT, TIE_1, ~CRIT, MIN_DMG, HIT, ~CRIT,
+                ~CRIT, MIN_DMG, HIT, TIE_1, ~CRIT, MIN_DMG, HIT,
             }
         // zig fmt: on
         ).init(
@@ -8890,10 +8968,11 @@ test "Counter glitches" {
         // (1/2 on cartridge) * (242/256) * (231/256) * (1/39)
         try t.expectProbability(9317, if (showdown) 425984 else 851968);
 
-        // P1 chooses Fight while asleep -> opponent sees slot 1 (Counter) as wEnemySelectedMove
-        try t.log.expected.cant(.{ P1.ident(2), .Sleep });
-        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
+        // P1 chooses Fight while asleep -> opponent sees slot 1 (Counter) as wEnemySelectedMove.
+        // On cartridge, equal-speed Chanseys already desync in turnOrder (GB2 rolls speed tie).
         if (showdown) {
+            try t.log.expected.cant(.{ P1.ident(2), .Sleep });
+            try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
             try t.log.expected.fail(.{ P2.ident(1), .None });
             try t.log.expected.turn(.{4});
         }
@@ -8901,6 +8980,41 @@ test "Counter glitches" {
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(3)));
         try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
+        try t.verify();
+    }
+    // Faster sleeping switch-in with Counter in slot 1 agrees on turnOrder, desyncs in Counter
+    if (!showdown) {
+        var t = Test(.{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT }).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.Tackle} },
+                .{
+                    .species = .Electrode,
+                    .status = Status.slf(2),
+                    .moves = &.{ .Counter, .Splash },
+                },
+            },
+            &.{.{ .species = .Chansey, .moves = &.{ .Splash, .Tackle, .Counter } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Tackle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 112;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Tackle, P1.ident(2) });
+        t.expected.p1.get(2).hp -= 18;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(2)));
+
+        try t.log.expected.cant(.{ P1.ident(2), .Sleep });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
+        try expectEqual(Result.Error, try t.update(forced, move(3)));
         try t.verify();
     }
     // Horn Drill / Guillotine breaking Substitute can be Countered on cartridge (1 BP, Normal)

@@ -256,9 +256,13 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     /// The move slot index of the last move selected in the battle menu.
     index: if (showdown) u8 else u4 = 0,
     /// Whether the last move executed was counterable.
-    counterable: u1 = 0,
-    /// Whether the opponent perceives the last selected move as Counter.
-    counter: u1 = 0,
+    counterable: bool = false,
+    /// Whether the opponent perceives the last selected move (`wEnemySelectedMove`) as Counter.
+    counter: bool = false,
+    /// Whether the opponent perceives the last selected move (`wEnemySelectedMove`) as Quick
+    /// Attack. Mirrors `counter` for detecting turn-order priority and speed-tie RNG desyncs when
+    /// skipped move selection causes `wPlayerSelectedMove` and `wEnemySelectedMove` to diverge.
+    quick_attack: bool = false,
     /// Whether the player's own move data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten
     /// without being reloaded by `GetCurrentMove` (cleared on move selection in `saveMove` and
     /// move execution in `setCounterable`). Used for two cartridge behaviors:
@@ -268,9 +272,9 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     ///   - Counter desync (`!pkmn.options.mod`): tracks when `wPlayerMove*` is counterable even
     ///     though `last_selected_move` isn't (confusion self-hit, Bide unleash, or a previously
     ///     counterable move preserved across `SKIP_TURN`).
-    overwritten: u1 = 0,
+    overwritten: bool = false,
 
-    _: if (showdown) u5 else u1 = 0,
+    _: if (showdown) u4 else u0 = 0,
 };
 
 /// Bitfield representation of a Generation I & II Pokémon's major status condition.

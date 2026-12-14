@@ -89,7 +89,8 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
         if (c2.type == .Switch) try switchIn(battle, .P2, c2.data, false, options);
     }
 
-    if (try turnOrder(battle, c1, c2, options) == .P1) {
+    const first = (try turnOrder(battle, c1, c2, options)) orelse return .Error;
+    if (first == .P1) {
         if (try doTurn(battle, .P1, c1, s1, .P2, c2, s2, options)) |r| return r;
     } else {
         if (try doTurn(battle, .P2, c2, s2, .P1, c1, s1, options)) |r| return r;
@@ -169,7 +170,7 @@ fn selectMove(
             if (!foe_volatiles.Recharging and !foe_volatiles.Rage) return false;
         }
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-        setCounter(battle, player);
+        setPerceived(battle, player);
         return true;
     }
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
@@ -182,7 +183,7 @@ fn selectMove(
     }
     if (volatiles.Thrashing or volatiles.Charging) {
         if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
-        setCounter(battle, player);
+        setPerceived(battle, player);
         return true;
     }
 
@@ -195,12 +196,12 @@ fn selectMove(
         if (showdown and volatiles.Bide and battle.foe(player).active.volatiles.Binding) {
             skip_turn.* = true;
         }
-        setCounter(battle, player);
+        setPerceived(battle, player);
         return true;
     }
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
-        setCounter(battle, player);
+        setPerceived(battle, player);
         // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
         if (foe_choice.type == .Switch) {
             const last = side.active.move(battle.lastMove(player).index);
@@ -233,41 +234,55 @@ fn selectMove(
     return true;
 }
 
+fn setSelectedMove(battle: anytype, player: Player, id: Move) void {
+    battle.side(player).last_selected_move = id;
+    const last = battle.lastMove(player);
+    last.counter = id == .Counter;
+    if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
+}
+
 fn setSkipTurn(battle: anytype, player: Player) void {
     const side = battle.side(player);
     const last = battle.lastMove(player);
     // Setting CANNOT_MOVE does not touch wPlayerMovePower/wPlayerMoveType; snapshot whether the
     // existing buffer was counterable before clobbering last_selected_move (Counter desync only)
-    if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = 1;
-    side.last_selected_move = .SKIP_TURN;
-    last.counter = 0;
+    if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = true;
+    setSelectedMove(battle, player, .SKIP_TURN);
 }
 
-fn setCounter(battle: anytype, player: Player) void {
-    const index = battle.lastMove(player).index;
-    const id = if (index > 0) battle.side(player).active.moves[index - 1].id else .None;
-    battle.lastMove(player).counter = @intFromBool(id == .Counter);
+fn setPerceived(battle: anytype, player: Player) void {
+    const side = battle.side(player);
+    const last = battle.lastMove(player);
+    // LinkBattleExchangeData sends STRUGGLE / NO_ACTION when wPlayerSelectedMove matches them,
+    // and otherwise sends wPlayerMoveListIndex so the opponent loads wEnemyMonMoves[index - 1].
+    if (side.last_selected_move == .Struggle or side.last_selected_move == .SKIP_TURN) {
+        last.counter = false;
+        if (!pkmn.options.mod) last.quick_attack = false;
+        return;
+    }
+    const index = last.index;
+    const id = if (index > 0) side.active.moves[index - 1].id else .None;
+    last.counter = id == .Counter;
+    if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
 }
 
 fn saveMove(battle: anytype, player: Player, choice: Choice) void {
-    var side = battle.side(player);
+    const side = battle.side(player);
 
     assert(choice.type == .Move);
     if (choice.data == 0) {
-        side.last_selected_move = .Struggle;
-        battle.lastMove(player).counter = 0;
+        setSelectedMove(battle, player, .Struggle);
     } else {
         assert(side.active.volatiles.disable_move != choice.data);
         const move = side.active.move(choice.data);
         // You cannot *select* a move with 0 PP, though a 0 PP move can be used automatically
         assert(move.pp != 0);
 
-        side.last_selected_move = move.id;
+        setSelectedMove(battle, player, move.id);
         battle.lastMove(player).index = @intCast(choice.data);
-        battle.lastMove(player).counter = @intFromBool(move.id == .Counter);
     }
     // MoveSelectionMenu calls GetCurrentMove on the player's device, reloading wPlayerMove*
-    if (!showdown) battle.lastMove(player).overwritten = 0;
+    if (!showdown) battle.lastMove(player).overwritten = false;
 }
 
 fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: anytype) !void {
@@ -308,7 +323,13 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
     try options.log.switched(.{ battle.active(player), incoming });
 }
 
-fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player {
+fn priorityOrder(p1_qa: bool, p1_ctr: bool, p2_qa: bool, p2_ctr: bool) ?Player {
+    if (p1_qa != p2_qa) return if (p1_qa) .P1 else .P2;
+    if (p1_ctr != p2_ctr) return if (p1_ctr) .P2 else .P1;
+    return null;
+}
+
+fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !?Player {
     if (pkmn.options.calc) {
         assert(c1.type != .Pass or c2.type != .Pass);
         if (c1.type == .Pass) return .P2;
@@ -323,18 +344,47 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Player 
         if ((c1.type == .Switch) != (c2.type == .Switch)) {
             return if (c1.type == .Switch) .P1 else .P2;
         }
-        return speedOrder(battle, options);
+        return try speedOrder(battle, options);
     }
 
     const m1 = battle.side(.P1).last_selected_move;
     const m2 = battle.side(.P2).last_selected_move;
-    if ((m1 == .QuickAttack) != (m2 == .QuickAttack)) {
-        return if (m1 == .QuickAttack) .P1 else .P2;
-    } else if ((m1 == .Counter) != (m2 == .Counter)) {
-        return if (m1 == .Counter) .P2 else .P1;
+    if (pkmn.options.mod) {
+        return priorityOrder(
+            m1 == .QuickAttack,
+            m1 == .Counter,
+            m2 == .QuickAttack,
+            m2 == .Counter,
+        ) orelse try speedOrder(battle, options);
     }
 
-    return speedOrder(battle, options);
+    // On cartridge, MainInBattleLoop compares each device's own wPlayerSelectedMove against its
+    // wEnemySelectedMove (which LinkBattleExchangeData / SelectEnemyMove may overwrite from
+    // wPlayerMoveListIndex when move selection is skipped). If the two devices disagree on
+    // whether to roll BattleRandom for a speed tie or on who moves first, the link battle desyncs.
+    const last1 = battle.lastMove(.P1);
+    const last2 = battle.lastMove(.P2);
+    const o1 = priorityOrder(
+        m1 == .QuickAttack,
+        m1 == .Counter,
+        last2.quick_attack,
+        last2.counter,
+    );
+    const o2 = priorityOrder(
+        last1.quick_attack,
+        last1.counter,
+        m2 == .QuickAttack,
+        m2 == .Counter,
+    );
+    if (o1 == o2) return o1 orelse try speedOrder(battle, options);
+
+    const spe1 = battle.side(.P1).active.stats.spe;
+    const spe2 = battle.side(.P2).active.stats.spe;
+    if (spe1 == spe2) return null;
+
+    const faster: Player = if (spe1 > spe2) .P1 else .P2;
+    const first = o1 orelse faster;
+    return if (first == (o2 orelse faster)) first else null;
 }
 
 fn speedOrder(battle: anytype, options: anytype) !Player {
@@ -655,8 +705,8 @@ fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMov
     } else {
         // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both sides without
         // restoring them (which also doubles Rage's BP from 20 to 40 on subsequent Rage turns)
-        battle.lastMove(player).counterable = 1;
-        battle.lastMove(player).overwritten = 1;
+        battle.lastMove(player).counterable = true;
+        battle.lastMove(player).overwritten = true;
     }
 
     return .done;
@@ -703,8 +753,8 @@ fn handleBide(battle: anytype, player: Player, residual: *bool, options: anytype
 
     // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
     if (!showdown) {
-        battle.lastMove(player).counterable = 1;
-        if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+        battle.lastMove(player).counterable = true;
+        if (!pkmn.options.mod) battle.lastMove(player).overwritten = true;
     }
 
     battle.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
@@ -861,7 +911,7 @@ fn isCounterable(move: Move.Data) bool {
 }
 
 fn selectedMoveCounterable(side: *const Side, last: *const data.MoveDetails) bool {
-    if (last.overwritten != 0) return true;
+    if (last.overwritten) return true;
     if (side.last_selected_move == .None or side.last_selected_move == .SKIP_TURN) return false;
     return isCounterable(Move.get(side.last_selected_move));
 }
@@ -872,9 +922,8 @@ fn setCounterable(battle: anytype, player: Player, move: Move.Data, glitch: bool
     // get reloaded and HandleCounterMove actually bases its success/failure off stale information.
     // Counter itself has 1 BP and Fighting type, so its exclusion is tracked separately via
     // lastMove(player).counter (wEnemySelectedMove != COUNTER).
-    const counterable = !glitch and isCounterable(move);
-    battle.lastMove(player).counterable = @intFromBool(counterable);
-    if (!showdown) battle.lastMove(player).overwritten = 0;
+    battle.lastMove(player).counterable = !glitch and isCounterable(move);
+    if (!showdown) battle.lastMove(player).overwritten = false;
 }
 
 fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
@@ -996,7 +1045,7 @@ fn doCartridgeDamage(
         // GLITCH: HandleSelfConfusionDamage overwrites MovePower=40 without restoring it, and
         // subsequent Rage turns skip GetCurrentMove, keeping Rage at 40 BP instead of 20 BP
         var dmg_move = move;
-        if (side.active.volatiles.Rage and battle.lastMove(player).overwritten != 0) {
+        if (side.active.volatiles.Rage and battle.lastMove(player).overwritten) {
             dmg_move.bp = 40;
         }
         if (!calcDamage(battle, player, player.foe(), dmg_move, crit, options)) {
@@ -1484,7 +1533,7 @@ fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
     }
 
     const foe_last = battle.lastMove(player.foe());
-    const used = foe_last.counter == 0 and foe_last.counterable != 0;
+    const used = !foe_last.counter and foe_last.counterable;
 
     if (pkmn.options.mod) {
         if (!used) {
@@ -1561,21 +1610,20 @@ fn mirrorMove(
     residual: *bool,
     options: anytype,
 ) anyerror!?Result {
-    var side = battle.side(player);
+    const side = battle.side(player);
     const foe = battle.foe(player);
 
     // MirrorMoveCopyMove writes wEnemyUsedMove into wPlayerSelectedMove before checking for
     // failure, whereas Pokémon Showdown returns early before updating lastSelectedMove
-    if (!showdown) side.last_selected_move = foe.last_used_move;
+    if (!showdown) setSelectedMove(battle, player, foe.last_used_move);
 
     if (foe.last_used_move == .None or foe.last_used_move == .MirrorMove) {
         try options.log.fail(.{ battle.active(player), .None });
         return null;
     }
 
-    if (showdown) side.last_selected_move = foe.last_used_move;
+    if (showdown) setSelectedMove(battle, player, foe.last_used_move);
     incrementPP(side, player, mslot, options);
-    battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
 
     switch (try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
         .done => return null,
@@ -1592,10 +1640,9 @@ fn metronome(
     residual: *bool,
     options: anytype,
 ) anyerror!?Result {
-    var side = battle.side(player);
+    const side = battle.side(player);
 
-    side.last_selected_move = try Rolls.metronome(battle, player, options);
-    battle.lastMove(player).counter = @intFromBool(side.last_selected_move == .Counter);
+    setSelectedMove(battle, player, try Rolls.metronome(battle, player, options));
     incrementPP(side, player, mslot, options);
 
     switch (try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
