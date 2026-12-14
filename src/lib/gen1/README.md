@@ -648,7 +648,11 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Substitute was broken to know when to nullify a move's effect, only it doesn't get cleared at the
   end of the turn and can result in incorrect behavior on subsequent turns with the moves Mirror
   Move and Metronome that invoke `runMove` (which is where `subFainted` gets cleared) on the user
-  but skips calling it for the eventual true target.
+  but skips calling it for the eventual true target. Pokémon Showdown also ends a multi-hit move
+  whenever any hit breaks a Substitute, whereas on cartridge breaking a Substitute on hit 1 zeroes
+  `MoveEffect` before `TwoToFiveAttacksEffect` (ending the move without rolling hit count) while
+  breaking it on hit 2+ leaves `ATTACKING_MULTIPLE_TIMES` set so remaining hits damage the target
+  directly.
 
 In addition to numerous cases where Pokémon Showdown uses the wrong type of message (e.g. `|-fail`
 vs. `|-miss|` vs. `|-immune|`, e.g. in the case of Leech Seed) which aren't documented here, Pokémon

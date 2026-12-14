@@ -1048,74 +1048,98 @@ describe('Gen 1', () => {
   });
 
   test('Twineedle effect', () => {
-    const proc = SECONDARY(ranged(52, 256) - 1);
-    const no_proc = SECONDARY(proc.value + 1);
-    const battle = startBattle([
-      HIT, CRIT, MAX_DMG,
-      HIT, NO_CRIT, MIN_DMG, no_proc,
-      HIT, NO_CRIT, MIN_DMG, proc,
-      HIT, NO_CRIT, MIN_DMG, proc,
-    ], [
-      {species: 'Beedrill', evs, moves: ['Twineedle']},
-    ], [
-      {species: 'Voltorb', evs, moves: ['Substitute', 'Splash']},
-      {species: 'Weezing', evs, moves: ['Explosion']},
-    ]);
+    {
+      const proc = SECONDARY(ranged(52, 256) - 1);
+      const no_proc = SECONDARY(proc.value + 1);
+      const battle = startBattle([
+        HIT, CRIT, MAX_DMG,
+        HIT, NO_CRIT, MIN_DMG, no_proc,
+        HIT, NO_CRIT, MIN_DMG, proc,
+        HIT, NO_CRIT, MIN_DMG, proc,
+      ], [
+        {species: 'Beedrill', evs, moves: ['Twineedle']},
+      ], [
+        {species: 'Voltorb', evs, moves: ['Substitute', 'Splash']},
+        {species: 'Weezing', evs, moves: ['Explosion']},
+      ]);
 
-    let voltorb = battle.p2.pokemon[0].hp;
-    const weezing = battle.p2.pokemon[1].hp;
+      let voltorb = battle.p2.pokemon[0].hp;
+      const weezing = battle.p2.pokemon[1].hp;
 
-    // Breaking a target's Substitute ends the move
-    battle.makeChoices('move 1', 'move 1');
-    expect(battle.p2.pokemon[0].hp).toBe(voltorb -= 70);
-    expect(battle.p2.pokemon[0].status).toBe('');
+      // Breaking a target's Substitute ends the move
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p2.pokemon[0].hp).toBe(voltorb -= 70);
+      expect(battle.p2.pokemon[0].status).toBe('');
 
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p2.pokemon[0].hp).toBe(voltorb -= (36 * 2));
-    expect(battle.p2.pokemon[0].status).toBe('');
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p2.pokemon[0].hp).toBe(voltorb -= (36 * 2));
+      expect(battle.p2.pokemon[0].status).toBe('');
 
-    // The second hit can poison the target
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p2.pokemon[0].hp).toBe(voltorb - (36 * 2));
-    expect(battle.p2.pokemon[0].status).toBe('psn');
+      // The second hit can poison the target
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p2.pokemon[0].hp).toBe(voltorb - (36 * 2));
+      expect(battle.p2.pokemon[0].status).toBe('psn');
 
-    // Poison types cannot be poisoned
-    battle.makeChoices('move 1', 'switch 2');
-    expect(battle.p2.pokemon[0].hp).toBe(weezing - (45 * 2));
-    expect(battle.p2.pokemon[0].status).toBe('');
+      // Poison types cannot be poisoned
+      battle.makeChoices('move 1', 'switch 2');
+      expect(battle.p2.pokemon[0].hp).toBe(weezing - (45 * 2));
+      expect(battle.p2.pokemon[0].status).toBe('');
 
-    verify(battle, [
-      '|move|p2a: Voltorb|Substitute|p2a: Voltorb',
-      '|-start|p2a: Voltorb|Substitute',
-      '|-damage|p2a: Voltorb|213/283',
-      '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
-      '|-crit|p2a: Voltorb',
-      '|-end|p2a: Voltorb|Substitute',
-      '|-hitcount|p2a: Voltorb|1',
-      '|turn|2',
-      '|move|p2a: Voltorb|Splash|p2a: Voltorb',
-      '|-nothing',
-      '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
-      '|-damage|p2a: Voltorb|177/283',
-      '|-damage|p2a: Voltorb|141/283',
-      '|-hitcount|p2a: Voltorb|2',
-      '|turn|3',
-      '|move|p2a: Voltorb|Splash|p2a: Voltorb',
-      '|-nothing',
-      '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
-      '|-damage|p2a: Voltorb|105/283',
-      '|-damage|p2a: Voltorb|69/283',
-      '|-status|p2a: Voltorb|psn',
-      '|-hitcount|p2a: Voltorb|2',
-      '|turn|4',
-      '|switch|p2a: Weezing|Weezing|333/333',
-      '|move|p1a: Beedrill|Twineedle|p2a: Weezing',
-      '|-supereffective|p2a: Weezing',
-      '|-damage|p2a: Weezing|288/333',
-      '|-damage|p2a: Weezing|243/333',
-      '|-hitcount|p2a: Weezing|2',
-      '|turn|5',
-    ]);
+      verify(battle, [
+        '|move|p2a: Voltorb|Substitute|p2a: Voltorb',
+        '|-start|p2a: Voltorb|Substitute',
+        '|-damage|p2a: Voltorb|213/283',
+        '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
+        '|-crit|p2a: Voltorb',
+        '|-end|p2a: Voltorb|Substitute',
+        '|-hitcount|p2a: Voltorb|1',
+        '|turn|2',
+        '|move|p2a: Voltorb|Splash|p2a: Voltorb',
+        '|-nothing',
+        '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
+        '|-damage|p2a: Voltorb|177/283',
+        '|-damage|p2a: Voltorb|141/283',
+        '|-hitcount|p2a: Voltorb|2',
+        '|turn|3',
+        '|move|p2a: Voltorb|Splash|p2a: Voltorb',
+        '|-nothing',
+        '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
+        '|-damage|p2a: Voltorb|105/283',
+        '|-damage|p2a: Voltorb|69/283',
+        '|-status|p2a: Voltorb|psn',
+        '|-hitcount|p2a: Voltorb|2',
+        '|turn|4',
+        '|switch|p2a: Weezing|Weezing|333/333',
+        '|move|p1a: Beedrill|Twineedle|p2a: Weezing',
+        '|-supereffective|p2a: Weezing',
+        '|-damage|p2a: Weezing|288/333',
+        '|-damage|p2a: Weezing|243/333',
+        '|-hitcount|p2a: Weezing|2',
+        '|turn|5',
+      ]);
+    }
+    // Breaking Substitute on hit 2 still zeroes MoveEffect, skipping the poison roll
+    {
+      const battle = startBattle([HIT, NO_CRIT, MIN_DMG], [
+        {species: 'Beedrill', evs, moves: ['Twineedle']},
+      ], [
+        {species: 'Voltorb', evs, moves: ['Substitute']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p2.pokemon[0].status).toBe('');
+
+      verify(battle, [
+        '|move|p2a: Voltorb|Substitute|p2a: Voltorb',
+        '|-start|p2a: Voltorb|Substitute',
+        '|-damage|p2a: Voltorb|213/283',
+        '|move|p1a: Beedrill|Twineedle|p2a: Voltorb',
+        '|-activate|p2a: Voltorb|Substitute|[damage]',
+        '|-end|p2a: Voltorb|Substitute',
+        '|-hitcount|p2a: Voltorb|2',
+        '|turn|2',
+      ]);
+    }
   });
 
   test('Poison effect', () => {

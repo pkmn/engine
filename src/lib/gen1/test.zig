@@ -1417,51 +1417,83 @@ test "FocusEnergy effect" {
 // Move.{DoubleSlap,CometPunch,FuryAttack,PinMissile,SpikeCannon,Barrage,FurySwipes}
 test "MultiHit effect" {
     // Hits two to five times. Has a 3/8 chance to hit two or three times, and a 1/8 chance to hit
-    // four or five times. Damage is calculated once for the first hit and used for every hit. If
-    // one of the hits breaks the target's substitute, the move ends.
-    const hit3 = if (showdown) 0x60000000 else 1;
-    const hit5 = MAX;
+    // four or five times. Damage is calculated once for the first hit and used for every hit. On
+    // cartridge, breaking Substitute on hit 1 skips TwoToFiveAttacksEffect (ending after 1 hit
+    // without rolling hit count), while breaking it on hit 2+ finishes the remaining hits directly
+    // against the target (Pokémon Showdown stops the move on any Substitute break).
+    {
+        const hit3 = if (showdown) 0x60000000 else 1;
+        const hit5 = MAX;
 
-    var t = Test(if (showdown)
-        .{ HIT, hit3, ~CRIT, MAX_DMG, HIT, hit5, ~CRIT, MAX_DMG }
-    else
-        .{ ~CRIT, MAX_DMG, HIT, hit3, ~CRIT, MAX_DMG, HIT, hit5, hit5 }).init(
-        &.{.{ .species = .Kangaskhan, .moves = &.{.CometPunch} }},
-        &.{.{ .species = .Slowpoke, .moves = &.{ .Substitute, .Splash } }},
-    );
-    defer t.deinit();
+        var t = Test(if (showdown)
+            .{ HIT, hit3, ~CRIT, MAX_DMG, HIT, hit5, ~CRIT, MAX_DMG }
+        else
+            .{ ~CRIT, MAX_DMG, HIT, hit3, ~CRIT, MAX_DMG, HIT, hit5, hit5 }).init(
+            &.{.{ .species = .Kangaskhan, .moves = &.{.CometPunch} }},
+            &.{.{ .species = .Slowpoke, .moves = &.{ .Substitute, .Splash } }},
+        );
+        defer t.deinit();
 
-    try t.log.expected.move(.{ P1.ident(1), Move.CometPunch, P2.ident(1) });
-    t.expected.p2.get(1).hp -= 31;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    t.expected.p2.get(1).hp -= 31;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    t.expected.p2.get(1).hp -= 31;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.hitcount(.{ P2.ident(1), 3 });
-    try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Substitute });
-    t.expected.p2.get(1).hp -= 95;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.turn(.{2});
+        try t.log.expected.move(.{ P1.ident(1), Move.CometPunch, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 31;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p2.get(1).hp -= 31;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p2.get(1).hp -= 31;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.hitcount(.{ P2.ident(1), 3 });
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 95;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.turn(.{2});
 
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(5697, 851968); // (216/256) * (211/256) * (1/39) * (3/8)
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(5697, 851968); // (216/256) * (211/256) * (1/39) * (3/8)
 
-    try t.log.expected.move(.{ P1.ident(1), Move.CometPunch, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Substitute });
-    try t.log.expected.activate(.{ P2.ident(1), .Substitute });
-    try t.log.expected.activate(.{ P2.ident(1), .Substitute });
-    try t.log.expected.end(.{ P2.ident(1), .Substitute });
-    try t.log.expected.hitcount(.{ P2.ident(1), 4 });
-    try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Splash });
-    try t.log.expected.turn(.{3});
+        try t.log.expected.move(.{ P1.ident(1), Move.CometPunch, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Substitute });
+        try t.log.expected.activate(.{ P2.ident(1), .Substitute });
+        try t.log.expected.activate(.{ P2.ident(1), .Substitute });
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        if (showdown) {
+            try t.log.expected.hitcount(.{ P2.ident(1), 4 });
+        } else {
+            t.expected.p2.get(1).hp -= 31;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.hitcount(.{ P2.ident(1), 5 });
+        }
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{3});
 
-    // Breaking a target's Substitute ends the move
-    try expectEqual(Result.Default, try t.update(move(1), move(2)));
-    try t.expectProbability(1899, 851968); // (216/256) * (211/256) * (1/39) * (1/8)
-    try t.verify();
+        // Breaking Substitute on hit 4 ends the move on Showdown, but hit 5 lands on cart
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        try t.expectProbability(1899, 851968); // (216/256) * (211/256) * (1/39) * (1/8)
+        try t.verify();
+    }
+    // Breaking Substitute on hit 1 skips TwoToFiveAttacksEffect (no hit-count RNG roll or hitcount)
+    if (!showdown) {
+        var t = Test(.{ CRIT, MAX_DMG, HIT }).init(
+            &.{.{ .species = .Kangaskhan, .moves = &.{.CometPunch} }},
+            &.{.{ .species = .Diglett, .moves = &.{ .Substitute, .Splash } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 55;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.CometPunch, P2.ident(1) });
+        try t.log.expected.crit(.{P2.ident(1)});
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // No 3/8 or 1/8 factor: (45/256) * (1/39) * (216/256)
+        try t.expectProbability(405, 106496);
+        try t.verify();
+    }
 }
 
 // Move.{DoubleKick,Bonemerang}
@@ -1494,7 +1526,7 @@ test "DoubleHit effect" {
 
     try t.log.expected.move(.{ P1.ident(1), Move.Bonemerang, P2.ident(1) });
     try t.log.expected.end(.{ P2.ident(1), .Substitute });
-    try t.log.expected.hitcount(.{ P2.ident(1), 1 });
+    if (showdown) try t.log.expected.hitcount(.{ P2.ident(1), 1 });
     try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
     try t.log.expected.activate(.{ P2.ident(1), .Splash });
     try t.log.expected.turn(.{3});
@@ -1509,95 +1541,121 @@ test "DoubleHit effect" {
 test "Twineedle effect" {
     // Hits twice, with the second hit having a 20% chance to poison the target. If the first hit
     // breaks the target's substitute, the move ends.
-    const PROC = comptime ranged(52, 256) - 1;
-    const NO_PROC = PROC + 1;
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            HIT, CRIT, MAX_DMG,
-            HIT, ~CRIT, MIN_DMG, NO_PROC,
-            HIT, ~CRIT, MIN_DMG, PROC,
-            HIT, ~CRIT, MIN_DMG, PROC,
-        } else .{
-            CRIT, MAX_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, NO_PROC,
-            ~CRIT, MIN_DMG, HIT, PROC,
-            ~CRIT, MIN_DMG, HIT,
+    {
+        const PROC = comptime ranged(52, 256) - 1;
+        const NO_PROC = PROC + 1;
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, CRIT, MAX_DMG,
+                HIT, ~CRIT, MIN_DMG, NO_PROC,
+                HIT, ~CRIT, MIN_DMG, PROC,
+                HIT, ~CRIT, MIN_DMG, PROC,
+            } else .{
+                CRIT, MAX_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT, NO_PROC,
+                ~CRIT, MIN_DMG, HIT, PROC,
+                ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Beedrill, .moves = &.{.Twineedle} }},
+            &.{
+                .{ .species = .Voltorb, .moves = &.{ .Substitute, .Splash } },
+                .{ .species = .Weezing, .moves = &.{.Explosion} },
+            },
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 70;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
+        try t.log.expected.crit(.{P2.ident(1)});
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        if (showdown) try t.log.expected.hitcount(.{ P2.ident(1), 1 });
+        try t.log.expected.turn(.{2});
+
+        // Breaking a target's Substitute ends the move
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(3145, 851968); // (255/256) * (37/256) * (1/39)
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 36;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p2.get(1).hp -= 36;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.hitcount(.{ P2.ident(1), 2 });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        // (255/256) * (219/256) * (1/39) * (204/256)
+        try t.expectProbability(949365, 54525952);
+        try expectEqual(t.expected.p2.get(1).status, t.actual.p2.get(1).status);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 36;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p2.get(1).hp -= 36;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        t.expected.p2.get(1).status = Status.init(.PSN);
+        if (showdown) {
+            try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
+            try t.log.expected.hitcount(.{ P2.ident(1), 2 });
+        } else {
+            try t.log.expected.hitcount(.{ P2.ident(1), 2 });
+            try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
         }
-    // zig fmt: on
-    ).init(
-        &.{.{ .species = .Beedrill, .moves = &.{.Twineedle} }},
-        &.{
-            .{ .species = .Voltorb, .moves = &.{ .Substitute, .Splash } },
-            .{ .species = .Weezing, .moves = &.{.Explosion} },
-        },
-    );
-    defer t.deinit();
+        try t.log.expected.turn(.{4});
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Substitute });
-    t.expected.p2.get(1).hp -= 70;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
-    try t.log.expected.crit(.{P2.ident(1)});
-    try t.log.expected.end(.{ P2.ident(1), .Substitute });
-    try t.log.expected.hitcount(.{ P2.ident(1), 1 });
-    try t.log.expected.turn(.{2});
+        // The second hit can always poison the target
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        // (255/256) * (219/256) * (1/39) * (52/256)
+        try t.expectProbability(18615, 4194304);
+        try expectEqual(t.expected.p2.get(1).status, t.actual.p2.get(1).status);
 
-    // Breaking a target's Substitute ends the move
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(3145, 851968); // (255/256) * (37/256) * (1/39)
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(2) });
+        try t.log.expected.supereffective(.{P2.ident(2)});
+        t.expected.p2.get(2).hp -= 45;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
+        t.expected.p2.get(2).hp -= 45;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
+        try t.log.expected.hitcount(.{ P2.ident(2), 2 });
+        try t.log.expected.turn(.{5});
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Splash });
-    try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
-    t.expected.p2.get(1).hp -= 36;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    t.expected.p2.get(1).hp -= 36;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.hitcount(.{ P2.ident(1), 2 });
-    try t.log.expected.turn(.{3});
-
-    try expectEqual(Result.Default, try t.update(move(1), move(2)));
-    try t.expectProbability(949365, 54525952); // (255/256) * (219/256) * (1/39) * (204/256)
-    try expectEqual(t.expected.p2.get(1).status, t.actual.p2.get(1).status);
-
-    try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Splash });
-    try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
-    t.expected.p2.get(1).hp -= 36;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    t.expected.p2.get(1).hp -= 36;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    t.expected.p2.get(1).status = Status.init(.PSN);
-    if (showdown) {
-        try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
-        try t.log.expected.hitcount(.{ P2.ident(1), 2 });
-    } else {
-        try t.log.expected.hitcount(.{ P2.ident(1), 2 });
-        try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
+        // Poison types cannot be poisoned
+        try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
+        try t.expectProbability(18615, 851968); // (255/256) * (219/256) * (1/39)
+        try t.verify();
     }
-    try t.log.expected.turn(.{4});
+    // Breaking Substitute on hit 2 still zeroes MoveEffect, skipping the poison roll
+    {
+        var t = Test(if (showdown) .{ HIT, ~CRIT, MIN_DMG } else .{ ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{ .species = .Beedrill, .moves = &.{.Twineedle} }},
+            &.{.{ .species = .Voltorb, .moves = &.{.Substitute} }},
+        );
+        defer t.deinit();
 
-    // The second hit can always poison the target
-    try expectEqual(Result.Default, try t.update(move(1), move(2)));
-    try t.expectProbability(18615, 4194304); // (255/256) * (219/256) * (1/39) * (52/256)
-    try expectEqual(t.expected.p2.get(1).status, t.actual.p2.get(1).status);
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 70;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Substitute });
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.hitcount(.{ P2.ident(1), 2 });
+        try t.log.expected.turn(.{2});
 
-    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
-    try t.log.expected.move(.{ P1.ident(1), Move.Twineedle, P2.ident(2) });
-    try t.log.expected.supereffective(.{P2.ident(2)});
-    t.expected.p2.get(2).hp -= 45;
-    try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
-    t.expected.p2.get(2).hp -= 45;
-    try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), .None });
-    try t.log.expected.hitcount(.{ P2.ident(2), 2 });
-    try t.log.expected.turn(.{5});
-
-    // Poison types cannot be poisoned
-    try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
-    try t.expectProbability(18615, 851968); // (255/256) * (219/256) * (1/39)
-    try t.verify();
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(18615, 851968); // (255/256) * (219/256) * (1/39)
+        try t.verify();
+    }
 }
 
 // Move.Toxic
@@ -12100,13 +12158,6 @@ test "transitions" {
     if (!pkmn.options.calc or !pkmn.options.chance) return error.SkipZigTest;
 
     const seed = std.testing.random_seed;
-    var battle = Battle.init(
-        seed,
-        &.{.{ .species = .Charmander, .hp = 5, .level = 5, .stats = .{}, .moves = &.{.Scratch} }},
-        &.{.{ .species = .Squirtle, .hp = 4, .level = 5, .stats = .{}, .moves = &.{.Tackle} }},
-    );
-    try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
-
     const allocator = std.testing.allocator;
 
     var discarding: std.Io.Writer.Discarding = .init(&.{});
@@ -12114,14 +12165,33 @@ test "transitions" {
     // DEBUG
     // var stderr = std.Io.File.stderr().writer(std.testing.io, &.{});
     // const writer = &stderr.interface;
-    _ = try calc.transitions(battle, move(1), move(1), allocator, null, drop, .{
-        .durations = Durations{},
-        .seed = seed,
-        .cap = true,
-    });
-
+    {
+        var battle = Battle.init(
+            seed,
+            &.{.{
+                .species = .Charmander,
+                .hp = 5,
+                .level = 5,
+                .stats = .{},
+                .moves = &.{.Scratch},
+            }},
+            &.{.{
+                .species = .Squirtle,
+                .hp = 4,
+                .level = 5,
+                .stats = .{},
+                .moves = &.{.Tackle},
+            }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        _ = try calc.transitions(battle, move(1), move(1), allocator, null, drop, .{
+            .durations = Durations{},
+            .seed = seed,
+            .cap = true,
+        });
+    }
     if (!pkmn.options.miss) {
-        var tie = Battle.init(
+        var battle = Battle.init(
             seed,
             &.{.{
                 .species = .Charmander,
@@ -12138,8 +12208,25 @@ test "transitions" {
                 .moves = &.{.SandAttack},
             }},
         );
-        try expectEqual(Result.Default, try tie.update(.{}, .{}, &data.NULL));
-        _ = try calc.transitions(tie, move(1), move(1), allocator, null, drop, .{
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        _ = try calc.transitions(battle, move(1), move(1), allocator, null, drop, .{
+            .durations = Durations{},
+            .seed = seed,
+            .cap = true,
+        });
+    }
+    // Multi-hit vs Substitute where high rolls break on hit 1 (skipping multi_hit) while low rolls
+    // break on hit 2+ and damage or KO the target directly
+    {
+        var battle = Battle.init(
+            seed,
+            &.{.{ .species = .Kangaskhan, .moves = &.{.CometPunch} }},
+            &.{.{ .species = .Diglett, .hp = 40, .moves = &.{.Splash} }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        battle.side(.P2).active.volatiles.Substitute = true;
+        battle.side(.P2).active.volatiles.substitute = 43;
+        _ = try calc.transitions(battle, move(1), move(1), allocator, null, drop, .{
             .durations = Durations{},
             .seed = seed,
             .cap = true,

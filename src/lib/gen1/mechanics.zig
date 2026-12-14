@@ -412,6 +412,9 @@ fn doTurn(
         // Pokémon Showdown defers voluntary switches to doTurn rather than before turnOrder
         if (showdown) try switchIn(battle, player, player_choice.data, false, options);
     } else {
+        // A cartridge multi-hit move breaking Substitute on hit 2+ and KOing on hit 3+ does not
+        // saturate higher rolls (a higher roll can break Substitute on hit 1 and leave foe alive)
+        const foe_sub = !showdown and battle.side(foe_player).active.volatiles.Substitute;
         if (try executeMove(
             battle,
             player,
@@ -420,7 +423,7 @@ fn doTurn(
             &residual,
             options,
         )) |r| return r;
-        if (try checkFaint(battle, foe_player, true, options)) |r| return r;
+        if (try checkFaint(battle, foe_player, !foe_sub, options)) |r| return r;
     }
     if (residual) try handleResidual(battle, player, options);
     if (try checkFaint(battle, player, false, options)) |r| return r;
@@ -432,6 +435,7 @@ fn doTurn(
     if (foe_choice.type == .Switch) {
         if (showdown) try switchIn(battle, foe_player, foe_choice.data, false, options);
     } else if (!calc) {
+        const player_sub = !showdown and battle.side(player).active.volatiles.Substitute;
         if (try executeMove(
             battle,
             foe_player,
@@ -440,7 +444,7 @@ fn doTurn(
             &residual,
             options,
         )) |r| return r;
-        if (try checkFaint(battle, player, true, options)) |r| return r;
+        if (try checkFaint(battle, player, !player_sub, options)) |r| return r;
     }
     if (residual) try handleResidual(battle, foe_player, options);
     if (try checkFaint(battle, foe_player, false, options)) |r| return r;
@@ -1094,23 +1098,16 @@ fn doCartridgeDamage(
     assert(battle.last_damage > 0);
     assert(effectiveness != 0);
 
-    // On the cartridge MultiHit doesn't get set up until after damage has been applied for the
-    // first time but its more convenient and efficient to set it up here (Pokémon Showdown sets
-    // it up above before damage calculation)
-    const hits: u4 = if (move.effect.isMulti()) blk: {
-        try Effects.multiHit(battle, player, move, options);
-        break :blk side.active.volatiles.attacks;
-    } else 1;
-
-    const nullified = try applyHits(battle, player, move, crit, effectiveness, hits, options);
+    const nullified = try applyHits(battle, player, move, crit, effectiveness, options);
 
     // Substitute being broken nullifies the move's effect completely so even
     // if an effect was intended to "always happen" it will still get skipped
     if (nullified) return null;
 
-    // On the cartridge, "always happen" effect handlers are called in the applyDamage loop above,
-    // but this is only done to setup the MultiHit looping in the first place. Moving the MultiHit
-    // setup before the loop means we can avoid having to waste time doing no-op handler searches
+    // On the cartridge, AlwaysHappenSideEffects runs inside the hit loop after each hit (before
+    // checking faint). Multi-hit setup runs inside applyHits so hit-1 Substitute breaks skip it
+    // while later breaks complete the remaining hits; all other AlwaysHappenSideEffects only occur
+    // on single-hit moves and run here.
     if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, options);
 
     if (foe.stored().hp == 0) return null;
@@ -1182,10 +1179,8 @@ fn doShowdownDamage(
         return null;
     }
 
-    const hits: u4 = if (move.effect.isMulti()) blk: {
-        try Effects.multiHit(battle, player, move, options);
-        break :blk side.active.volatiles.attacks;
-    } else 1;
+    // Pokémon Showdown rolls multi-hit count before critical hit and damage calculation
+    if (move.effect.isMulti()) try Effects.multiHit(battle, player, move, options);
 
     const crit = move.effect != .OHKO and try checkCriticalHit(battle, player, move, options);
 
@@ -1201,7 +1196,7 @@ fn doShowdownDamage(
         try randomizeDamage(battle, player, options);
     }
 
-    const nullified = try applyHits(battle, player, move, crit, effectiveness, hits, options);
+    const nullified = try applyHits(battle, player, move, crit, effectiveness, options);
 
     // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
     if (move.effect == .Binding) try Effects.binding(battle, player, options);
@@ -1245,7 +1240,6 @@ fn applyHits(
     move: Move.Data,
     crit: bool,
     effectiveness: u16,
-    hits: u4,
     options: anytype,
 ) !bool {
     var log = options.log;
@@ -1256,6 +1250,11 @@ fn applyHits(
     // Pokémon Showdown only builds Rage for Disable/Explosion (hit/miss) when attacking into a sub
     const sub = showdown and foe.active.volatiles.Substitute;
 
+    assert(showdown or !side.active.volatiles.MultiHit);
+    var hits: usize = if (showdown and side.active.volatiles.MultiHit)
+        side.active.volatiles.attacks
+    else
+        1;
     var nullified = false;
     var hit: usize = 0;
     while (hit < hits) {
@@ -1267,20 +1266,31 @@ fn applyHits(
                 try log.resisted(.{foe_ident});
             }
         }
-        nullified = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        const broke = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        nullified = nullified or broke;
         if (hit == 0 and move.effect == .OHKO) try log.ohko(.{});
         hit += 1;
+
+        // On cartridge, TwoToFiveAttacksEffect runs in AlwaysHappenSideEffects after hit 1
+        // (before checking faint), so breaking Substitute on hit 1 zeroes MoveEffect and skips it
+        // while breaking on hit 2+ leaves MultiHit set. Showdown sets MultiHit up before damage.
+        if (!showdown and hit == 1 and !broke and move.effect.isMulti()) {
+            try Effects.multiHit(battle, player, move, options);
+            hits = side.active.volatiles.attacks;
+        }
+
         if (foe.stored().hp == 0) break;
         if (!showdown or move.effect == .Explode or (move.effect.isMulti() and !sub)) {
             try buildRage(battle, player.foe(), options);
         }
-        // If the substitute breaks during a multi-hit attack, the attack ends
-        if (nullified) break;
+        // Pokémon Showdown ends a multi-hit attack whenever any hit breaks the target's substitute
+        if (showdown and broke) break;
     }
 
     if (side.active.volatiles.MultiHit) {
         side.active.volatiles.MultiHit = false;
-        assert(nullified or foe.stored().hp == 0 or side.active.volatiles.attacks - hit == 0);
+        assert((showdown and nullified) or foe.stored().hp == 0 or
+            side.active.volatiles.attacks == hit);
         side.active.volatiles.attacks = 0;
         // Pokémon Showdown incorrectly emits |-status| before |-hitcount| for Twineedle
         if (showdown and move.effect == .Twineedle and !nullified and foe.stored().hp > 0) {
@@ -1585,7 +1595,11 @@ fn applyDamage(
             subbed.active.volatiles.Substitute = false;
             // battle.last_damage is not updated with the amount of HP the Substitute had
             try options.log.end(.{ battle.active(sub_player), .Substitute });
-            if (reason != .Confusion) options.calc.capped(sub_player);
+            if (reason != .Confusion and
+                (showdown or !battle.foe(target_player).active.volatiles.MultiHit))
+            {
+                options.calc.capped(sub_player);
+            }
             return true;
         } else {
             // Safe to truncate since less than subbed.volatiles.substitute which is a u8
