@@ -480,38 +480,28 @@ fn executeMove(
     var mslot: u4 = @intCast(choice.data);
     var auto = showdown;
 
-    // GLITCH: Freeze top move selection desync & PP underflow shenanigans
-    if (mslot == 0 and (pkmn.options.mod or side.last_selected_move != .None) and
-        side.last_selected_move != .Struggle)
-    {
+    // When move selection was skipped (choice.data == 0, not Struggle), cartridge uses
+    // wPlayerMoveListIndex (lastMove.index) for DecrementPP and sends it in LinkBattleExchangeData
+    // so the opponent loads wEnemyMonMoves[index - 1] into wEnemySelectedMove, whereas the local
+    // device keeps wPlayerSelectedMove (last_selected_move).
+    if (mslot == 0 and side.last_selected_move != .Struggle) {
         // choice.data == 0 only happens with Struggle on Pokémon Showdown
         assert(!showdown);
         mslot = @intCast(battle.lastMove(player).index);
-        const stored = side.stored();
-        // GLITCH: Struggle bypass PP underflow via Hyper Beam / Trapping-switch auto selection
-        auto = pkmn.options.mod or isForced(&side.active) or
-            side.active.volatiles.Binding or side.active.volatiles.Bide or
-            side.last_selected_move == .HyperBeam or
-            Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP);
-        // If it wasn't Hyper Beam or the continuation of a move effect then we must have either
-        // been Binding before the foe switched or just thawed/woken up. In link battles
-        // LinkBattleExchangeData sends wPlayerMoveListIndex (mslot) so the opponent executes
-        // wEnemyMonMoves[mslot - 1], which desyncs unless it matches our last_selected_move.
-        if (!auto) {
-            if (side.active.move(mslot).id != side.last_selected_move) {
-                return .Error;
-            } else {
-                auto = true;
-            }
-        }
+        auto = true;
     } else if (showdown and side.last_selected_move != .Struggle) {
         // Pokémon Showdown tracks the last selected move slot separately from the choice index
         mslot = @intCast(battle.lastMove(player).index);
     }
 
+    const perceived = if (!showdown and auto)
+        side.active.move(mslot).id
+    else
+        side.last_selected_move;
+
     var skip_can = false;
     var skip_pp = false;
-    switch (try beforeMove(battle, player, skip, residual, options)) {
+    switch (try beforeMove(battle, player, perceived, skip, residual, options)) {
         .done => return null,
         .skip_can => skip_can = true,
         .skip_pp => skip_pp = true,
@@ -520,6 +510,14 @@ fn executeMove(
     }
 
     if (!skip_can) {
+        // On cartridge, ExecutePlayerMove calls GetCurrentMove (reading wPlayerSelectedMove) while
+        // ExecuteEnemyMove skips GetCurrentMove when CHARGING_UP and otherwise reads
+        // wEnemySelectedMove (perceived). Rage continuations (skip_pp) also skip GetCurrentMove.
+        if (!pkmn.options.mod and !skip_pp and !side.active.volatiles.Charging and
+            perceived != side.last_selected_move)
+        {
+            return .Error;
+        }
         switch (try canMove(battle, player, mslot, auto, skip_pp, .None, residual, options)) {
             .done => return null,
             .ok => {},
@@ -535,6 +533,7 @@ const BeforeMove = enum { done, skip_can, skip_pp, ok, err };
 fn beforeMove(
     battle: anytype,
     player: Player,
+    perceived: Move,
     skip: bool,
     residual: *bool,
     options: anytype,
@@ -574,18 +573,17 @@ fn beforeMove(
 
     if (volatiles.disable_duration > 0) try handleDisable(side, player, ident, options);
     // Pokémon Showdown's disable condition has a single onBeforeMove handler
-    if (showdown and try disabled(side, ident, options)) return .done;
-
-    // This can only happen if a Pokémon started the battle frozen/sleeping and was thawed/woken
-    // before the side had selected a move - on raw cartridge this leads to a desync, whereas
-    // under Desync Clause Mod (acting player's POV) Glitch Move 0x00 is executed
-    if (!pkmn.options.mod and side.last_selected_move == .None) return .err;
+    if (showdown) {
+        if (try disabled(side, side.last_selected_move, ident, options)) |r| return r;
+    }
 
     if (volatiles.Confusion) {
         const result = try handleConfusion(battle, player, options);
         if (result != .ok) return result;
     }
-    if (!showdown and try disabled(side, ident, options)) return .done;
+    if (!showdown) {
+        if (try disabled(side, perceived, ident, options)) |r| return r;
+    }
 
     if (Status.is(stored.status, .PAR) and try Rolls.paralyzed(battle, player, options)) {
         clearInterrupted(volatiles, player, options);
@@ -1978,20 +1976,26 @@ fn checkEBC(battle: anytype) bool {
     return true;
 }
 
-fn disabled(side: *Side, ident: ID, options: anytype) !bool {
+fn disabled(side: *Side, perceived: Move, ident: ID, options: anytype) !?BeforeMove {
     if (side.active.disabled != .None) {
         assert(side.active.volatiles.disable_move != 0);
         const last = if (showdown and side.active.volatiles.Bide)
             .Bide
         else
             side.last_selected_move;
-        if (side.active.disabled == last) {
+        const local = side.active.disabled == last;
+        const remote = side.active.disabled == perceived;
+        // On cartridge, CheckPlayerStatusConditions / CheckEnemyStatusConditions compare
+        // DisabledMoveNumber against wPlayerSelectedMove on the local device and
+        // wEnemySelectedMove (perceived) on the opponent's device
+        if (!pkmn.options.mod and local != remote) return .err;
+        if (local) {
             side.active.volatiles.Charging = false;
             try options.log.cant(.{ ident, .Disable, last });
-            return true;
+            return .done;
         }
     }
-    return false;
+    return null;
 }
 
 fn buildRage(battle: anytype, who: Player, options: anytype) !void {

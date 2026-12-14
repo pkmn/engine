@@ -3222,6 +3222,35 @@ describe('Gen 1', () => {
         '|turn|3',
       ]);
     }
+    // Disabling Metronome while locked into Rage continues on Showdown (desyncs on cartridge)
+    {
+      const b = startBattle([
+        METRONOME('Rage'), HIT, NO_CRIT, MIN_DMG,
+        HIT, DISABLE_MOVE(2, 2), DISABLE_DURATION(5), HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Caterpie', evs, moves: ['Splash', 'Metronome']},
+      ], [
+        {species: 'Golduck', evs, moves: ['Splash', 'Disable']},
+      ]);
+
+      b.makeChoices('move 2', 'move 1');
+      b.makeChoices('move 1', 'move 2');
+
+      verify(b, [
+        '|move|p2a: Golduck|Splash|p2a: Golduck',
+        '|-nothing',
+        '|move|p1a: Caterpie|Metronome|p1a: Caterpie',
+        '|move|p1a: Caterpie|Rage|p2a: Golduck|[from] move: Metronome',
+        '|-damage|p2a: Golduck|353/363',
+        '|turn|2',
+        '|move|p2a: Golduck|Disable|p1a: Caterpie',
+        '|-start|p1a: Caterpie|Disable|Metronome',
+        '|-boost|p1a: Caterpie|atk|1|[from] Rage',
+        '|move|p1a: Caterpie|Rage|p2a: Golduck|[from] move: Rage',
+        '|-damage|p2a: Golduck|339/363',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('Mist effect', () => {
@@ -6966,6 +6995,39 @@ describe('Gen 1', () => {
         '|move|p1a: Fearow|Mirror Move|p1a: Fearow',
         '|move|p1a: Fearow|Flamethrower|p2a: Mew|[from] move: Mirror Move',
         '|-damage|p2a: Mew|352/403',
+        '|turn|3',
+      ]);
+    }
+    // Thawed mon hurting itself in Confusion stops before GetCurrentMove (no Glitch Move / desync)
+    {
+      const b = startBattle([
+        HIT, CFZ(5),
+        HIT, NO_CRIT, MIN_DMG, NO_BRN, CFZ_CANT,
+      ], [
+        {species: 'Slowbro', evs, moves: ['Psychic']},
+      ], [
+        {species: 'Mew', evs, moves: ['Confuse Ray', 'Ember']},
+      ], battle2 => {
+        battle2.p1.pokemon[0].status = 'frz' as any;
+      });
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 1', 'move 2');
+
+      verify(b, [
+        '|switch|p1a: Slowbro|Slowbro|393/393 frz',
+        '|switch|p2a: Mew|Mew|403/403',
+        '|turn|1',
+        '|move|p2a: Mew|Confuse Ray|p1a: Slowbro',
+        '|-start|p1a: Slowbro|confusion',
+        '|cant|p1a: Slowbro|frz',
+        '|turn|2',
+        '|move|p2a: Mew|Ember|p1a: Slowbro',
+        '|-resisted|p1a: Slowbro',
+        '|-damage|p1a: Slowbro|376/393 frz',
+        '|-curestatus|p1a: Slowbro|frz|[msg]',
+        '|-activate|p1a: Slowbro|confusion',
+        '|-damage|p1a: Slowbro|348/393|[from] confusion',
         '|turn|3',
       ]);
     }

@@ -4516,6 +4516,50 @@ test "Disable effect" {
 
         try t2.verify();
     }
+    // Disabling Metronome while locked into Rage desyncs on cartridge (local SelectedMove is Rage
+    // while opponent's wEnemySelectedMove is Metronome)
+    {
+        const rage = comptime metronome(.Rage);
+        const DISABLE_MOVE_2 = if (showdown) MAX else 1;
+        const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
+        // zig fmt: off
+        var t2 = Test(
+            if (showdown) .{
+                rage, HIT, ~CRIT, MIN_DMG,
+                HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, HIT, ~CRIT, MIN_DMG,
+            } else .{
+                rage, ~CRIT, MIN_DMG, HIT, HIT, DISABLE_MOVE_2, DISABLE_DURATION_5,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Caterpie, .moves = &.{ .Splash, .Metronome } }},
+            &.{.{ .species = .Golduck, .moves = &.{ .Splash, .Disable } }},
+        );
+        defer t2.deinit();
+
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Metronome });
+        t2.expected.p2.get(1).hp -= 10;
+        try t2.log.expected.damage(.{ P2.ident(1), t2.expected.p2.get(1), .None });
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(2), move(1)));
+
+        try t2.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
+        if (!showdown) try t2.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t2.log.expected.start(.{ P1.ident(1), .Disable, Move.Metronome });
+        if (showdown) {
+            try t2.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+            try t2.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+            t2.expected.p2.get(1).hp -= 14;
+            try t2.log.expected.damage(.{ P2.ident(1), t2.expected.p2.get(1), .None });
+            try t2.log.expected.turn(.{3});
+        }
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try t2.update(forced, move(2)));
+        try t2.verify();
+    }
 }
 
 // Move.Mist
@@ -9565,6 +9609,83 @@ test "Freeze top move selection glitch" {
         }
         try t.verify();
     }
+    // Stale Hyper Beam from a previous teammate desyncs when a frozen mon thaws on cartridge
+    if (!showdown) {
+        var t = Test(.{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Primeape, .moves = &.{.HyperBeam} },
+                .{
+                    .species = .Sandshrew,
+                    .status = Status.init(.FRZ),
+                    .moves = &.{ .SleepPowder, .Splash },
+                },
+            },
+            &.{.{ .species = .Seel, .moves = &.{ .Splash, .Flamethrower } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 159;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.mustrecharge(.{P1.ident(1)});
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.cant(.{ P1.ident(1), .Recharge });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        // Seel thaws Sandshrew -> GB1 executes Hyper Beam while GB2 executes Sleep Powder
+        try t.log.expected.move(.{ P2.ident(1), Move.Flamethrower, P1.ident(2) });
+        t.expected.p1.get(2).hp -= 103;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        try expectEqual(Result.Error, try t.update(forced, move(2)));
+        try t.verify();
+    }
+    // Thawed mon hurting itself in Confusion stops before GetCurrentMove (no Glitch Move / desync)
+    {
+        const CFZ_5 = if (showdown) MAX else 3;
+        const CFZ_CANT = MAX;
+        var t = Test(if (showdown)
+            .{ HIT, CFZ_5, HIT, ~CRIT, MIN_DMG, NO_BRN, CFZ_CANT }
+        else
+            .{ HIT, CFZ_5, ~CRIT, MIN_DMG, HIT, CFZ_CANT }).init(
+            &.{.{ .species = .Slowbro, .status = Status.init(.FRZ), .moves = &.{.Psychic} }},
+            &.{.{ .species = .Mew, .moves = &.{ .ConfuseRay, .Ember } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.ConfuseRay, P1.ident(1) });
+        try t.log.expected.start(.{ P1.ident(1), .Confusion });
+        try t.log.expected.cant(.{ P1.ident(1), .Freeze });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 17;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try t.log.expected.activate(.{ P1.ident(1), .Confusion });
+        t.expected.p1.get(1).hp -= 28;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .Confusion });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try t.verify();
+    }
 }
 
 test "Toxic counter glitches" {
@@ -10398,7 +10519,8 @@ test "Hyper Beam automatic selection glitch" {
 
         try t.verify();
     }
-    // via Metronome
+    // via Metronome (desyncs in cartridge link battles because LinkBattleExchangeData sends
+    // wPlayerMoveListIndex pointing to Metronome while wPlayerSelectedMove is Hyper Beam)
     {
         const hyper_beam = comptime metronome(.HyperBeam);
         // zig fmt: off
@@ -10406,7 +10528,7 @@ test "Hyper Beam automatic selection glitch" {
             .{ ~HIT, hyper_beam, HIT, ~CRIT, MIN_DMG, ~HIT, HIT, ~CRIT, MIN_DMG }
         else
             .{ MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, hyper_beam, ~CRIT, MIN_DMG, HIT,
-                MIN_WRAP, ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT })).init(
+                MIN_WRAP, ~CRIT, MIN_DMG, ~HIT })).init(
         // zig fmt: on
             &.{.{ .species = .Chansey, .moves = &.{ .SoftBoiled, .Metronome } }},
             &.{.{ .species = .Tentacool, .moves = &.{.Wrap} }},
@@ -10433,16 +10555,23 @@ test "Hyper Beam automatic selection glitch" {
         try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
         try t.log.expected.lastmiss(.{});
         try t.log.expected.miss(.{P2.ident(1)});
-        try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
-        t.expected.p2.get(1).hp -= 105;
-        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-        try t.log.expected.mustrecharge(.{P1.ident(1)});
-        try t.log.expected.turn(.{3});
+        if (showdown) {
+            try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
+            t.expected.p2.get(1).hp -= 105;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+            try t.log.expected.mustrecharge(.{P1.ident(1)});
+            try t.log.expected.turn(.{3});
+        }
 
-        // Missing should cause Hyper Beam to be automatically selected and underflow
-        try expectEqual(Result.Default, try t.update(forced, move(1)));
-        try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
-        try expectEqual(63, t.actual.p1.get(1).move(2).pp);
+        // Missing clears Recharging: Showdown auto-selects Hyper Beam; cartridge desyncs
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(forced, move(1)));
+        if (showdown) {
+            try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
+            try expectEqual(63, t.actual.p1.get(1).move(2).pp);
+        } else {
+            try t.expectProbability(5, 32); // (40/256)
+        }
 
         try t.verify();
     }
