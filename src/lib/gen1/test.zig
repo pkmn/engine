@@ -9642,7 +9642,10 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
         t.expected.p2.get(1).hp -= 30;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Recoil });
-        if (!showdown) try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+        if (!showdown) {
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .LeechSeed });
+        }
         t.expected.p1.get(1).hp += 90;
         try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });
@@ -9688,7 +9691,10 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.miss(.{P2.ident(1)});
         t.expected.p2.get(1).hp -= 1;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-        if (!showdown) try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+        if (!showdown) {
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .LeechSeed });
+        }
         t.expected.p1.get(1).hp += 90;
         try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });
@@ -9730,6 +9736,9 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.activate(.{ P2.ident(1), .Splash });
         t.expected.p2.get(1).hp -= 30;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Poison });
+        if (!showdown) {
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .LeechSeed });
+        }
         t.expected.p1.get(1).hp += 90;
         try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });
@@ -9769,6 +9778,9 @@ test "Poison/Burn animation with 0 HP" {
         try t.log.expected.activate(.{ P2.ident(1), .Confusion });
         t.expected.p2.get(1).hp -= 6;
         try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .Confusion });
+        if (!showdown) {
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .LeechSeed });
+        }
         t.expected.p1.get(1).hp += 30;
         try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), .Silent });
         try t.log.expected.faint(.{ P2.ident(1), true });

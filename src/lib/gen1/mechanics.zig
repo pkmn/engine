@@ -1890,7 +1890,7 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
         stored.hp -= amount;
 
         // As above, Pokémon Showdown uses damage [of] but its not relevant
-        if (amount > 0) try options.log.damage(.{ ident, stored, .LeechSeed });
+        if (!showdown or amount > 0) try options.log.damage(.{ ident, stored, .LeechSeed });
 
         const before = foe_stored.hp;
         // Uncapped damage is added back to the foe
