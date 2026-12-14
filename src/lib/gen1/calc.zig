@@ -193,8 +193,8 @@ pub fn transitions(
 
     const cap = options.cap;
 
-    var seen: std.AutoHashMap(Actions, void) = .init(allocator);
-    defer seen.deinit();
+    var seen: std.array_hash_map.Auto(Actions, void) = .empty;
+    defer seen.deinit(allocator);
     var frontier: std.array_list.Aligned(Actions, null) = .empty;
     defer frontier.deinit(allocator);
 
@@ -328,7 +328,7 @@ pub fn transitions(
                             var acts = opts.chance.actions;
                             acts.p1.damage = @intCast(p1d);
                             acts.p2.damage = @intCast(p2d);
-                            if ((try seen.getOrPut(acts)).found_existing) {
+                            if ((try seen.getOrPut(allocator, acts)).found_existing) {
                                 die(err, "already seen {f}", .{acts}, options.seed);
                                 return error.TestUnexpectedResult;
                             }
