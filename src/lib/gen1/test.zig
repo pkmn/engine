@@ -4075,154 +4075,167 @@ test "Disable effect" {
     // the target's moves have PP remaining. If any Pokemon uses Haze, this effect ends. Whether or
     // not this move was successful, it counts as a hit for the purposes of the opponent's use of
     // Rage.
-    const NO_FRZ = comptime ranged(26, 256);
-    const DISABLE_DURATION_1 = MIN;
-    const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
-    const DISABLE_MOVE_1 = if (showdown) comptime ranged(1, 4) - 1 else 0;
-    // Note move "2: here is actually the 3rd slot (Rest) because slot 2 gets set to 0 PP
-    const DISABLE_MOVE_2 = if (showdown) comptime ranged(2, 4) - 1 else 2;
-    const DISABLE_MOVE_4 = if (showdown) MAX else 3;
+    {
+        const NO_FRZ = comptime ranged(26, 256);
+        const DISABLE_DURATION_1 = MIN;
+        const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
+        const DISABLE_MOVE_1 = if (showdown) comptime ranged(1, 4) - 1 else 0;
+        // Note move "2: here is actually the 3rd slot (Rest) because slot 2 gets set to 0 PP
+        const DISABLE_MOVE_2 = if (showdown) comptime ranged(2, 4) - 1 else 2;
+        const DISABLE_MOVE_4 = if (showdown) MAX else 3;
 
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, HIT, ~CRIT, MIN_DMG,
-            HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, HIT, ~CRIT, MIN_DMG,
-            HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
-            HIT, HIT, ~CRIT, MIN_DMG,
-            HIT, ~CRIT, MIN_DMG,
-            HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, NO_FRZ,
-        } else .{
-            HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, ~CRIT, MIN_DMG, HIT,
-            HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, ~CRIT, MIN_DMG, HIT,
-            HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
-            HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, NO_FRZ,
-        }
-    // zig fmt: on
-    ).init(
-        &.{.{ .species = .Golduck, .moves = &.{ .Disable, .WaterGun } }},
-        &.{
-            .{ .species = .Vaporeon, .moves = &.{ .WaterGun, .Haze, .Rest, .Blizzard } },
-            .{ .species = .Flareon, .moves = &.{.Flamethrower} },
-        },
-    );
-    defer t.deinit();
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, HIT, ~CRIT, MIN_DMG,
+                HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, HIT, ~CRIT, MIN_DMG,
+                HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
+                HIT, HIT, ~CRIT, MIN_DMG,
+                HIT, ~CRIT, MIN_DMG,
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, NO_FRZ,
+            } else .{
+                HIT, DISABLE_MOVE_1, DISABLE_DURATION_1, ~CRIT, MIN_DMG, HIT,
+                HIT, DISABLE_MOVE_2, DISABLE_DURATION_5, ~CRIT, MIN_DMG, HIT,
+                HIT, DISABLE_MOVE_4, DISABLE_DURATION_5,
+                HIT, ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, NO_FRZ,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Golduck, .moves = &.{ .Disable, .WaterGun } }},
+            &.{
+                .{ .species = .Vaporeon, .moves = &.{ .WaterGun, .Haze, .Rest, .Blizzard } },
+                .{ .species = .Flareon, .moves = &.{.Flamethrower} },
+            },
+        );
+        defer t.deinit();
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Disable, Move.WaterGun });
-    try t.log.expected.end(.{ P2.ident(1), .Disable });
-    try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 27;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{2});
+        try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Disable, Move.WaterGun });
+        try t.log.expected.end(.{ P2.ident(1), .Disable });
+        try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 27;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{2});
 
-    // Disable can end immediately
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (140/256) * (255/256) * (1/4) * (1/8) * (224/256) * (1/39)
-    try t.expectProbability(20825, 54525952);
-    try expectEqual(0, t.actual.p2.active.volatiles.disable_move);
-    try expectEqual(Move.None, t.actual.p2.active.disabled);
+        // Disable can end immediately
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // (140/256) * (255/256) * (1/4) * (1/8) * (224/256) * (1/39)
+        try t.expectProbability(20825, 54525952);
+        try expectEqual(0, t.actual.p2.active.volatiles.disable_move);
+        try expectEqual(Move.None, t.actual.p2.active.disabled);
 
-    var n = t.battle.actual.choices(.P2, .Move, &choices);
-    try expectEqualSlices(
-        Choice,
-        &[_]Choice{ swtch(2), move(1), move(2), move(3), move(4) },
-        choices[0..n],
-    );
+        var n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(
+            Choice,
+            &[_]Choice{ swtch(2), move(1), move(2), move(3), move(4) },
+            choices[0..n],
+        );
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Disable, Move.Rest });
-    try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 27;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{3});
+        try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Disable, Move.Rest });
+        try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 27;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{3});
 
-    // Should skip over moves which are already out of PP
-    t.actual.p2.active.move(2).pp = 0;
-    t.actual.p2.get(1).move(2).pp = 0;
+        // Should skip over moves which are already out of PP
+        t.actual.p2.active.move(2).pp = 0;
+        t.actual.p2.get(1).move(2).pp = 0;
 
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    //  (140/256) * (255/256) * (1/3) * (7/8) * (224/256) * (1/39)
-    try t.expectProbability(145775, 40894464);
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        //  (140/256) * (255/256) * (1/3) * (7/8) * (224/256) * (1/39)
+        try t.expectProbability(145775, 40894464);
 
-    n = t.battle.actual.choices(.P2, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(4) }, choices[0..n]);
+        n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(4) }, choices[0..n]);
 
-    t.actual.p2.active.volatiles.disable_duration = 0;
-    t.actual.p2.active.volatiles.disable_move = 0;
-    t.actual.p2.active.disabled = .None;
-    t.actual.p2.active.move(2).pp = 1;
-    t.actual.p2.get(1).move(2).pp = 1;
+        t.actual.p2.active.volatiles.disable_duration = 0;
+        t.actual.p2.active.volatiles.disable_move = 0;
+        t.actual.p2.active.disabled = .None;
+        t.actual.p2.active.move(2).pp = 1;
+        t.actual.p2.get(1).move(2).pp = 1;
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Disable, Move.Blizzard });
-    try t.log.expected.cant(.{ P2.ident(1), .Disable, Move.Blizzard });
-    try t.log.expected.turn(.{4});
+        try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Disable, Move.Blizzard });
+        try t.log.expected.cant(.{ P2.ident(1), .Disable, Move.Blizzard });
+        try t.log.expected.turn(.{4});
 
-    // Can be disabled for many turns
-    try expectEqual(Result.Default, try t.update(move(1), move(4)));
-    try t.expectProbability(245, 2048); // (140/256) * (1/4) * (7/8)
-    try expectEqual(4, t.actual.p2.active.volatiles.disable_duration);
+        // Can be disabled for many turns
+        try expectEqual(Result.Default, try t.update(move(1), move(4)));
+        try t.expectProbability(245, 2048); // (140/256) * (1/4) * (7/8)
+        try expectEqual(4, t.actual.p2.active.volatiles.disable_duration);
 
-    n = t.battle.actual.choices(.P2, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2), move(3) }, choices[0..n]);
+        n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(
+            Choice,
+            &[_]Choice{ swtch(2), move(1), move(2), move(3) },
+            choices[0..n],
+        );
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
-    if (!showdown) try t.log.expected.fail(.{ P2.ident(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 27;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{5});
+        try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        if (!showdown) try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.WaterGun, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 27;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{5});
 
-    // Disable fails if a move is already disabled
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (140/256) * (255/256) * (6/7) * (224/256) * (1/39)
-    try t.expectProbability(8925, 851968);
-    try expectEqual(3, t.actual.p2.active.volatiles.disable_duration);
+        // Disable fails if a move is already disabled
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // (140/256) * (255/256) * (6/7) * (224/256) * (1/39)
+        try t.expectProbability(8925, 851968);
+        try expectEqual(3, t.actual.p2.active.volatiles.disable_duration);
 
-    n = t.battle.actual.choices(.P2, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2), move(3) }, choices[0..n]);
+        n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(
+            Choice,
+            &[_]Choice{ swtch(2), move(1), move(2), move(3) },
+            choices[0..n],
+        );
 
-    try t.log.expected.move(.{ P1.ident(1), Move.WaterGun, P2.ident(1) });
-    try t.log.expected.resisted(.{P2.ident(1)});
-    t.expected.p2.get(1).hp -= 17;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
-    try t.log.expected.activate(.{ P2.ident(1), .Haze });
-    try t.log.expected.clearallboost(.{});
-    try t.log.expected.end(.{ P2.ident(1), .DisableSilent });
-    try t.log.expected.turn(.{6});
+        try t.log.expected.move(.{ P1.ident(1), Move.WaterGun, P2.ident(1) });
+        try t.log.expected.resisted(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 17;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Haze });
+        try t.log.expected.clearallboost(.{});
+        try t.log.expected.end(.{ P2.ident(1), .DisableSilent });
+        try t.log.expected.turn(.{6});
 
-    // Haze clears disable
-    try expectEqual(Result.Default, try t.update(move(2), move(2)));
-    try t.expectProbability(45475, 2555904); //  (255/256) * (214/256) * (1/39) * (5/6)
-    try expectEqual(0, t.actual.p2.active.volatiles.disable_move);
-    try expectEqual(Move.None, t.actual.p2.active.disabled);
+        // Haze clears disable
+        try expectEqual(Result.Default, try t.update(move(2), move(2)));
+        try t.expectProbability(45475, 2555904); //  (255/256) * (214/256) * (1/39) * (5/6)
+        try expectEqual(0, t.actual.p2.active.volatiles.disable_move);
+        try expectEqual(Move.None, t.actual.p2.active.disabled);
 
-    n = t.battle.actual.choices(.P2, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(3), move(4) }, choices[0..n]);
+        n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(
+            Choice,
+            &[_]Choice{ swtch(2), move(1), move(3), move(4) },
+            choices[0..n],
+        );
 
-    try t.log.expected.move(.{ P1.ident(1), Move.WaterGun, P2.ident(1) });
-    try t.log.expected.resisted(.{P2.ident(1)});
-    t.expected.p2.get(1).hp -= 17;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
-    try t.log.expected.resisted(.{P1.ident(1)});
-    t.expected.p1.get(1).hp -= 53;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.turn(.{7});
+        try t.log.expected.move(.{ P1.ident(1), Move.WaterGun, P2.ident(1) });
+        try t.log.expected.resisted(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 17;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
+        try t.log.expected.resisted(.{P1.ident(1)});
+        t.expected.p1.get(1).hp -= 53;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.turn(.{7});
 
-    try expectEqual(Result.Default, try t.update(move(2), move(4)));
-    // (255/256) *(229/256) * (214/256) * (224/256) * (1/39) ** 2 * (230/256)
-    try t.expectProbability(1676617775, 4355096838144);
+        try expectEqual(Result.Default, try t.update(move(2), move(4)));
+        // (255/256) *(229/256) * (214/256) * (224/256) * (1/39) ** 2 * (230/256)
+        try t.expectProbability(1676617775, 4355096838144);
 
-    try t.verify();
-
+        try t.verify();
+    }
     // Disable fails when all target moves have 0 PP, but cartridge still rolls until a
     // non-empty move slot is found before checking total PP
     {
@@ -4250,6 +4263,120 @@ test "Disable effect" {
         try expectEqual(Result.Default, try t2.update(move(1), move(0)));
         // (140/256) * (255/256) * (224/256) * (1/39)
         try t2.expectProbability(20825, 1703936);
+
+        try t2.verify();
+    }
+    // Disable against drained 0-PP enemy move desyncs on cartridge (ExecuteEnemyMove never
+    // decrements wEnemyMonPP), both on rolling the drained slot and when all moves are drained
+    {
+        const DISABLE_1 = MIN;
+        // Rolling the drained slot (slot 1) desyncs; rolling the live slot (slot 2) succeeds
+        var t2 = Test(if (showdown)
+            .{ HIT, 0, DISABLE_1, HIT, 0, DISABLE_1 }
+        else
+            .{ HIT, 1, DISABLE_1, HIT, 0 }).init(
+            &.{.{ .species = .Golduck, .moves = &.{ .Splash, .Disable } }},
+            &.{
+                .{ .species = .Vaporeon, .moves = &.{ .Splash, .Haze } },
+                .{ .species = .Flareon, .moves = &.{.Splash} },
+            },
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).move(1).pp = 1;
+        try t2.start();
+
+        // Vaporeon drains Splash (1 -> 0 PP, desync = true on cartridge)
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(1), move(1)));
+        try expectEqual(0, t2.actual.p2.active.move(1).pp);
+        try expectEqual(!showdown, t2.actual.p2.active.move(1).desync);
+        try expectEqual(!showdown, t2.actual.p2.get(1).move(1).desync);
+
+        // Switch Vaporeon out and back in; stored desync flag must persist
+        try t2.log.expected.switched(.{ P2.ident(2), t2.expected.p2.get(2) });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t2.update(move(1), swtch(2)));
+
+        try t2.log.expected.switched(.{ P2.ident(1), t2.expected.p2.get(1) });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t2.update(move(1), swtch(2)));
+        try expectEqual(!showdown, t2.actual.p2.active.move(1).desync);
+
+        // Disable rolls slot 2 (Haze, >0 PP) -> no desync, Haze disabled (prob 1/2 on cart)
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.start(.{ P2.ident(1), .Disable, Move.Haze });
+        try t2.log.expected.end(.{ P2.ident(1), .Disable });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Haze });
+        try t2.log.expected.clearallboost(.{});
+        try t2.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t2.update(move(2), move(2)));
+        // (140/256) * (1/2 on cartridge) * (1/8)
+        try t2.expectProbability(35, if (showdown) 512 else 1024);
+
+        // Disable rolls slot 1 (drained Splash) -> desync (.Error) on cartridge
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        if (showdown) {
+            try t2.log.expected.start(.{ P2.ident(1), .Disable, Move.Haze });
+            try t2.log.expected.end(.{ P2.ident(1), .Disable });
+            try t2.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+            try t2.log.expected.activate(.{ P2.ident(1), .Haze });
+            try t2.log.expected.clearallboost(.{});
+            try t2.log.expected.turn(.{6});
+        }
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try t2.update(move(2), move(2)));
+        // (140/256) * (1/8) on Showdown vs (140/256) * (1/2) on cartridge
+        try t2.expectProbability(35, if (showdown) 512 else 128);
+
+        try t2.verify();
+    }
+    // All moves drained to 0 PP during battle -> Disable always desyncs on hit on cartridge
+    {
+        var t2 = Test(if (showdown)
+            .{ HIT, HIT, ~CRIT, MIN_DMG }
+        else
+            .{HIT}).init(
+            &.{.{ .species = .Golduck, .moves = &.{ .Splash, .Disable } }},
+            &.{.{ .species = .Vaporeon, .moves = &.{.Splash} }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).move(1).pp = 1;
+        try t2.start();
+
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(1), move(1)));
+
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        if (showdown) {
+            try t2.log.expected.fail(.{ P2.ident(1), .None });
+            try t2.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+            t2.expected.p1.get(1).hp -= 33;
+            try t2.log.expected.damage(.{ P1.ident(1), t2.expected.p1.get(1), .None });
+            t2.expected.p2.get(1).hp -= 16;
+            try t2.log.expected.damage(.{ P2.ident(1), t2.expected.p2.get(1), .Recoil });
+            try t2.log.expected.turn(.{3});
+        }
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try t2.update(move(2), move(0)));
+        try if (showdown)
+            t2.expectProbability(20825, 1703936)
+        else
+            t2.expectProbability(35, 64);
 
         try t2.verify();
     }

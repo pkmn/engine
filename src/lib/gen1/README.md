@@ -122,10 +122,12 @@ party information is saved in fields beginning with "`stored`" or "`base`".
 
 A `MoveSlot` is a data-type for a `(move, current pp)` pair. A pared down version of Pokémon
 Showdown's `Pokemon.moveSlot`, it also stores data from the cartridge's `battle_struct::Move` macro
-and can be used to replace the `PlayerMove*` data. Move PP is stored as a full byte instead of how
-the cartridge (`battle_struct::PP`) stores it (6 bits for current PP and the remaining 2 bits used
-to store the number of applied PP Ups). PP Up bits don't actually need to be stored on move slot
-as max PP is never relevant in Generation I.
+and can be used to replace the `PlayerMove*` data. Like the cartridge (`battle_struct::PP`), bits
+0–5 of the PP byte store the current PP (`0`–`63`); PP Up bits don't need to be stored as max PP is
+never relevant in Generation I, so bit 6 is instead used when Desync Clause Mod is disabled (`!mod`)
+as a `desync` flag tracking whether the opponent's stale copy (`wEnemyMonPP`, which
+`ExecuteEnemyMove` never decrements) disagrees with the owner's PP on zero vs. non-zero for
+`Disable` desync detection.
 
 #### `Status`
 
@@ -429,6 +431,9 @@ data in the browser for ease of debugging.
 
 - the active Pokémon's `stats.hp` is always identical to the corresponding stored Pokémon's `stats.hp`
 - `boosts` and `types` includes bytes which store two 4-bit fields each
+- each `moves[i].pp` byte stores the 6-bit current PP (`0`–`63`) in bits 0–5 and, without Desync
+  Clause Mod (`!mod`), a 1-bit `desync` flag in bit 6 tracking whether `wEnemyMonPP` disagrees on
+  zero vs. non-zero PP (`Disable` desync detection)
 
 #### `Volatiles`
 
@@ -665,8 +670,10 @@ called out in the `|rule|` section at the beginning of a battle's log):
   `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial trapping restarts the
   trapping move on target switch, thawing before selecting a move executes `lastSelectedMove` or
   Glitch Move `0x00`, freezing a recharging target clears `Recharging` (Pokémon Showdown leaves it
-  set), an invulnerable user fails `Transform` (Pokémon Showdown lets it succeed), and a slower
-  flinch on a `Rage` user persists to the next turn (Pokémon Showdown clears it at end of turn)).
+  set), an invulnerable user fails `Transform` (Pokémon Showdown lets it succeed), a slower
+  flinch on a `Rage` user persists to the next turn (Pokémon Showdown clears it at end of turn),
+  and `Disable` checks the target's actual remaining PP rather than desyncing against the
+  opponent's never-decremented `wEnemyMonPP`).
   However, for [**division by
   zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), Pokémon Showdown
   silently patches the damage calculation to divide by 1 instead of 0.

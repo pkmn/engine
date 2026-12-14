@@ -195,6 +195,11 @@ export namespace Gen1 {
     pp: number;
     /** If present, the remaining number of turns this move slot is disabled. */
     disabled?: number;
+    /**
+     * Whether the opponent's view of this move's PP disagrees on zero vs. non-zero
+     * (used to detect the cartridge Disable PP desync).
+     */
+    desync?: boolean;
   }
 
   /**

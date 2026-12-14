@@ -153,6 +153,22 @@ describe('Gen 1', () => {
     expect(rested.side('p1').active!.statusData).toEqual({sleep: 2, self: true, toxic: 4});
     expect(rested.side('p1').active!.volatile(Pokemon.Volatiles.Toxic)).toBe(true);
 
+    // MoveSlot PP desync flag (bit 6 of PP byte) round-trips cleanly without polluting PP
+    const desynced = Buffer.from(BUFFER);
+    const activeMove1PP = LAYOUT[0].offsets.Battle.p1 + LAYOUT[0].offsets.Side.active +
+      LAYOUT[0].offsets.ActivePokemon.moves + 1;
+    const storedMove1PP = LAYOUT[0].offsets.Battle.p1 + LAYOUT[0].offsets.Side.pokemon +
+      LAYOUT[0].offsets.Pokemon.moves + 1;
+    desynced[activeMove1PP] = 0x40;
+    desynced[storedMove1PP] = 0x40;
+    const desyncBattle = new Battle(lookup, Data.view(desynced), {});
+    expect(desyncBattle.side('p1').active!.move(1)).toEqual({id: 'sonicboom', pp: 0, desync: true});
+    expect(desyncBattle.side('p1').active!.stored.move(1))
+      .toEqual({id: 'sonicboom', pp: 0, desync: true});
+    const restoredDesync = Battle.restore(gen, lookup, desyncBattle, {});
+    expect(Buffer.from(restoredDesync.bytes().buffer, 0, prng))
+      .toEqual(desynced.subarray(0, prng));
+
     const pos = BUFFER[P1_ORDER];
     BUFFER[P1_ORDER] = BUFFER[P1_ORDER + 1];
     BUFFER[P1_ORDER + 1] = pos;

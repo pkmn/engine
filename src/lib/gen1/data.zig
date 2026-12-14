@@ -223,16 +223,33 @@ pub const Pokemon = extern struct {
 };
 
 /// Representation of a Generation I Pokémon's move slot in a battle.
-pub const MoveSlot = extern struct {
+pub const MoveSlot = bitpack struct(u16) {
     /// The identifier for the move.
     id: Move = .None,
     /// The remaining PP of the move.
-    pp: u8 = 0,
+    pp: u6 = 0,
+    /// Whether the opponent's view of this slot's PP (`wEnemyMonPP`) disagrees on zero vs.
+    /// non-zero (used to detect the cartridge Disable PP desync).
+    desync: bool = false,
+
+    _: u1 = 0,
 
     comptime {
         assert(@sizeOf(MoveSlot) == 2);
     }
 };
+
+test MoveSlot {
+    var ms: MoveSlot = .{ .id = .Wrap, .pp = 1 };
+    ms.pp -%= 1;
+    ms.desync = true;
+    try expectEqual(Move.Wrap, ms.id);
+    try expectEqual(0, ms.pp);
+    try expect(ms.desync);
+    ms.pp -%= 1;
+    try expectEqual(63, ms.pp);
+    try expect(ms.desync);
+}
 
 /// Details required to detect desyncs based on the move last selected/executed by players.
 pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {

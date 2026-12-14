@@ -884,13 +884,22 @@ fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
 
     var move_slot = active.move(mslot);
     assert(move_slot.pp > 0 or auto);
-    move_slot.pp = @as(u6, @intCast(move_slot.pp)) -% 1;
+    decrementSlot(move_slot);
     if (volatiles.Transform) return;
 
     move_slot = side.stored().move(mslot);
     assert(move_slot.pp > 0 or auto);
-    move_slot.pp = @as(u6, @intCast(move_slot.pp)) -% 1;
+    decrementSlot(move_slot);
     assert(active.move(mslot).pp == side.stored().move(mslot).pp);
+    assert(active.move(mslot).desync == side.stored().move(mslot).desync);
+}
+
+fn decrementSlot(slot: *MoveSlot) void {
+    const before = slot.pp > 0;
+    slot.pp -%= 1;
+    // ExecuteEnemyMove never decrements wEnemyMonPP, so the opponent's zero/non-zero view stays
+    // unchanged while the owner's toggles whenever PP crosses between 0 and non-zero
+    if (!pkmn.options.mod and before != (slot.pp > 0)) slot.desync = !slot.desync;
 }
 
 fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
@@ -901,7 +910,10 @@ fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
     // though it still increments stored PP for a Transformed Pokémon
     const struggle = showdown and side.last_selected_move == .Struggle;
     if (!struggle) {
-        active.move(mslot).pp = @as(u6, @intCast(active.move(mslot).pp)) +% 1;
+        const move_slot = active.move(mslot);
+        move_slot.pp +%= 1;
+        // IncrementMovePP runs on both devices, so wEnemyMonPP is guaranteed > 0 afterwards
+        if (!pkmn.options.mod) move_slot.desync = move_slot.pp == 0;
     } else if (!volatiles.Transform) return;
 
     // GLITCH: No check for Transform means an empty/incorrect stored slot can get incremented
@@ -912,7 +924,9 @@ fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
     if (volatiles.Transform and !options.chance.pp(player, n)) return;
 
     assert(mslot > 0 and mslot <= 4);
-    side.stored().moves[mslot - 1].pp = @as(u6, @intCast(side.stored().moves[mslot - 1].pp)) +% n;
+    const stored_slot = &side.stored().moves[mslot - 1];
+    stored_slot.pp +%= n;
+    if (!pkmn.options.mod) stored_slot.desync = stored_slot.pp == 0;
 }
 
 // Pokémon Showdown does hit/multi/crit/damage instead of crit/damage/hit/multi
@@ -2112,29 +2126,44 @@ pub const Effects = struct {
         var volatiles = &foe.active.volatiles;
         const foe_ident = battle.active(player.foe());
 
-        // Pokémon Showdown handles hit/miss earlier in doMove
-        if (!showdown and !try checkHit(battle, player, move, options)) return null;
-
-        if (!showdown and volatiles.disable_move != 0) {
-            try options.log.fail(.{ foe_ident, .None });
-            return null;
+        // Pokémon Showdown checks hit/miss earlier in doMove, and checks PP (emitting |-fail|)
+        // before silently returning if the target is already disabled
+        if (!showdown) {
+            if (!try checkHit(battle, player, move, options)) return null;
+            if (volatiles.disable_move != 0) {
+                try options.log.fail(.{ foe_ident, .None });
+                return null;
+            }
         }
 
         var n: u4 = 0;
-        var err = false;
+        var owner_n: u4 = 0;
+        var enemy_n: u4 = 0;
+        var owner_any = false;
+        var enemy_any = false;
         for (foe.active.moves) |m| {
-            if (m.pp > 0) {
-                if (m.id != .None) n += 1 else err = true;
+            const owner_pp = m.pp > 0;
+            const enemy_pp = if (pkmn.options.mod) owner_pp else owner_pp != m.desync;
+            owner_any = owner_any or owner_pp;
+            enemy_any = enemy_any or enemy_pp;
+            if (m.id != .None) {
+                if (owner_pp) owner_n += 1;
+                if (enemy_pp) enemy_n += 1;
+                if (owner_pp or enemy_pp) n += 1;
             }
+        }
+
+        // GLITCH: ExecuteEnemyMove never decrements wEnemyMonPP (desyncing if devices disagree on
+        // total PP), and Transform + Mirror Move / Metronome can leave PP > 0 only in empty slots
+        // (softlocking DisableEffect's non-empty slot loop)
+        if (!pkmn.options.mod) {
+            if (owner_any != enemy_any) return .Error;
+            if (owner_any and (owner_n == 0 or enemy_n == 0)) return .Error;
         }
 
         // Technically this is still considered simply a "miss" on the cartridge,
         // but diverging from Pokémon Showdown here would mostly just be pedantic
         if (n == 0) {
-            if (!pkmn.options.mod and err) {
-                // GLITCH: Transform + Mirror Move / Metronome PP softlock
-                return .Error;
-            }
             // DisableEffect rolls BattleRandom for a non-empty slot before checking total PP
             if (!showdown) {
                 _ = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, true, options);
@@ -2145,8 +2174,12 @@ pub const Effects = struct {
         // Pokémon Showdown's addVolatile('disable') returns false without emitting |-fail|
         if (showdown and volatiles.disable_move != 0) return null;
 
-        volatiles.disable_move =
-            @intCast(try Rolls.moveSlot(battle, player, &foe.active.moves, n, false, options));
+        const slot = try Rolls.moveSlot(battle, player, &foe.active.moves, n, false, options);
+        // GLITCH: ExecuteEnemyMove never decrements wEnemyMonPP, so rolling a slot where one
+        // device sees 0 PP (re-rolling) and the other sees >0 PP (disabling) desyncs
+        if (!pkmn.options.mod and foe.active.moves[slot - 1].desync) return .Error;
+
+        volatiles.disable_move = @intCast(slot);
         volatiles.disable_duration = Rolls.disableDuration(battle, player, options);
         options.chance.observe(.disable, player.foe(), .started);
 
@@ -2653,8 +2686,7 @@ pub const Effects = struct {
         side.active.boosts = foe.active.boosts;
         battle.lastMove(player).index = 1;
         for (foe.active.moves, 0..) |m, i| {
-            side.active.moves[i].id = m.id;
-            side.active.moves[i].pp = if (m.id != .None) 5 else 0;
+            side.active.moves[i] = .{ .id = m.id, .pp = if (m.id != .None) 5 else 0 };
         }
 
         try options.log.transform(.{ battle.active(player), foe_ident });
@@ -3214,10 +3246,7 @@ pub const Rolls = struct {
         // TODO: consider throwing error instead of rerolling?
         const overridden = if (spurious) null else options.calc.overridden(player, .move_slot);
         const slot: u4 = (if (overridden) |val|
-            if (moves[val - 1].id != .None and (check_pp == 0 or moves[val - 1].pp > 0))
-                val
-            else
-                null
+            if (moveSlotValid(moves[val - 1], check_pp)) val else null
         else
             null) orelse if (@hasDecl(@TypeOf(battle.rng), "moveSlot"))
             battle.rng.moveSlot(player, moves, check_pp)
@@ -3245,13 +3274,17 @@ pub const Rolls = struct {
 
             while (true) {
                 const r: u4 = @intCast(battle.rng.next() & 3);
-                if (moves[r].id != .None and (check_pp == 0 or moves[r].pp > 0)) break :slot r + 1;
+                if (moveSlotValid(moves[r], check_pp)) break :slot r + 1;
             }
         };
 
         if (spurious) return 0;
         try options.chance.moveSlot(player, slot, moves, check_pp);
         return slot;
+    }
+
+    fn moveSlotValid(m: MoveSlot, check_pp: u4) bool {
+        return m.id != .None and (check_pp == 0 or m.pp > 0 or (!pkmn.options.mod and m.desync));
     }
 };
 

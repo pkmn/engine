@@ -433,7 +433,9 @@ export class Pokemon implements Gen1.Pokemon {
     const m = this.data.getUint8(off + ((slot - 1) << 1));
     if (m === 0) return undefined;
     const id = this.lookup.moveByNum(m);
-    const pp = this.data.getUint8(off + ((slot << 1) - 1));
+    const raw = this.data.getUint8(off + ((slot << 1) - 1));
+    const pp = raw & 0x3F;
+    const desync = (raw & 0x40) !== 0 ? true : undefined;
     const byte = this.data.getUint8(this.offset.active +
       OFFSETS.ActivePokemon.volatiles +
       (OFFSETS.Volatiles.disable_move >> 3));
@@ -442,7 +444,7 @@ export class Pokemon implements Gen1.Pokemon {
       OFFSETS.ActivePokemon.volatiles +
       (OFFSETS.Volatiles.disable_duration >> 3)) >> 4
       : undefined;
-    return {id, pp, disabled};
+    return desync ? {id, pp, disabled, desync} : {id, pp, disabled};
   }
 
   get moves(): Iterable<Gen1.MoveSlot> {
@@ -613,7 +615,7 @@ export class Pokemon implements Gen1.Pokemon {
     off = offset + OFFSETS.Pokemon.moves;
     for (const ms of pokemon.stored.moves) {
       data.setUint8(off++, lookup.moveByID(ms.id));
-      data.setUint8(off++, ms.pp);
+      data.setUint8(off++, (ms.pp & 0x3F) | (+!!ms.desync << 6));
     }
 
     data.setUint16(offset + OFFSETS.Pokemon.hp, pokemon.hp, LE);
@@ -648,7 +650,7 @@ export class Pokemon implements Gen1.Pokemon {
     const disabled = {duration: 0, move: 0};
     for (const ms of pokemon.moves) {
       data.setUint8(off++, lookup.moveByID(ms.id));
-      data.setUint8(off++, ms.pp);
+      data.setUint8(off++, (ms.pp & 0x3F) | (+!!ms.desync << 6));
       if (ms.disabled !== undefined) {
         disabled.duration = ms.disabled;
         disabled.move = slot;
@@ -739,12 +741,14 @@ export class StoredPokemon {
     };
   }
 
-  move(slot: 1 | 2 | 3 | 4): {id: ID; pp: number} | undefined {
+  move(slot: 1 | 2 | 3 | 4): {id: ID; pp: number; desync?: boolean} | undefined {
     const m = this.data.getUint8(this.offset + OFFSETS.Pokemon.moves + ((slot - 1) << 1));
     if (m === 0) return undefined;
     const id = this.lookup.moveByNum(m);
-    const pp = this.data.getUint8(this.offset + OFFSETS.Pokemon.moves + ((slot << 1) - 1));
-    return {id, pp};
+    const raw = this.data.getUint8(this.offset + OFFSETS.Pokemon.moves + ((slot << 1) - 1));
+    const pp = raw & 0x3F;
+    const desync = (raw & 0x40) !== 0 ? true : undefined;
+    return desync ? {id, pp, desync} : {id, pp};
   }
 
   get moves() {

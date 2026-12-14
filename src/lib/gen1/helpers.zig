@@ -219,10 +219,10 @@ pub const Pokemon = struct {
             const pp_ups: u8 =
                 if (!opt.cleric and rand.chance(u8, 1, 10)) rand.range(u2, 0, 2 + 1) else 3;
             // NB: PP can be at most 61 legally (though can overflow to 63)
-            const max_pp: u8 = @intCast(Move.pp(m) + pp_ups * @min(Move.pp(m) / 5, 7));
+            const max_pp: u6 = @intCast(Move.pp(m) + pp_ups * @min(Move.pp(m) / 5, 7));
             ms[i] = .{
                 .id = m,
-                .pp = if (opt.cleric) max_pp else rand.range(u8, 0, max_pp + 1),
+                .pp = if (opt.cleric) max_pp else rand.range(u6, 0, @as(u7, max_pp) + 1),
             };
         }
 

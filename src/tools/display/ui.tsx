@@ -216,11 +216,21 @@ export const Pokemon = ({pokemon, battle, active, gen, showdown, last}: {
     const {name, maxpp} = gen.moves.get(move.id)!;
     const isDisabledMove = disabledMove && move.id === disabledMove;
     const disabled = !move.pp || (move as any).disabled || isDisabledMove ? 'disabled' : '';
-    const title = (move as any).disabled
-      ? `Disabled: ${(move as any).disabled as number}` +
-        (disabledMove && disabledMove !== move.id ? ` (${gen.moves.get(disabledMove)!.name})` : '')
-      : isDisabledMove ? 'Disabled' : '';
-    lis.push(<li className={disabled} title={title}>{name} <small>({move.pp}/{maxpp})</small></li>);
+    const desync = !showdown && move.desync ? '*' : '';
+    const notes = [];
+    if ((move as any).disabled) {
+      notes.push(`Disabled: ${(move as any).disabled as number}` +
+        (disabledMove && disabledMove !== move.id
+          ? ` (${gen.moves.get(disabledMove)!.name})` : ''));
+    } else if (isDisabledMove) {
+      notes.push('Disabled');
+    }
+    if (desync) notes.push(`PP desync: foe sees ${move.pp ? '0' : '>0'} PP`);
+    lis.push(
+      <li className={disabled} title={notes.join('; ')}>
+        {name} <small>({move.pp}{desync}/{maxpp})</small>
+      </li>
+    );
   }
 
   const volatiles = [];
