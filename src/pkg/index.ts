@@ -111,7 +111,11 @@ export namespace Gen1 {
     lastMoveCounterable: boolean;
     /** Whether the opponent perceives the last selected move as Counter. */
     lastMoveCounter: boolean;
-    /** Whether the player's own move data was overwritten to be counterable. */
+    /**
+     * Whether the player's own move data was overwritten without being reloaded
+     * (by confusion self-hit for Rage 40 BP / Counter desyncs, or Bide unleash /
+     * preserved across SKIP_TURN for Counter desyncs).
+     */
     lastMoveOverwritten: boolean;
   }
 

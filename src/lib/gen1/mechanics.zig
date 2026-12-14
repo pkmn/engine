@@ -236,6 +236,8 @@ fn selectMove(
 fn setSkipTurn(battle: anytype, player: Player) void {
     const side = battle.side(player);
     const last = battle.lastMove(player);
+    // Setting CANNOT_MOVE does not touch wPlayerMovePower/wPlayerMoveType; snapshot whether the
+    // existing buffer was counterable before clobbering last_selected_move (Counter desync only)
     if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = 1;
     side.last_selected_move = .SKIP_TURN;
     last.counter = 0;
@@ -264,7 +266,8 @@ fn saveMove(battle: anytype, player: Player, choice: Choice) void {
         battle.lastMove(player).index = @intCast(choice.data);
         battle.lastMove(player).counter = @intFromBool(move.id == .Counter);
     }
-    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 0;
+    // MoveSelectionMenu calls GetCurrentMove on the player's device, reloading wPlayerMove*
+    if (!showdown) battle.lastMove(player).overwritten = 0;
 }
 
 fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: anytype) !void {
@@ -651,9 +654,9 @@ fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMov
         battle.last_damage = uncapped;
     } else {
         // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both sides without
-        // restoring them
+        // restoring them (which also doubles Rage's BP from 20 to 40 on subsequent Rage turns)
         battle.lastMove(player).counterable = 1;
-        if (!pkmn.options.mod) battle.lastMove(player).overwritten = 1;
+        battle.lastMove(player).overwritten = 1;
     }
 
     return .done;
@@ -822,11 +825,12 @@ fn canMove(
         reason = id;
     } else {
         decrementPP(side, mslot, auto);
+        // Subsequent Rage turns skip GetCurrentMove, preserving overwritten MovePower=40
+        setCounterable(battle, player, move, glitch);
     }
 
     const target = if (move.target == .Self) player else player.foe();
     try options.log.move(.{ player_ident, id, battle.active(target), reason });
-    setCounterable(battle, player, move, glitch);
 
     if (move.effect.onBegin()) {
         if (try onBegin(battle, player, move, mslot, residual, options)) |r| {
@@ -870,7 +874,7 @@ fn setCounterable(battle: anytype, player: Player, move: Move.Data, glitch: bool
     // lastMove(player).counter (wEnemySelectedMove != COUNTER).
     const counterable = !glitch and isCounterable(move);
     battle.lastMove(player).counterable = @intFromBool(counterable);
-    if (!pkmn.options.mod) battle.lastMove(player).overwritten = 0;
+    if (!showdown) battle.lastMove(player).overwritten = 0;
 }
 
 fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
@@ -988,9 +992,17 @@ fn doCartridgeDamage(
         }
         // This can overflow after adjustDamage, but will still be sufficient to OHKO
         battle.last_damage = 65535;
-    } else if (!calcDamage(battle, player, player.foe(), move, crit, options)) {
-        try options.chance.commit(player, .err);
-        return .Error;
+    } else {
+        // GLITCH: HandleSelfConfusionDamage overwrites MovePower=40 without restoring it, and
+        // subsequent Rage turns skip GetCurrentMove, keeping Rage at 40 BP instead of 20 BP
+        var dmg_move = move;
+        if (side.active.volatiles.Rage and battle.lastMove(player).overwritten != 0) {
+            dmg_move.bp = 40;
+        }
+        if (!calcDamage(battle, player, player.foe(), dmg_move, crit, options)) {
+            try options.chance.commit(player, .err);
+            return .Error;
+        }
     }
     const effectiveness = if (glitch) Effectiveness.neutral else adjustDamage(battle, player);
     try randomizeDamage(battle, player, options);

@@ -376,8 +376,10 @@ data in the browser for ease of debugging.
   - otherwise the first 4 bits of byte 372 store the last selected move index of `side[0]`, bit 4
     stores whether `side[0]`'s last executed move is counterable, bit 5 stores whether the opponent
     perceives `side[0]`'s last selected move as Counter, and bit 6 stores whether `side[0]`'s own
-    move data was overwritten to be counterable (by Bide unleash, confusion self-hit, or preserved
-    across `SKIP_TURN`), with the same information for `side[1]` stored in byte 373
+    move data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten without being reloaded by
+    `GetCurrentMove` (by confusion self-hit—used both for Rage's 40 BP glitch and Counter
+    desyncs—or, for Counter desyncs only, by Bide unleash or preserved across `SKIP_TURN`), with the
+    same information for `side[1]` stored in byte 373
 - the `rng` depends on whether or not Pokémon Showdown compatibility mode is enabled (`-Dshowdown`):
   - if `showdown` is enabled, the RNG state begins on byte 376 and consists of a 64-bit seed,
     written in native-endianness
@@ -611,6 +613,10 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Petal Dance accuracy bug]( https://www.youtube.com/watch?v=NC5gbJeExbs) incorrectly, as the
   accuracy only gets written when the volatile is present which can lead to incorrect accuracy
   values on turns where Rage is used on the same turn as a move which modifies accuracy or evasion.
+  Finally, Pokémon Showdown does not replicate the cartridge glitch where hurting oneself in
+  confusion while locked into Rage permanently overwrites Rage's base power from 20 to 40 (because
+  `HandleSelfConfusionDamage` sets `MovePower = 40` without restoring it and subsequent Rage turns
+  skip `GetCurrentMove`).
 - **Thrash** / **Petal Dance**: Pokémon Showdown implements the accuracy overwrite bug incorrectly,
   as covered earlier.
 - **Glitch Move `0x00`**: When a Pokémon thaws before its side has ever selected a move, Pokémon

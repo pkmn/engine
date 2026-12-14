@@ -5280,116 +5280,117 @@ test "Rage effect" {
     // is hit by the opposing Pokemon, and this move's accuracy is overwritten every turn with the
     // current calculated accuracy including stat stage changes, but not to less than 1/256 or more
     // than 255/256.
+    {
+        const DISABLE_MOVE_1 = if (showdown) comptime ranged(1, 2) - 1 else 0;
+        const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
 
-    const DISABLE_MOVE_1 = if (showdown) comptime ranged(1, 2) - 1 else 0;
-    const DISABLE_DURATION_5 = comptime ranged(5, 9 - 1) - 1;
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
+                HIT, ~CRIT, MIN_DMG, ~HIT,
+                HIT, ~CRIT, MIN_DMG, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
+                ~HIT, HIT, ~CRIT, MAX_DMG,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, HIT, ~HIT,
+                ~CRIT, MIN_DMG, HIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
+                ~CRIT, MIN_DMG, ~HIT, ~CRIT, MAX_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{ .species = .Charmeleon, .moves = &.{ .Rage, .Flamethrower } },
+                .{ .species = .Doduo, .moves = &.{.DrillPeck} },
+            },
+            &.{
+                .{ .species = .Grimer, .moves = &.{ .Pound, .Disable, .SelfDestruct } },
+                .{ .species = .Tentacruel, .moves = &.{.Surf} },
+            },
+        );
+        defer t.deinit();
 
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG,
-            HIT, ~CRIT, MIN_DMG, ~HIT,
-            HIT, ~CRIT, MIN_DMG, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
-            ~HIT, HIT, ~CRIT, MAX_DMG,
-        } else .{
-            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
-            ~CRIT, MIN_DMG, HIT, ~HIT,
-            ~CRIT, MIN_DMG, HIT, HIT, DISABLE_MOVE_1, DISABLE_DURATION_5,
-            ~CRIT, MIN_DMG, ~HIT, ~CRIT, MAX_DMG, HIT,
-        }
-    // zig fmt: on
-    ).init(
-        &.{
-            .{ .species = .Charmeleon, .moves = &.{ .Rage, .Flamethrower } },
-            .{ .species = .Doduo, .moves = &.{.DrillPeck} },
-        },
-        &.{
-            .{ .species = .Grimer, .moves = &.{ .Pound, .Disable, .SelfDestruct } },
-            .{ .species = .Tentacruel, .moves = &.{.Surf} },
-        },
-    );
-    defer t.deinit();
+        try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 17;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Pound, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 35;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t.log.expected.turn(.{2});
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
-    t.expected.p2.get(1).hp -= 17;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.Pound, P1.ident(1) });
-    t.expected.p1.get(1).hp -= 35;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        // (255/256) ** 2 * (216/256) * (244/256) * (1/39) ** 2
+        try t.expectProbability(11899575, 22682796032);
+        try expectEqual(1, t.actual.p1.active.boosts.atk());
 
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    // (255/256) ** 2 * (216/256) * (244/256) * (1/39) ** 2
-    try t.expectProbability(11899575, 22682796032);
-    try expectEqual(1, t.actual.p1.active.boosts.atk());
+        var n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    var n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+        t.expected.p2.get(1).hp -= 25;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
+        if (!showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P2.ident(1)});
+        if (showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t.log.expected.turn(.{3});
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
-    t.expected.p2.get(1).hp -= 25;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
-    if (!showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    try t.log.expected.lastmiss(.{});
-    try t.log.expected.miss(.{P2.ident(1)});
-    if (showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try t.expectProbability(66555, 6815744); // (255/256) * (116/256) * (216/256) * (1/39)
+        try expectEqual(2, t.actual.p1.active.boosts.atk());
 
-    try expectEqual(Result.Default, try t.update(forced, move(2)));
-    try t.expectProbability(66555, 6815744); // (255/256) * (116/256) * (216/256) * (1/39)
-    try expectEqual(2, t.actual.p1.active.boosts.atk());
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+        t.expected.p2.get(1).hp -= 34;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
+        if (!showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t.log.expected.start(.{ P1.ident(1), .Disable, Move.Rage });
+        if (showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        try t.log.expected.turn(.{4});
 
-    try t.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
-    t.expected.p2.get(1).hp -= 34;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), .None });
-    try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
-    if (!showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    try t.log.expected.start(.{ P1.ident(1), .Disable, Move.Rage });
-    if (showdown) try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        // (255/256) * (140/256) * (216/256) * (1/39) * (1/2)
+        try t.expectProbability(80325, 13631488);
+        try expectEqual(3, t.actual.p1.active.boosts.atk());
 
-    try expectEqual(Result.Default, try t.update(forced, move(2)));
-    try t.expectProbability(80325, 13631488); // (255/256) *  (140/256) * (216/256) * (1/39) * (1/2)
-    try expectEqual(3, t.actual.p1.active.boosts.atk());
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-    n = t.battle.actual.choices(.P1, .Move, &choices);
-    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        try t.log.expected.cant(.{ P1.ident(1), .Disable, Move.Rage });
+        try t.log.expected.move(.{ P2.ident(1), Move.SelfDestruct, P1.ident(1) });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P2.ident(1)});
+        try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
+        t.expected.p2.get(1).hp = 0;
+        try t.log.expected.faint(.{ P2.ident(1), true });
 
-    try t.log.expected.cant(.{ P1.ident(1), .Disable, Move.Rage });
-    try t.log.expected.move(.{ P2.ident(1), Move.SelfDestruct, P1.ident(1) });
-    try t.log.expected.lastmiss(.{});
-    try t.log.expected.miss(.{P2.ident(1)});
-    try t.log.expected.boost(.{ P1.ident(1), .Rage, 1 });
-    t.expected.p2.get(1).hp = 0;
-    try t.log.expected.faint(.{ P2.ident(1), true });
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(forced, move(3)));
+        try t.expectProbability(7, 2048); // (7/8) * (1/256)
+        try expectEqual(4, t.actual.p1.active.boosts.atk());
 
-    try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(forced, move(3)));
-    try t.expectProbability(7, 2048); // (7/8) * (1/256)
-    try expectEqual(4, t.actual.p1.active.boosts.atk());
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+        try t.log.expected.turn(.{5});
 
-    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
-    try t.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t.update(.{}, swtch(2)));
+        try t.expectProbability(1, 1);
 
-    try expectEqual(Result.Default, try t.update(.{}, swtch(2)));
-    try t.expectProbability(1, 1);
+        try t.log.expected.move(.{ P2.ident(2), Move.Surf, P1.ident(1) });
+        try t.log.expected.supereffective(.{P1.ident(1)});
+        t.expected.p1.get(1).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
+        try t.log.expected.faint(.{ P1.ident(1), true });
 
-    try t.log.expected.move(.{ P2.ident(2), Move.Surf, P1.ident(1) });
-    try t.log.expected.supereffective(.{P1.ident(1)});
-    t.expected.p1.get(1).hp = 0;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), .None });
-    try t.log.expected.faint(.{ P1.ident(1), true });
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(forced, move(1)));
+        try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
+        try expectEqual(31, t.actual.p1.active.move(1).pp);
 
-    try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(forced, move(1)));
-    try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
-    try expectEqual(31, t.actual.p1.active.move(1).pp);
-
-    try t.verify();
-
+        try t.verify();
+    }
     // Slower flinch on a Rage user desyncs on cartridge (Raging device skips clearing Flinch)
     {
         const PROC = comptime ranged(77, 256) - 1;
@@ -5510,6 +5511,73 @@ test "Rage effect" {
         const result = if (showdown) Result.Default else Result.Error;
         try expectEqual(result, try s.update(move(1), forced));
         try s.expectProbability(1, 1);
+        try s.verify();
+    }
+
+    // Confusion self-hit during Rage overwrites MovePower=40 without restoring it on cartridge,
+    // and subsequent Rage turns skip GetCurrentMove, permanently doubling Rage from 20 to 40 BP
+    {
+        const CFZ_5 = if (showdown) MAX else 3;
+        const CFZ_CAN = if (showdown) comptime ranged(128, 256) - 1 else MIN;
+        const CFZ_CANT = MAX;
+
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, CFZ_5,
+                CFZ_CANT,
+                CFZ_CAN, HIT, ~CRIT, MIN_DMG,
+                CFZ_CAN, HIT, ~CRIT, MIN_DMG,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, HIT, CFZ_5,
+                CFZ_CANT,
+                CFZ_CAN, ~CRIT, MIN_DMG, HIT,
+                CFZ_CAN, ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Caterpie, .moves = &.{.Rage} }},
+            &.{.{ .species = .Snorlax, .moves = &.{ .ConfuseRay, .Splash } }},
+        );
+        defer s.deinit();
+
+        // Caterpie uses Rage (20 BP), Snorlax confuses Caterpie
+        try s.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 11;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.move(.{ P2.ident(1), Move.ConfuseRay, P1.ident(1) });
+        try s.log.expected.start(.{ P1.ident(1), .Confusion });
+        try s.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+
+        // Caterpie hurts itself in confusion (overwriting MovePower to 40)
+        try s.log.expected.activate(.{ P1.ident(1), .Confusion });
+        s.expected.p1.get(1).hp -= 33;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .Confusion });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try s.update(forced, move(2)));
+
+        // Subsequent Rage hits at 40 BP on cartridge (21 dmg) vs 20 BP on Showdown (11 dmg)
+        try s.log.expected.activate(.{ P1.ident(1), .Confusion });
+        try s.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+        s.expected.p2.get(1).hp -= if (showdown) 11 else 21;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try s.update(forced, move(2)));
+
+        // Still 40 BP on the turn after that (GetCurrentMove is never called again)
+        try s.log.expected.activate(.{ P1.ident(1), .Confusion });
+        try s.log.expected.move(.{ P1.ident(1), Move.Rage, P2.ident(1), Move.Rage });
+        s.expected.p2.get(1).hp -= if (showdown) 11 else 21;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try s.log.expected.activate(.{ P2.ident(1), .Splash });
+        try s.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try s.update(forced, move(2)));
         try s.verify();
     }
 }

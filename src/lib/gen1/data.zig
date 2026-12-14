@@ -259,8 +259,15 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     counterable: u1 = 0,
     /// Whether the opponent perceives the last selected move as Counter.
     counter: u1 = 0,
-    /// Whether the player's own move data was overwritten to be counterable (Bide unleash,
-    /// confusion self-hit, or preserved across SKIP_TURN) and has not yet been reloaded.
+    /// Whether the player's own move data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten
+    /// without being reloaded by `GetCurrentMove` (cleared on move selection in `saveMove` and
+    /// move execution in `setCounterable`). Used for two cartridge behaviors:
+    ///   - Rage 40 BP (`!showdown`): `HandleSelfConfusionDamage` overwrites `MovePower=40` and
+    ///     subsequent Rage turns skip `GetCurrentMove`, so `volatiles.Rage` + `overwritten`
+    ///     identifies doubled-BP Rage (neither Bide nor `SKIP_TURN` can run during Rage).
+    ///   - Counter desync (`!pkmn.options.mod`): tracks when `wPlayerMove*` is counterable even
+    ///     though `last_selected_move` isn't (confusion self-hit, Bide unleash, or a previously
+    ///     counterable move preserved across `SKIP_TURN`).
     overwritten: u1 = 0,
 
     _: if (showdown) u5 else u1 = 0,

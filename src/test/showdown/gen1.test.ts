@@ -3879,94 +3879,95 @@ describe('Gen 1', () => {
   });
 
   test('Rage effect', () => {
-    const battle = startBattle([
-      HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG,
-      HIT, NO_CRIT, MIN_DMG, MISS,
-      HIT, NO_CRIT, MIN_DMG, HIT, DISABLE_MOVE(1, 2), DISABLE_DURATION(5),
-      MISS, HIT, NO_CRIT, MAX_DMG,
-    ], [
-      {species: 'Charmeleon', evs, moves: ['Rage', 'Flamethrower']},
-      {species: 'Doduo', evs, moves: ['Drill Peck']},
-    ], [
-      {species: 'Grimer', evs, moves: ['Pound', 'Disable', 'Self-Destruct']},
-      {species: 'Tentacruel', evs, moves: ['Surf']},
-    ]);
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG,
+        HIT, NO_CRIT, MIN_DMG, MISS,
+        HIT, NO_CRIT, MIN_DMG, HIT, DISABLE_MOVE(1, 2), DISABLE_DURATION(5),
+        MISS, HIT, NO_CRIT, MAX_DMG,
+      ], [
+        {species: 'Charmeleon', evs, moves: ['Rage', 'Flamethrower']},
+        {species: 'Doduo', evs, moves: ['Drill Peck']},
+      ], [
+        {species: 'Grimer', evs, moves: ['Pound', 'Disable', 'Self-Destruct']},
+        {species: 'Tentacruel', evs, moves: ['Surf']},
+      ]);
 
-    let p1hp = battle.p1.pokemon[0].hp;
-    let p2hp = battle.p2.pokemon[0].hp;
+      let p1hp = battle.p1.pokemon[0].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
 
-    let pp = battle.p1.pokemon[0].moveSlots[0].pp;
+      let pp = battle.p1.pokemon[0].moveSlots[0].pp;
 
-    battle.makeChoices('move 1', 'move 1');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 35);
-    expect(battle.p1.pokemon[0].boosts.atk).toBe(1);
-    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 17);
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp -= 1);
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 35);
+      expect(battle.p1.pokemon[0].boosts.atk).toBe(1);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 17);
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp -= 1);
 
-    expect(choices(battle, 'p1')).toEqual(['move 1']);
+      expect(choices(battle, 'p1')).toEqual(['move 1']);
 
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp);
-    expect(battle.p1.pokemon[0].boosts.atk).toBe(2);
-    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 25);
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp);
+      expect(battle.p1.pokemon[0].boosts.atk).toBe(2);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 25);
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
 
-    expect(choices(battle, 'p1')).toEqual(['move 1']);
+      expect(choices(battle, 'p1')).toEqual(['move 1']);
 
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp);
-    expect(battle.p1.pokemon[0].boosts.atk).toBe(3);
-    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 34);
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp);
+      expect(battle.p1.pokemon[0].boosts.atk).toBe(3);
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 34);
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
 
-    expect(choices(battle, 'p1')).toEqual(['move 1']);
+      expect(choices(battle, 'p1')).toEqual(['move 1']);
 
-    battle.makeChoices('move 1', 'move 3');
-    expect(battle.p1.pokemon[0].hp).toBe(p1hp);
-    expect(battle.p1.pokemon[0].boosts.atk).toBe(4);
-    expect(battle.p2.pokemon[0].hp).toBe(0);
+      battle.makeChoices('move 1', 'move 3');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp);
+      expect(battle.p1.pokemon[0].boosts.atk).toBe(4);
+      expect(battle.p2.pokemon[0].hp).toBe(0);
 
-    battle.makeChoices('', 'switch 2');
+      battle.makeChoices('', 'switch 2');
 
-    expect(choices(battle, 'p1')).toEqual(['move 1']);
+      expect(choices(battle, 'p1')).toEqual(['move 1']);
 
-    battle.makeChoices('move 1', 'move 1');
-    expect(battle.p1.pokemon[0].hp).toBe(0);
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p1.pokemon[0].hp).toBe(0);
 
-    expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
+      expect(battle.p1.pokemon[0].moveSlots[0].pp).toBe(pp);
 
-    verify(battle, [
-      '|move|p1a: Charmeleon|Rage|p2a: Grimer',
-      '|-damage|p2a: Grimer|346/363',
-      '|move|p2a: Grimer|Pound|p1a: Charmeleon',
-      '|-damage|p1a: Charmeleon|284/319',
-      '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
-      '|turn|2',
-      '|move|p1a: Charmeleon|Rage|p2a: Grimer|[from] move: Rage',
-      '|-damage|p2a: Grimer|321/363',
-      '|move|p2a: Grimer|Disable|p1a: Charmeleon|[miss]',
-      '|-miss|p2a: Grimer',
-      '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
-      '|turn|3',
-      '|move|p1a: Charmeleon|Rage|p2a: Grimer|[from] move: Rage',
-      '|-damage|p2a: Grimer|287/363',
-      '|move|p2a: Grimer|Disable|p1a: Charmeleon',
-      '|-start|p1a: Charmeleon|Disable|Rage',
-      '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
-      '|turn|4',
-      '|cant|p1a: Charmeleon|Disable|Rage',
-      '|move|p2a: Grimer|Self-Destruct|p1a: Charmeleon|[miss]',
-      '|-miss|p2a: Grimer',
-      '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
-      '|faint|p2a: Grimer',
-      '|switch|p2a: Tentacruel|Tentacruel|363/363',
-      '|turn|5',
-      '|move|p2a: Tentacruel|Surf|p1a: Charmeleon',
-      '|-supereffective|p1a: Charmeleon',
-      '|-damage|p1a: Charmeleon|0 fnt',
-      '|faint|p1a: Charmeleon',
-    ]);
-
+      verify(battle, [
+        '|move|p1a: Charmeleon|Rage|p2a: Grimer',
+        '|-damage|p2a: Grimer|346/363',
+        '|move|p2a: Grimer|Pound|p1a: Charmeleon',
+        '|-damage|p1a: Charmeleon|284/319',
+        '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
+        '|turn|2',
+        '|move|p1a: Charmeleon|Rage|p2a: Grimer|[from] move: Rage',
+        '|-damage|p2a: Grimer|321/363',
+        '|move|p2a: Grimer|Disable|p1a: Charmeleon|[miss]',
+        '|-miss|p2a: Grimer',
+        '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
+        '|turn|3',
+        '|move|p1a: Charmeleon|Rage|p2a: Grimer|[from] move: Rage',
+        '|-damage|p2a: Grimer|287/363',
+        '|move|p2a: Grimer|Disable|p1a: Charmeleon',
+        '|-start|p1a: Charmeleon|Disable|Rage',
+        '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
+        '|turn|4',
+        '|cant|p1a: Charmeleon|Disable|Rage',
+        '|move|p2a: Grimer|Self-Destruct|p1a: Charmeleon|[miss]',
+        '|-miss|p2a: Grimer',
+        '|-boost|p1a: Charmeleon|atk|1|[from] Rage',
+        '|faint|p2a: Grimer',
+        '|switch|p2a: Tentacruel|Tentacruel|363/363',
+        '|turn|5',
+        '|move|p2a: Tentacruel|Surf|p1a: Charmeleon',
+        '|-supereffective|p1a: Charmeleon',
+        '|-damage|p1a: Charmeleon|0 fnt',
+        '|faint|p1a: Charmeleon',
+      ]);
+    }
     // Slower flinch on a Rage user (clears flinch at EOT on Showdown, desyncs on cartridge)
     {
       const proc = SECONDARY(ranged(77, 256) - 1);
@@ -4037,6 +4038,49 @@ describe('Gen 1', () => {
         '|-nothing',
         '|cant|p2a: Marowak|flinch',
         '|turn|4',
+      ]);
+    }
+    // Confusion self-hit during Rage keeps 20 BP on Showdown (doubles to 40 BP on cartridge)
+    {
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, CFZ(5),
+        CFZ_CANT,
+        CFZ_CAN, HIT, NO_CRIT, MIN_DMG,
+        CFZ_CAN, HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Caterpie', evs, moves: ['Rage']},
+      ], [
+        {species: 'Snorlax', evs, moves: ['Confuse Ray', 'Splash']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 1', 'move 2');
+      b.makeChoices('move 1', 'move 2');
+      b.makeChoices('move 1', 'move 2');
+
+      verify(b, [
+        '|move|p1a: Caterpie|Rage|p2a: Snorlax',
+        '|-damage|p2a: Snorlax|512/523',
+        '|move|p2a: Snorlax|Confuse Ray|p1a: Caterpie',
+        '|-start|p1a: Caterpie|confusion',
+        '|turn|2',
+        '|-activate|p1a: Caterpie|confusion',
+        '|-damage|p1a: Caterpie|260/293|[from] confusion',
+        '|move|p2a: Snorlax|Splash|p2a: Snorlax',
+        '|-nothing',
+        '|turn|3',
+        '|-activate|p1a: Caterpie|confusion',
+        '|move|p1a: Caterpie|Rage|p2a: Snorlax|[from] move: Rage',
+        '|-damage|p2a: Snorlax|501/523',
+        '|move|p2a: Snorlax|Splash|p2a: Snorlax',
+        '|-nothing',
+        '|turn|4',
+        '|-activate|p1a: Caterpie|confusion',
+        '|move|p1a: Caterpie|Rage|p2a: Snorlax|[from] move: Rage',
+        '|-damage|p2a: Snorlax|490/523',
+        '|move|p2a: Snorlax|Splash|p2a: Snorlax',
+        '|-nothing',
+        '|turn|5',
       ]);
     }
   });
