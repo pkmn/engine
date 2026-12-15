@@ -77,9 +77,7 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
     if (p1.stored().hp == 0 or p2.stored().hp == 0) return replace(battle, c1, c2, options);
 
     const s1 = selectMove(battle, .P1, c1, c2);
-    if (s1 == .err) return .Error;
     const s2 = selectMove(battle, .P2, c2, c1);
-    if (s2 == .err) return .Error;
 
     // On cartridge, SwitchPlayerMon / SwitchEnemyMon run during move selection before turn order;
     // Pokémon Showdown defers voluntary switches to doTurn
@@ -143,7 +141,7 @@ fn findFirstAlive(side: *const Side) u8 {
     return 0;
 }
 
-const SelectMove = enum { ok, skip, desync, err };
+const SelectMove = enum { ok, skip, desync };
 
 fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choice) SelectMove {
     if (pkmn.options.calc and choice.type == .Pass) return .ok;
@@ -205,11 +203,13 @@ fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choic
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         setPerceived(battle, player);
-        // GLITCH: https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch
+        // GLITCH: MainInBattleLoop checks only METRONOME (missing MIRROR_MOVE), leaving
+        // wPlayerSelectedMove as the trapping move while wEnemySelectedMove (perceived) becomes
+        // MirrorMove; desync occurs in beforeMove (disabled) or executeMove (GetCurrentMove)
+        // unless stopped first by confusion self-hit or full paralysis
         if (foe_choice.type == .Switch) {
             const last = side.active.move(battle.lastMove(player).index);
             if (last.id == .Metronome) side.last_selected_move = last.id;
-            if (last.id == .MirrorMove and !pkmn.options.mod) return .err;
         }
         return result;
     }
@@ -408,7 +408,6 @@ fn doTurn(
     options: anytype,
 ) !?Result {
     assert(player_choice.type != .Pass);
-    assert(player_select != .err and foe_select != .err);
     assert(battle.side(player).stored().hp > 0 and battle.side(foe_player).stored().hp > 0);
 
     var residual = true;
