@@ -5681,9 +5681,9 @@ test "Rage effect" {
         try expectEqual(Result.Default, try s.update(swtch(2), .{}));
         try s.expectProbability(1, 1);
 
+        try s.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
+        try s.log.expected.activate(.{ P1.ident(2), .Splash });
         if (showdown) {
-            try s.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
-            try s.log.expected.activate(.{ P1.ident(2), .Splash });
             try s.log.expected.cant(.{ P2.ident(1), .Flinch });
             try s.log.expected.turn(.{4});
         }
@@ -5795,6 +5795,122 @@ test "Rage effect" {
         try s.log.expected.turn(.{3});
         try expectEqual(Result.Default, try s.update(forced, forced));
         try expectEqual(if (showdown) 2 else 1, s.actual.p2.active.boosts.atk());
+        try s.verify();
+    }
+    // KOing a Raging + Flinched foe before .FlinchedCheck erases FLINCHED asymmetry (no desync)
+    {
+        const PROC = comptime ranged(77, 256) - 1;
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PROC,
+                HIT, ~CRIT, MIN_DMG,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, PROC,
+                ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Snorlax, .moves = &.{ .Headbutt, .QuickAttack } }},
+            &.{
+                .{ .species = .Caterpie, .hp = 200, .moves = &.{.Rage} },
+                .{ .species = .Chansey, .moves = &.{.Splash} },
+            },
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 11;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.move(.{ P1.ident(1), Move.Headbutt, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 142;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        try s.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+
+        try s.log.expected.move(.{ P1.ident(1), Move.QuickAttack, P2.ident(1) });
+        s.expected.p2.get(1).hp = 0;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.faint(.{ P2.ident(1), true });
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try s.update(move(2), forced));
+        try s.verify();
+    }
+    // Re-flinching a Raging + Flinched foe sets FLINCHED on both devices (no desync)
+    {
+        const PROC = comptime ranged(77, 256) - 1;
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                TIE_2, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PROC,
+                TIE_1, HIT, ~CRIT, MIN_DMG, PROC,
+            } else .{
+                TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, PROC,
+                TIE_1, ~CRIT, MIN_DMG, HIT, PROC,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Chansey, .moves = &.{.Headbutt} }},
+            &.{.{ .species = .Chansey, .moves = &.{.Rage} }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 22;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.move(.{ P1.ident(1), Move.Headbutt, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 76;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        try s.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Headbutt, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 76;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        try s.log.expected.cant(.{ P2.ident(1), .Flinch });
+        try s.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try s.update(move(1), forced));
+        try s.verify();
+    }
+    // Putting a Raging + Flinched foe to Sleep leaves FLINCHED asymmetric in WRAM (desyncs on cart)
+    {
+        const PROC = comptime ranged(77, 256) - 1;
+        const SLP_2 = if (showdown) comptime ranged(2, 8) - 1 else 2;
+        // zig fmt: off
+        var s = Test(
+            if (showdown) .{
+                TIE_2, HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, PROC,
+                TIE_1, HIT, SLP_2,
+            } else .{
+                TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, PROC,
+                TIE_1, HIT, SLP_2,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Chansey, .moves = &.{ .Headbutt, .Spore } }},
+            &.{.{ .species = .Chansey, .moves = &.{.Rage} }},
+        );
+        defer s.deinit();
+
+        try s.log.expected.move(.{ P2.ident(1), Move.Rage, P1.ident(1) });
+        s.expected.p1.get(1).hp -= 22;
+        try s.log.expected.damage(.{ P1.ident(1), s.expected.p1.get(1), .None });
+        try s.log.expected.move(.{ P1.ident(1), Move.Headbutt, P2.ident(1) });
+        s.expected.p2.get(1).hp -= 76;
+        try s.log.expected.damage(.{ P2.ident(1), s.expected.p2.get(1), .None });
+        try s.log.expected.boost(.{ P2.ident(1), .Rage, 1 });
+        try s.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try s.update(move(1), move(1)));
+
+        try s.log.expected.move(.{ P1.ident(1), Move.Spore, P2.ident(1) });
+        s.expected.p2.get(1).status = Status.slp(2);
+        try s.log.expected.status(.{ P2.ident(1), s.expected.p2.get(1).status, .From, Move.Spore });
+        try s.log.expected.cant(.{ P2.ident(1), .Sleep });
+        if (showdown) try s.log.expected.turn(.{3});
+        const result = if (showdown) Result.Default else Result.Error;
+        try expectEqual(result, try s.update(move(2), forced));
         try s.verify();
     }
 }

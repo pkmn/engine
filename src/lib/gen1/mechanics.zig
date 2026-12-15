@@ -76,11 +76,10 @@ pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result
     var p2 = battle.side(.P2);
     if (p1.stored().hp == 0 or p2.stored().hp == 0) return replace(battle, c1, c2, options);
 
-    var s1 = false;
-    var s2 = false;
-
-    if (!selectMove(battle, .P1, c1, c2, &s1)) return .Error;
-    if (!selectMove(battle, .P2, c2, c1, &s2)) return .Error;
+    const s1 = selectMove(battle, .P1, c1, c2);
+    if (s1 == .err) return .Error;
+    const s2 = selectMove(battle, .P2, c2, c1);
+    if (s2 == .err) return .Error;
 
     // On cartridge, SwitchPlayerMon / SwitchEnemyMon run during move selection before turn order;
     // Pokémon Showdown defers voluntary switches to doTurn
@@ -144,14 +143,10 @@ fn findFirstAlive(side: *const Side) u8 {
     return 0;
 }
 
-fn selectMove(
-    battle: anytype,
-    player: Player,
-    choice: Choice,
-    foe_choice: Choice,
-    skip_turn: *bool,
-) bool {
-    if (pkmn.options.calc and choice.type == .Pass) return true;
+const SelectMove = enum { ok, skip, desync, err };
+
+fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choice) SelectMove {
+    if (pkmn.options.calc and choice.type == .Pass) return .ok;
     assert(choice.type != .Pass);
 
     var side = battle.side(player);
@@ -163,41 +158,49 @@ fn selectMove(
 
     // pre-battle menu
     if (volatiles.Recharging or volatiles.Rage) {
+        var result: SelectMove = .ok;
         // GLITCH: MainInBattleLoop skips clearing FLINCHED for both sides when the local player
-        // is Recharging or using Rage, causing a desync if the other player is not
+        // is Recharging or using Rage, leaving FLINCHED set on one device and cleared on the
+        // other. Defer desync until .FlinchedCheck (or turn end if not erased by faint/new flinch).
         if (!pkmn.options.mod and volatiles.Flinch) {
+            @branchHint(.unlikely);
             const foe_volatiles = &battle.foe(player).active.volatiles;
-            if (!foe_volatiles.Recharging and !foe_volatiles.Rage) return false;
+            if (!foe_volatiles.Recharging and !foe_volatiles.Rage) {
+                volatiles.Flinch = false;
+                result = .desync;
+            }
         }
-        if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
+        if (showdown and battle.foe(player).active.volatiles.Binding) result = .skip;
         setPerceived(battle, player);
-        return true;
+        return result;
     }
+    var result: SelectMove = .ok;
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
     if (!showdown) {
         if (!pkmn.options.mod and volatiles.Flinch) {
+            @branchHint(.unlikely);
             const foe_volatiles = &battle.foe(player).active.volatiles;
-            if (foe_volatiles.Recharging or foe_volatiles.Rage) return false;
+            if (foe_volatiles.Recharging or foe_volatiles.Rage) result = .desync;
         }
         volatiles.Flinch = false;
     }
     if (volatiles.Thrashing or volatiles.Charging) {
-        if (showdown and battle.foe(player).active.volatiles.Binding) skip_turn.* = true;
+        if (showdown and battle.foe(player).active.volatiles.Binding) result = .skip;
         setPerceived(battle, player);
-        return true;
+        return result;
     }
 
-    // battle menu
-    if (choice.type == .Switch) return true;
+    // battle menu: switching clears BattleStatus1 (including FLINCHED) on both devices
+    if (choice.type == .Switch) return .ok;
 
     // pre-move select
     if (Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP) or volatiles.Bide) {
         assert(choice.data == @intFromBool(showdown));
         if (showdown and volatiles.Bide and battle.foe(player).active.volatiles.Binding) {
-            skip_turn.* = true;
+            result = .skip;
         }
         setPerceived(battle, player);
-        return true;
+        return result;
     }
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
@@ -206,16 +209,16 @@ fn selectMove(
         if (foe_choice.type == .Switch) {
             const last = side.active.move(battle.lastMove(player).index);
             if (last.id == .Metronome) side.last_selected_move = last.id;
-            if (last.id == .MirrorMove and !pkmn.options.mod) return false;
+            if (last.id == .MirrorMove and !pkmn.options.mod) return .err;
         }
-        return true;
+        return result;
     }
 
     if (battle.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         // executeMove returns early on SKIP_TURN before beforeMove checks skip_turn
         setSkipTurn(battle, player);
-        return true;
+        return result;
     }
 
     // move select
@@ -231,7 +234,7 @@ fn selectMove(
     }
     saveMove(battle, player, choice);
 
-    return true;
+    return result;
 }
 
 fn setSelectedMove(battle: anytype, player: Player, id: Move) void {
@@ -398,13 +401,14 @@ fn doTurn(
     battle: anytype,
     player: Player,
     player_choice: Choice,
-    player_skip: bool,
+    player_select: SelectMove,
     foe_player: Player,
     foe_choice: Choice,
-    foe_skip: bool,
+    foe_select: SelectMove,
     options: anytype,
 ) !?Result {
     assert(player_choice.type != .Pass);
+    assert(player_select != .err and foe_select != .err);
     assert(battle.side(player).stored().hp > 0 and battle.side(foe_player).stored().hp > 0);
 
     var residual = true;
@@ -419,35 +423,67 @@ fn doTurn(
             battle,
             player,
             player_choice,
-            player_skip,
+            player_select,
             &residual,
             options,
         )) |r| return r;
         if (try checkFaint(battle, foe_player, !foe_sub, options)) |r| return r;
     }
     if (residual) try handleResidual(battle, player, options);
-    if (try checkFaint(battle, player, false, options)) |r| return r;
+    if (try checkFaint(battle, player, false, options)) |r| {
+        if (!pkmn.options.mod and r.type == .None and foe_select == .desync) {
+            @branchHint(.unlikely);
+            if (!battle.side(foe_player).active.volatiles.Flinch) return .Error;
+        }
+        return r;
+    }
 
     if (!showdown) options.chance.clearPending();
 
     residual = true;
+    var second_select = foe_select;
     const calc = pkmn.options.calc and foe_choice.type == .Pass;
     if (foe_choice.type == .Switch) {
         if (showdown) try switchIn(battle, foe_player, foe_choice.data, false, options);
     } else if (!calc) {
+        // A fresh mid-turn Flinch proc from the faster move sets FLINCHED on both devices,
+        // resolving any MainInBattleLoop asymmetry before the second Pokémon acts.
+        if (!pkmn.options.mod and second_select == .desync) {
+            @branchHint(.unlikely);
+            if (battle.side(foe_player).active.volatiles.Flinch) second_select = .ok;
+        }
         const player_sub = !showdown and battle.side(player).active.volatiles.Substitute;
         if (try executeMove(
             battle,
             foe_player,
             foe_choice,
-            foe_skip,
+            second_select,
             &residual,
             options,
         )) |r| return r;
         if (try checkFaint(battle, player, !player_sub, options)) |r| return r;
     }
     if (residual) try handleResidual(battle, foe_player, options);
-    if (try checkFaint(battle, foe_player, false, options)) |r| return r;
+    if (try checkFaint(battle, foe_player, false, options)) |r| {
+        if (!pkmn.options.mod and r.type == .None and player_select == .desync) {
+            @branchHint(.unlikely);
+            if (!battle.side(player).active.volatiles.Flinch) return .Error;
+        }
+        return r;
+    }
+
+    // If an asymmetric FLINCHED bit from MainInBattleLoop was neither cleared by a new Flinch proc
+    // nor erased by fainting/switching, GB1 and GB2 still disagree on BattleStatus1.FLINCHED.
+    if (!pkmn.options.mod and
+        (player_select == .desync or second_select == .desync))
+    {
+        @branchHint(.unlikely);
+        if ((player_select == .desync and !battle.side(player).active.volatiles.Flinch) or
+            (second_select == .desync and !battle.side(foe_player).active.volatiles.Flinch))
+        {
+            return .Error;
+        }
+    }
 
     // Flinch is bugged on Pokémon Showdown because it gets implemented with a duration which causes
     // it to get removed in the non-existent "residual" phase instead of during move selection
@@ -463,7 +499,7 @@ fn executeMove(
     battle: anytype,
     player: Player,
     choice: Choice,
-    skip: bool,
+    select: SelectMove,
     residual: *bool,
     options: anytype,
 ) !?Result {
@@ -501,7 +537,7 @@ fn executeMove(
 
     var skip_can = false;
     var skip_pp = false;
-    switch (try beforeMove(battle, player, perceived, skip, residual, options)) {
+    switch (try beforeMove(battle, player, perceived, select, residual, options)) {
         .done => return null,
         .skip_can => skip_can = true,
         .skip_pp => skip_pp = true,
@@ -534,7 +570,7 @@ fn beforeMove(
     battle: anytype,
     player: Player,
     perceived: Move,
-    skip: bool,
+    select: SelectMove,
     residual: *bool,
     options: anytype,
 ) !BeforeMove {
@@ -554,7 +590,7 @@ fn beforeMove(
         side.last_used_move = .None;
         return .done;
     }
-    if (skip or foe.active.volatiles.Binding) {
+    if ((showdown and select == .skip) or foe.active.volatiles.Binding) {
         try log.cant(.{ ident, .Bound });
         return .done;
     }
@@ -565,6 +601,7 @@ fn beforeMove(
         try log.cant(.{ ident, .Flinch });
         return .done;
     }
+    if (!pkmn.options.mod and select == .desync) return .err;
     if (volatiles.Recharging) {
         volatiles.Recharging = false;
         try log.cant(.{ ident, .Recharge });

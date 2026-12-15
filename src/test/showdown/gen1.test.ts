@@ -4163,6 +4163,96 @@ describe('Gen 1', () => {
         '|turn|3',
       ]);
     }
+    // KOing a Raging + Flinched foe before .FlinchedCheck erases FLINCHED asymmetry (no desync)
+    {
+      const proc = SECONDARY(ranged(77, 256) - 1);
+      const b = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, proc,
+        HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Snorlax', evs, moves: ['Headbutt', 'Quick Attack']},
+      ], [
+        {species: 'Caterpie', evs, moves: ['Rage']},
+        {species: 'Chansey', evs, moves: ['Splash']},
+      ], battle2 => {
+        battle2.p2.pokemon[0].hp = 200;
+      });
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 2', 'move 1');
+
+      verify(b, [
+        '|switch|p1a: Snorlax|Snorlax|523/523',
+        '|switch|p2a: Caterpie|Caterpie|200/293',
+        '|turn|1',
+        '|move|p2a: Caterpie|Rage|p1a: Snorlax',
+        '|-damage|p1a: Snorlax|512/523',
+        '|move|p1a: Snorlax|Headbutt|p2a: Caterpie',
+        '|-damage|p2a: Caterpie|58/293',
+        '|-boost|p2a: Caterpie|atk|1|[from] Rage',
+        '|turn|2',
+        '|move|p1a: Snorlax|Quick Attack|p2a: Caterpie',
+        '|-damage|p2a: Caterpie|0 fnt',
+        '|faint|p2a: Caterpie',
+      ]);
+    }
+    // Re-flinching a Raging + Flinched foe sets FLINCHED on both devices (no desync)
+    {
+      const proc = SECONDARY(ranged(77, 256) - 1);
+      const b = startBattle([
+        TIE(2), HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, proc,
+        TIE(1), HIT, NO_CRIT, MIN_DMG, proc,
+      ], [
+        {species: 'Chansey', evs, moves: ['Headbutt']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Rage']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 1', 'move 1');
+
+      verify(b, [
+        '|move|p2a: Chansey|Rage|p1a: Chansey',
+        '|-damage|p1a: Chansey|681/703',
+        '|move|p1a: Chansey|Headbutt|p2a: Chansey',
+        '|-damage|p2a: Chansey|627/703',
+        '|-boost|p2a: Chansey|atk|1|[from] Rage',
+        '|turn|2',
+        '|move|p1a: Chansey|Headbutt|p2a: Chansey',
+        '|-damage|p2a: Chansey|551/703',
+        '|-boost|p2a: Chansey|atk|1|[from] Rage',
+        '|cant|p2a: Chansey|flinch',
+        '|turn|3',
+      ]);
+    }
+    // Putting a Raging + Flinched foe to Sleep leaves FLINCHED asymmetric in WRAM (desyncs on cart)
+    {
+      const proc = SECONDARY(ranged(77, 256) - 1);
+      const b = startBattle([
+        TIE(2), HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, proc,
+        TIE(1), HIT, SLP(2),
+      ], [
+        {species: 'Chansey', evs, moves: ['Headbutt', 'Spore']},
+      ], [
+        {species: 'Chansey', evs, moves: ['Rage']},
+      ]);
+
+      b.makeChoices('move 1', 'move 1');
+      b.makeChoices('move 2', 'move 1');
+
+      verify(b, [
+        '|move|p2a: Chansey|Rage|p1a: Chansey',
+        '|-damage|p1a: Chansey|681/703',
+        '|move|p1a: Chansey|Headbutt|p2a: Chansey',
+        '|-damage|p2a: Chansey|627/703',
+        '|-boost|p2a: Chansey|atk|1|[from] Rage',
+        '|turn|2',
+        '|move|p1a: Chansey|Spore|p2a: Chansey',
+        '|-status|p2a: Chansey|slp|[from] move: Spore',
+        '|cant|p2a: Chansey|slp',
+        '|turn|3',
+      ]);
+    }
   });
 
   test('Mimic effect', () => {
