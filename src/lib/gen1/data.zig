@@ -59,8 +59,70 @@ const showdown = pkmn.options.showdown;
 /// The pseudo random number generator used by Generation I.
 pub const PRNG = rng.PRNG(1);
 
-/// Representation of a Generation I battle.
+/// Representation of a Generation I battle (bundled mutable `State` + immutable `Teams` data).
 pub fn Battle(comptime RNG: anytype) type {
+    return extern struct {
+        const Self = @This();
+
+        /// Immutable team definitions.
+        teams: Teams,
+        /// Mutable per-turn battle state.
+        state: State(RNG),
+
+        /// Returns the `Side` for the given `player`.
+        pub fn side(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
+            assert(isPointerTo(self, Self));
+            return self.state.side(player);
+        }
+
+        /// Returns the `Side` of the opponent for the given `player`.
+        pub fn foe(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
+            assert(isPointerTo(self, Self));
+            return self.state.foe(player);
+        }
+
+        /// Returns an identifier for the active Pokémon of `player`.
+        pub fn active(self: *const Self, player: Player) ID {
+            return self.state.active(player);
+        }
+
+        /// Returns the `MoveDetails` for the given `player`.
+        pub fn lastMove(
+            self: anytype,
+            player: Player,
+        ) PointerType(@TypeOf(self), MoveDetails) {
+            assert(isPointerTo(self, Self));
+            return self.state.lastMove(player);
+        }
+
+        /// Returns the `Desync` state for the given `player`.
+        pub fn desync(self: anytype, player: Player) PointerType(@TypeOf(self), Desync) {
+            assert(isPointerTo(self, Self));
+            return self.state.desync(player);
+        }
+
+        /// Returns the immutable `Team` for the given `player`.
+        pub fn team(self: anytype, player: Player) PointerType(@TypeOf(self), Team) {
+            assert(isPointerTo(self, Self));
+            return self.teams.get(player);
+        }
+
+        /// Returns the result of applying Player 1's choice `c1` and Player 2's choice `c2` to the
+        /// battle, optionally writing protocol message logs to `options.log` if `pkmn.options.log`
+        /// is enabled.
+        pub fn update(self: *Self, c1: Choice, c2: Choice, options: anytype) !Result {
+            return self.state.update(&self.teams, c1, c2, options);
+        }
+
+        /// Fills in `out` with the possible choices for `player` given `request`.
+        pub fn choices(self: *const Self, player: Player, request: Choice.Type, out: []Choice) u8 {
+            return self.state.choices(player, request, out);
+        }
+    };
+}
+
+/// Representation of the mutable state of a Generation I battle.
+pub fn State(comptime RNG: anytype) type {
     return extern struct {
         const Self = @This();
 
@@ -74,6 +136,8 @@ pub fn Battle(comptime RNG: anytype) type {
         last_moves: [2]MoveDetails = @splat(.{}),
         /// The pseudo random number generator.
         rng: RNG,
+        /// Opponent-side cartridge WRAM required to detect link-battle desyncs.
+        desyncs: [if (pkmn.options.desyncs) 2 else 0]Desync = @splat(.{}),
 
         /// Returns the `Side` for the given `player`.
         pub fn side(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
@@ -81,7 +145,7 @@ pub fn Battle(comptime RNG: anytype) type {
             return &self.sides[@backingInt(player)];
         }
 
-        /// Returns the `Side` of the opponent for the given `player`
+        /// Returns the `Side` of the opponent for the given `player`.
         pub fn foe(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
             assert(isPointerTo(self, Self));
             return &self.sides[@backingInt(player.foe())];
@@ -101,11 +165,24 @@ pub fn Battle(comptime RNG: anytype) type {
             return &self.last_moves[@backingInt(player)];
         }
 
+        /// Returns the `Desync` state for the given `player`.
+        pub fn desync(self: anytype, player: Player) PointerType(@TypeOf(self), Desync) {
+            comptime assert(pkmn.options.desyncs);
+            assert(isPointerTo(self, Self));
+            return &self.desyncs[@backingInt(player)];
+        }
+
         /// Returns the result of applying Player 1's choice `c1` and Player 2's choice `c2` to the
-        /// battle, optionally writing protocol message logs to `options.log` if `pkmn.options.log`
-        /// is enabled.
-        pub fn update(self: *Self, c1: Choice, c2: Choice, options: anytype) !Result {
-            return mechanics.update(self, c1, c2, options);
+        /// battle state using the immutable `teams`, optionally writing protocol message logs to
+        /// `options.log` if `pkmn.options.log` is enabled.
+        pub fn update(
+            self: *Self,
+            teams: *const Teams,
+            c1: Choice,
+            c2: Choice,
+            options: anytype,
+        ) !Result {
+            return mechanics.update(self, teams, c1, c2, options);
         }
 
         /// Fills in `out` with the possible choices for the `player` given the `request` and
@@ -113,9 +190,9 @@ pub fn Battle(comptime RNG: anytype) type {
         /// length at least `MAX_CHOICES` (`CHOICES_SIZE` is recommended) as slots at indexes >= the
         /// return value may be written speculatively and contain garbage data.
         ///
-        /// This function may return 0 due to how the Transform + Mirror Move/Metronome PP error
-        /// interacts with Disable, in which case there are no possible choices for the player to
-        /// make (i.e. on the cartridge a soft-lock occurs).
+        /// This function may return 0 due to how the Transform + Mirror Move/Metronome PP error or
+        /// PP Up + Disable interacts with `AnyMoveToSelect`, in which case there are no possible
+        /// choices for the player to make (i.e. on the cartridge a soft-lock occurs).
         ///
         /// This function will always return choices > 0 if `pkmn.options.showdown` is true.
         pub fn choices(self: *const Self, player: Player, request: Choice.Type, out: []Choice) u8 {
@@ -124,17 +201,42 @@ pub fn Battle(comptime RNG: anytype) type {
     };
 }
 
-test Battle {
-    try expectEqual(384, @sizeOf(Battle(PRNG)));
+test State {
+    try expectEqual(if (pkmn.options.desyncs) 256 else 192, @sizeOf(State(PRNG)));
+    try expectEqual(216, @sizeOf(Teams));
+    try expectEqual(if (pkmn.options.desyncs) 472 else 408, @sizeOf(Battle(PRNG)));
 }
 
-/// Representation of one side of a Generation I Pokémon battle.
+/// Opponent-side cartridge WRAM required to detect Generation I link-battle desyncs for a single
+/// player (`wEnemyMonPP`, `wEnemyMon1..6PP`, and mismatched `ChargeEffect` moves).
+pub const Desync = extern struct {
+    /// Opponent's view of the player's active move PP (`wEnemyMonPP`), raw 8-bit cartridge bytes
+    /// (`(pp_ups << 6) | pp`). `ExecuteEnemyMove` never decrements these, while `IncrementMovePP`
+    /// increments them and `TransformEffect_` resets them to 5/0.
+    active_pp: [4]u8 = @splat(0),
+    /// Opponent's view of the player's stored party move PP (`wEnemyMon1..6PP`), raw 8-bit bytes.
+    /// Copied into `active_pp` on switch-in and incremented unconditionally by `IncrementMovePP`.
+    party_pp: [6][4]u8 = @splat(@splat(0)),
+    /// Whether the active Pokémon entered `ChargeEffect` with `wPlayerSelectedMove !=
+    /// wEnemySelectedMove` (two different Charge moves in the same invulnerability group).
+    /// Devices stay in sync through the charge turn and diverge on release when
+    /// `ExecutePlayerMove` calls `GetCurrentMove` while `ExecuteEnemyMove` reuses `wEnemyMoveNum`.
+    charge: bool = false,
+    /// Spare bytes within this 32-byte per-player half of the desync cache line.
+    _: [3]u8 = @splat(0),
+
+    comptime {
+        assert(@sizeOf(Desync) == 32);
+    }
+};
+
+/// Representation of the mutable state for one side of a Generation I Pokémon battle.
 pub const Side = extern struct {
-    /// The player's party in its original order
-    pokemon: [6]Pokemon = @splat(.{}),
     /// The active Pokémon for the side, zero initialized if the battle has yet to start.
-    /// Note that fainted Pokémon are still consider "active" until their replacement switches in.
+    /// Note that fainted Pokémon are still considered "active" until their replacement switches in.
     active: ActivePokemon = .{},
+    /// Mutable per-Pokémon party state in its original order.
+    pokemon: [6]Pokemon = @splat(.{}),
     /// One-based slot indexes reflecting the current order of the player's party.
     order: [6]u8 = @splat(0),
     /// The last move the player selected.
@@ -143,7 +245,7 @@ pub const Side = extern struct {
     last_used_move: Move = .None,
 
     comptime {
-        assert(@sizeOf(Side) == 184);
+        assert(@sizeOf(Side) == 88);
     }
 
     /// Returns the stored `Pokemon` corresponding to the one-indexed party `slot`.
@@ -159,6 +261,66 @@ pub const Side = extern struct {
     pub fn stored(self: anytype) PointerType(@TypeOf(self), Pokemon) {
         assert(isPointerTo(self, Side));
         return self.get(1);
+    }
+};
+
+/// Mutable party-slot state for a single Generation I Pokémon.
+pub const Pokemon = extern struct {
+    /// The Pokémon's current HP.
+    hp: u16 = 0,
+    /// Remaining PP for each move slot (plain 0..63 on Pokémon Showdown; raw 8-bit
+    /// `(pp_ups << 6) | pp` on cartridge).
+    pp: [4]u8 = @splat(0),
+    /// The Pokémon's current status.
+    status: u8 = 0,
+
+    _: u8 = 0,
+
+    comptime {
+        assert(@sizeOf(Pokemon) == 8);
+    }
+};
+
+/// Immutable team definitions for both players of a Generation I battle.
+pub const Teams = extern struct {
+    /// Immutable team definition for Player 1.
+    p1: Team = .{},
+    /// Immutable team definition for Player 2.
+    p2: Team = .{},
+
+    comptime {
+        assert(@sizeOf(Teams) == 216);
+    }
+
+    /// Returns the `Team` for the given `player`.
+    pub fn get(self: anytype, player: Player) PointerType(@TypeOf(self), Team) {
+        assert(isPointerTo(self, Teams));
+        return if (player == .P1) &self.p1 else &self.p2;
+    }
+};
+
+/// Immutable team definition for a single player in a Generation I battle.
+pub const Team = extern struct {
+    /// The player's static Pokémon sets in original party order.
+    sets: [6]Set = @splat(.{}),
+
+    comptime {
+        assert(@sizeOf(Team) == 108);
+    }
+
+    /// Returns the static `Set` corresponding to the one-indexed party `slot` in `side.order`.
+    pub fn get(self: anytype, side: *const Side, slot: u8) PointerType(@TypeOf(self), Set) {
+        assert(isPointerTo(self, Team));
+        assert(slot > 0 and slot <= 6);
+        const id = side.order[slot - 1];
+        assert(id > 0 and id <= 6);
+        return &self.sets[id - 1];
+    }
+
+    /// Returns the static `Set` corresponding to the `active` Pokémon (slot 1) in `side.order`.
+    pub fn stored(self: anytype, side: *const Side) PointerType(@TypeOf(self), Set) {
+        assert(isPointerTo(self, Team));
+        return self.get(side, 1);
     }
 };
 
@@ -192,16 +354,12 @@ pub const ActivePokemon = extern struct {
     }
 };
 
-/// Representation of the state for single Generation I Pokémon while inactive in the party.
-pub const Pokemon = extern struct {
+/// Immutable static set definition for a single Generation I Pokémon.
+pub const Set = extern struct {
     /// The Pokémon's unmodified stats.
     stats: Stats(u16) = .{},
-    /// The Pokémon's original stored move slots.
-    moves: [4]MoveSlot = @splat(.{}),
-    /// The Pokémon's current HP.
-    hp: u16 = 0,
-    /// The Pokémon's current status.
-    status: u8 = 0,
+    /// The Pokémon's original stored move IDs.
+    moves: [4]Move = @splat(.None),
     /// The Pokémon's original species.
     species: Species = .None,
     /// The Pokémon's original types.
@@ -209,30 +367,20 @@ pub const Pokemon = extern struct {
     /// The Pokémon's level.
     level: u8 = 100,
 
-    comptime {
-        assert(@sizeOf(Pokemon) == 24);
-    }
+    _: u8 = 0,
 
-    /// Returns the Pokémon's original move slot located at the one-indexed `mslot`.
-    pub fn move(self: anytype, mslot: u8) PointerType(@TypeOf(self), MoveSlot) {
-        assert(isPointerTo(self, Pokemon));
-        assert(mslot > 0 and mslot <= 4);
-        assert(self.moves[mslot - 1].id != .None);
-        return &self.moves[mslot - 1];
+    comptime {
+        assert(@sizeOf(Set) == 18);
     }
 };
 
-/// Representation of a Generation I Pokémon's move slot in a battle.
-pub const MoveSlot = bitpack struct(u16) {
+/// Representation of a Generation I Pokémon's move slot while active in battle.
+pub const MoveSlot = extern struct {
     /// The identifier for the move.
     id: Move = .None,
-    /// The remaining PP of the move.
-    pp: u6 = 0,
-    /// Whether the opponent's view of this slot's PP (`wEnemyMonPP`) disagrees on zero vs.
-    /// non-zero (used to detect the cartridge Disable PP desync).
-    desync: bool = false,
-
-    _: u1 = 0,
+    /// The remaining PP of the move (plain 0..63 on Pokémon Showdown; raw 8-bit
+    /// `(pp_ups << 6) | pp` on cartridge).
+    pp: u8 = 0,
 
     comptime {
         assert(@sizeOf(MoveSlot) == 2);
@@ -242,13 +390,11 @@ pub const MoveSlot = bitpack struct(u16) {
 test MoveSlot {
     var ms: MoveSlot = .{ .id = .Wrap, .pp = 1 };
     ms.pp -%= 1;
-    ms.desync = true;
     try expectEqual(Move.Wrap, ms.id);
     try expectEqual(0, ms.pp);
-    try expect(ms.desync);
     ms.pp -%= 1;
-    try expectEqual(63, ms.pp);
-    try expect(ms.desync);
+    try expectEqual(0xFF, ms.pp);
+    try expectEqual(63, ms.pp & 0x3F);
 }
 
 /// Details required to detect desyncs based on the move last selected/executed by players.
@@ -269,7 +415,7 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     ///   - Rage 40 BP (`!showdown`): `HandleSelfConfusionDamage` overwrites `MovePower=40` and
     ///     subsequent Rage turns skip `GetCurrentMove`, so `volatiles.Rage` + `overwritten`
     ///     identifies doubled-BP Rage (neither Bide nor `SKIP_TURN` can run during Rage).
-    ///   - Counter desync (`!pkmn.options.mod`): tracks when `wPlayerMove*` is counterable even
+    ///   - Counter desync (`pkmn.options.desyncs`): tracks when `wPlayerMove*` is counterable even
     ///     though `last_selected_move` isn't (confusion self-hit, Bide unleash, or a previously
     ///     counterable move preserved across `SKIP_TURN`).
     overwritten: bool = false,
