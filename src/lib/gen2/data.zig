@@ -48,16 +48,51 @@ const showdown = pkmn.options.showdown;
 pub const PRNG = rng.PRNG(2);
 
 pub fn Battle(comptime RNG: anytype) type {
-    const padding = if (!showdown) 3 else 5;
+    return extern struct {
+        const Self = @This();
+
+        teams: Teams,
+        state: State(RNG),
+
+        pub fn side(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
+            assert(isPointerTo(self, Self));
+            return self.state.side(player);
+        }
+
+        pub fn foe(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
+            assert(isPointerTo(self, Self));
+            return self.state.foe(player);
+        }
+
+        pub fn active(self: *const Self, player: Player) ID {
+            return self.state.active(player);
+        }
+
+        pub fn team(self: anytype, player: Player) PointerType(@TypeOf(self), Team) {
+            assert(isPointerTo(self, Self));
+            return self.teams.get(player);
+        }
+
+        pub fn update(self: *Self, c1: Choice, c2: Choice, options: anytype) !Result {
+            return self.state.update(&self.teams, c1, c2, options);
+        }
+
+        pub fn choices(self: *const Self, player: Player, request: Choice.Type, out: []Choice) u8 {
+            return self.state.choices(player, request, out);
+        }
+    };
+}
+
+pub fn State(comptime RNG: anytype) type {
+    const padding = if (showdown) 5 else 3;
     return extern struct {
         const Self = @This();
 
         sides: [2]Side,
-        rng: RNG,
         turn: u16 = 0,
         field: Field = .{},
-
         _: [padding]u8 = @splat(0),
+        rng: RNG,
 
         pub fn side(self: anytype, player: Player) PointerType(@TypeOf(self), Side) {
             assert(isPointerTo(self, Self));
@@ -70,20 +105,28 @@ pub fn Battle(comptime RNG: anytype) type {
         }
 
         pub fn active(self: *const Self, player: Player) ID {
-            return player.ident(@intCast(self.side(player).pokemon[0].position));
+            return player.ident(@intCast(self.side(player).order[0]));
         }
 
-        pub fn update(self: *Self, c1: Choice, c2: Choice, options: anytype) !Result {
-            return mechanics.update(self, c1, c2, options);
+        pub fn update(
+            self: *Self,
+            teams: *const Teams,
+            c1: Choice,
+            c2: Choice,
+            options: anytype,
+        ) !Result {
+            return mechanics.update(self, teams, c1, c2, options);
         }
 
-        pub fn choices(self: *Self, player: Player, request: Choice.Type, out: []Choice) u8 {
+        pub fn choices(self: *const Self, player: Player, request: Choice.Type, out: []Choice) u8 {
             return mechanics.choices(self, player, request, out);
         }
     };
 }
 
-test Battle {
+test State {
+    try expectEqual(224, @sizeOf(State(PRNG)));
+    try expectEqual(288, @sizeOf(Teams));
     try expectEqual(512, @sizeOf(Battle(PRNG)));
 }
 
@@ -100,13 +143,13 @@ pub const Weather = enum(u4) {
 };
 
 pub const Side = extern struct {
-    pokemon: [6]Pokemon = @splat(.{}),
     active: ActivePokemon align(8) = .{},
     conditions: Conditions = .{},
+    pokemon: [6]Pokemon = @splat(.{}),
+    order: [6]u8 = @splat(0),
+    last_selected_move: Move = .None,
     // NB: wLastPlayerCounterMove / wLastEnemyCounterMove (wLastPlayerMove / wLastEnemyMove)
     last_used_move: Move = .None,
-
-    _: [7]u8 = @splat(0),
 
     const Conditions = bitpack struct(u32) {
         Spikes: bool = false,
@@ -127,13 +170,13 @@ pub const Side = extern struct {
     };
 
     comptime {
-        assert(@sizeOf(Side) == 248);
+        assert(@sizeOf(Side) == 104);
     }
 
     pub fn get(self: anytype, slot: u8) PointerType(@TypeOf(self), Pokemon) {
         assert(isPointerTo(self, Side));
         assert(slot > 0 and slot <= 6);
-        const id = self.pokemon[slot - 1].position;
+        const id = self.order[slot - 1];
         assert(id > 0 and id <= 6);
         return &self.pokemon[id - 1];
     }
@@ -157,7 +200,53 @@ pub const Side = extern struct {
     // }
 };
 
-// NOTE: DVs (Gender & Hidden Power) and Happiness are stored only in Pokemon
+pub const Pokemon = extern struct {
+    hp: u16 = 0,
+    pp: [4]u8 = @splat(0),
+    status: u8 = 0,
+    item: Item = .None,
+
+    comptime {
+        assert(@sizeOf(Pokemon) == 8);
+    }
+};
+
+pub const Teams = extern struct {
+    p1: Team = .{},
+    p2: Team = .{},
+
+    comptime {
+        assert(@sizeOf(Teams) == 288);
+    }
+
+    pub fn get(self: anytype, player: Player) PointerType(@TypeOf(self), Team) {
+        assert(isPointerTo(self, Teams));
+        return if (player == .P1) &self.p1 else &self.p2;
+    }
+};
+
+pub const Team = extern struct {
+    sets: [6]Set = @splat(.{}),
+
+    comptime {
+        assert(@sizeOf(Team) == 144);
+    }
+
+    pub fn get(self: anytype, side: *const Side, slot: u8) PointerType(@TypeOf(self), Set) {
+        assert(isPointerTo(self, Team));
+        assert(slot > 0 and slot <= 6);
+        const id = side.order[slot - 1];
+        assert(id > 0 and id <= 6);
+        return &self.sets[id - 1];
+    }
+
+    pub fn stored(self: anytype, side: *const Side) PointerType(@TypeOf(self), Set) {
+        assert(isPointerTo(self, Team));
+        return self.get(side, 1);
+    }
+};
+
+// NOTE: DVs (Gender & Hidden Power) and Happiness are stored only in Set
 pub const ActivePokemon = extern struct {
     volatiles: Volatiles align(4) = .{},
     stats: Stats(u16) = .{},
@@ -180,28 +269,19 @@ pub const ActivePokemon = extern struct {
     }
 };
 
-pub const Pokemon = extern struct {
+pub const Set = extern struct {
     stats: Stats(u16) = .{},
-    moves: [4]MoveSlot = @splat(.{}),
-    types: Types = .{},
     dvs: DVs = .{},
-    hp: u16 = 0,
-    status: u8 = 0,
+    moves: [4]Move = @splat(.None),
+    types: Types = .{},
     species: Species = .None,
     level: u8 = 100,
-    item: Item = .None,
     happiness: u8 = 255,
-    position: u8 = 0,
+
+    _: u8 = 0,
 
     comptime {
-        assert(@sizeOf(Pokemon) == 32);
-    }
-
-    pub fn move(self: anytype, mslot: u8) PointerType(@TypeOf(self), MoveSlot) {
-        assert(isPointerTo(self, Pokemon));
-        assert(mslot > 0 and mslot <= 4);
-        assert(self.moves[mslot - 1].id != .None);
-        return &self.moves[mslot - 1];
+        assert(@sizeOf(Set) == 24);
     }
 };
 
