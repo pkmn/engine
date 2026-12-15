@@ -35,13 +35,20 @@ pub fn build(b: *std.Build) !void {
     const log = b.option(bool, "log", "Enable protocol message logging") orelse false;
     const chance = b.option(bool, "chance", "Enable update probability tracking") orelse false;
     const calc = b.option(bool, "calc", "Enable damage calculator support") orelse false;
+    const desyncs = b.option(bool, "desyncs", "Enable cartridge link-battle desyncs");
     const extra = b.option([]const []const u8, "option", "Enable extra option");
+
+    if (showdown and (desyncs orelse false)) {
+        std.log.err("Option -Ddesyncs=true is incompatible with -Dshowdown\n", .{});
+        return error.InvalidOption;
+    }
 
     const options = b.addOptions();
     options.addOption(?bool, "showdown", showdown);
     options.addOption(?bool, "log", log);
     options.addOption(?bool, "chance", chance);
     options.addOption(?bool, "calc", calc);
+    options.addOption(?bool, "desyncs", desyncs);
 
     if (extra) |opts| {
         for (opts) |opt| {

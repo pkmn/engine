@@ -7,6 +7,7 @@ pub const Options = struct {
     log: ?bool = null,
     chance: ?bool = null,
     calc: ?bool = null,
+    desyncs: ?bool = null,
     mod: ?bool = null,
     advance: ?bool = null,
     ebc: ?bool = null,
@@ -24,8 +25,23 @@ pub const log = get("log", false);
 pub const chance = get("chance", false);
 /// Whether or not damage calculator support is enabled.
 pub const calc = get("calc", false);
+/// Whether or not cartridge link-battle desyncs are enabled (defaults to `!mod`).
+pub const desyncs = init: {
+    if (mod and explicit("desyncs") == true) {
+        @compileError(if (showdown)
+            "option desyncs (true) is incompatible with showdown (true)."
+        else
+            "option desyncs (true) is incompatible with mod (true).");
+    }
+    break :init get("desyncs", !mod);
+};
 
-pub const mod = showdown or get("mod", false);
+pub const mod = init: {
+    if (showdown and explicit("mod") == false) {
+        @compileError("option mod (false) is incompatible with showdown (true).");
+    }
+    break :init showdown or get("mod", false);
+};
 pub const advance = get("advance", true);
 pub const ebc = get("ebc", true);
 pub const key = get("key", false);
@@ -34,6 +50,10 @@ pub const overwrite = get("overwrite", true);
 pub const internal = get("internal", false);
 
 fn get(comptime name: []const u8, default: bool) bool {
+    return explicit(name) orelse default;
+}
+
+fn explicit(comptime name: []const u8) ?bool {
     var build_enable: ?bool = null;
     var root_enable: ?bool = null;
 
@@ -51,5 +71,5 @@ fn get(comptime name: []const u8, default: bool) bool {
         }
     }
 
-    return root_enable orelse (build_enable orelse default);
+    return root_enable orelse build_enable;
 }
