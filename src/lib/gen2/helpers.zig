@@ -10,7 +10,6 @@ const Choice = common.Choice;
 const DVs = data.DVs;
 const Item = data.Item;
 const Move = data.Move;
-const MoveSlot = data.MoveSlot;
 const PSRNG = rng.PSRNG;
 const showdown = options.showdown;
 const Species = data.Species;
@@ -27,9 +26,14 @@ pub const Battle = struct {
         p2: []const Pokemon,
     ) data.Battle(data.PRNG) {
         var rand = PSRNG.init(seed);
+        const s1 = Side.init(p1);
+        const s2 = Side.init(p2);
         return .{
-            .rng = prng(&rand),
-            .sides = .{ Side.init(p1), Side.init(p2) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .rng = prng(&rand),
+            },
         };
     }
 
@@ -38,17 +42,28 @@ pub const Battle = struct {
         p1: []const Pokemon,
         p2: []const Pokemon,
     ) data.Battle(rng.FixedRNG(2, rolls.len)) {
+        const s1 = Side.init(p1);
+        const s2 = Side.init(p2);
         return .{
-            .rng = .{ .rolls = rolls },
-            .sides = .{ Side.init(p1), Side.init(p2) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .rng = .{ .rolls = rolls },
+            },
         };
     }
 
     pub fn random(rand: *PSRNG, opt: Options) data.Battle(data.PRNG) {
+        const r = prng(rand);
+        const s1 = Side.random(rand, opt);
+        const s2 = Side.random(rand, opt);
         return .{
-            .rng = prng(rand),
-            .turn = 0,
-            .sides = .{ Side.random(rand, opt), Side.random(rand, opt) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .turn = 0,
+                .rng = r,
+            },
         };
     }
 };
@@ -100,27 +115,34 @@ pub fn prng(rand: *PSRNG) data.PRNG {
 }
 
 pub const Side = struct {
-    pub fn init(ps: []const Pokemon) data.Side {
+    team: data.Team = .{},
+    side: data.Side = .{},
+
+    pub fn init(ps: []const Pokemon) Side {
         assert(ps.len > 0 and ps.len <= 6);
-        var side = data.Side{};
+        var out: Side = .{};
 
         for (0..ps.len) |i| {
-            side.pokemon[i] = Pokemon.init(ps[i]);
-            side.pokemon[i].position = @as(u4, @intCast(i)) + 1;
+            const p = Pokemon.init(ps[i]);
+            out.team.sets[i] = p.set;
+            out.side.pokemon[i] = p.pokemon;
+            out.side.order[i] = @as(u4, @intCast(i)) + 1;
         }
-        return side;
+        return out;
     }
 
-    pub fn random(rand: *PSRNG, opt: Options) data.Side {
+    pub fn random(rand: *PSRNG, opt: Options) Side {
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 5 + 1) else 6;
-        var side = data.Side{};
+        var out: Side = .{};
 
         for (0..n) |i| {
-            side.pokemon[i] = Pokemon.random(rand, opt);
-            side.pokemon[i].position = @as(u4, @intCast(i)) + 1;
+            const p = Pokemon.random(rand, opt);
+            out.team.sets[i] = p.set;
+            out.side.pokemon[i] = p.pokemon;
+            out.side.order[i] = @as(u4, @intCast(i)) + 1;
         }
 
-        return side;
+        return out;
     }
 };
 
@@ -136,15 +158,21 @@ pub const Pokemon = struct {
     dvs: gen1.DVs = .{},
     stats: Stats(u16) = .{ .hp = EXP, .atk = EXP, .def = EXP, .spe = EXP, .spa = EXP, .spd = EXP },
 
-    pub fn init(p: Pokemon) data.Pokemon {
-        var pokemon = data.Pokemon{};
-        pokemon.species = p.species;
+    pub const Data = struct {
+        set: data.Set = .{},
+        pokemon: data.Pokemon = .{},
+    };
+
+    pub fn init(p: Pokemon) Data {
+        var set: data.Set = .{};
+        var pokemon: data.Pokemon = .{};
+        set.species = p.species;
         const species = Species.get(p.species);
-        inline for (@typeInfo(@TypeOf(pokemon.stats)).@"struct".field_names) |field_name| {
+        inline for (@typeInfo(@TypeOf(set.stats)).@"struct".field_names) |field_name| {
             const hp = comptime std.mem.eql(u8, field_name, "hp");
             const spc =
                 comptime std.mem.eql(u8, field_name, "spa") or std.mem.eql(u8, field_name, "spd");
-            @field(pokemon.stats, field_name) = Stats(u16).calc(
+            @field(set.stats, field_name) = Stats(u16).calc(
                 field_name,
                 @field(species.stats, field_name),
                 if (hp) p.dvs.hp() else if (spc) p.dvs.spc else @field(p.dvs, field_name),
@@ -154,25 +182,21 @@ pub const Pokemon = struct {
         }
         assert(p.moves.len > 0 and p.moves.len <= 4);
         for (p.moves, 0..) |m, j| {
-            pokemon.moves[j].id = m;
+            set.moves[j] = m;
             // NB: PP can be at most 61 legally (though can overflow to 63)
             const pp: u8 = Move.pp(m);
-            pokemon.moves[j].pp = pp + @as(u8, 3) * @min(pp / 5, 7);
+            pokemon.pp[j] = pp + @as(u8, 3) * @min(pp / 5, 7);
         }
         pokemon.item = p.item;
-        if (p.hp) |hp| {
-            pokemon.hp = hp;
-        } else {
-            pokemon.hp = pokemon.stats.hp;
-        }
+        pokemon.hp = p.hp orelse set.stats.hp;
         pokemon.status = p.status;
-        pokemon.types = species.types;
-        pokemon.level = p.level;
-        pokemon.dvs = DVs.from(p.species, p.dvs);
-        return pokemon;
+        set.types = species.types;
+        set.level = p.level;
+        set.dvs = DVs.from(p.species, p.dvs);
+        return .{ .set = set, .pokemon = pokemon };
     }
 
-    pub fn random(rand: *PSRNG, opt: Options) data.Pokemon {
+    pub fn random(rand: *PSRNG, opt: Options) Data {
         const s: Species = @fromBackingInt(rand.range(u8, 1, Species.size + 1));
         const species = Species.get(s);
         const lvl = if (rand.chance(u8, 1, 20)) rand.range(u8, 1, 99 + 1) else 100;
@@ -196,39 +220,46 @@ pub const Pokemon = struct {
             );
         }
 
-        var ms: [4]MoveSlot = @splat(.{});
+        var moves: [4]Move = @splat(.None);
+        var pp: [4]u8 = @splat(0);
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 3 + 1) else 4;
         for (0..n) |i| {
             var m: Move = .None;
             sample: while (true) {
                 m = @fromBackingInt(rand.range(u8, 1, Move.size + 1));
                 if (m == .Struggle) continue :sample;
-                for (0..i) |j| if (ms[j].id == m) continue :sample;
+                for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }
             const pp_ups: u8 =
                 if (!opt.cleric and rand.chance(u8, 1, 10)) rand.range(u2, 0, 2 + 1) else 3;
             // NB: PP can be at most 61 legally (though can overflow to 63)
             const max_pp: u8 = @intCast(Move.pp(m) + pp_ups * @min(Move.pp(m) / 5, 7));
-            ms[i] = .{
-                .id = m,
-                .pp = if (opt.cleric) max_pp else rand.range(u8, 0, max_pp + 1),
-            };
+            moves[i] = m;
+            pp[i] = if (opt.cleric) max_pp else rand.range(u8, 0, max_pp + 1);
         }
+        const hp = if (opt.cleric) stats.hp else rand.range(u16, 0, stats.hp + 1);
+        const status = if (!opt.cleric and rand.chance(u8, 1, 6 + 1))
+            0 | (@as(u8, 1) << rand.range(u3, 1, 6 + 1))
+        else
+            0;
+        const happiness = if (rand.chance(u8, 1, 10 + 1)) rand.range(u8, 0, 255) else 255;
         return .{
-            .species = s,
-            .types = species.types,
-            .dvs = DVs.from(s, dvs),
-            .level = lvl,
-            .stats = stats,
-            .hp = if (opt.cleric) stats.hp else rand.range(u16, 0, stats.hp + 1),
-            .status = if (!opt.cleric and rand.chance(u8, 1, 6 + 1))
-                0 | (@as(u8, 1) << rand.range(u3, 1, 6 + 1))
-            else
-                0,
-            .happiness = if (rand.chance(u8, 1, 10 + 1)) rand.range(u8, 0, 255) else 255,
-            .item = item,
-            .moves = ms,
+            .set = .{
+                .species = s,
+                .types = species.types,
+                .dvs = DVs.from(s, dvs),
+                .level = lvl,
+                .stats = stats,
+                .happiness = happiness,
+                .moves = moves,
+            },
+            .pokemon = .{
+                .hp = hp,
+                .status = status,
+                .item = item,
+                .pp = pp,
+            },
         };
     }
 };

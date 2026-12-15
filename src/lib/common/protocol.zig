@@ -353,26 +353,28 @@ pub fn Log(comptime WriterT: type) type {
             return self.writer.writeAll(&bytes);
         }
 
-        // ident: ID, pokemon: <Pokemon>
+        // ident: ID, pokemon: <Pokemon>, set: <Set>
         pub fn switched(self: Self, args: anytype) Error!void {
             return switchDrag(self, .Switch, args);
         }
 
-        // ident: ID, pokemon: <Pokemon>
+        // ident: ID, pokemon: <Pokemon>, set: <Set>
         fn switchDrag(self: Self, arg: ArgType, args: anytype) Error!void {
             if (!enabled) return;
 
-            const has_gender = @hasField(@TypeOf(args[1].*), "dvs");
+            const pokemon = args[1];
+            const set = args[2];
+            const has_gender = @hasField(@TypeOf(set.*), "dvs");
             var bytes: [if (has_gender) 10 else 9]u8 = undefined;
             bytes[0] = @backingInt(arg);
             bytes[1] = @backingInt(args[0]);
-            bytes[2] = @backingInt(args[1].species);
-            if (has_gender) bytes[3] = @backingInt(args[1].dvs.gender);
+            bytes[2] = @backingInt(set.species);
+            if (has_gender) bytes[3] = @backingInt(set.dvs.gender);
             const off = if (has_gender) 4 else 3;
-            bytes[off] = args[1].level;
-            std.mem.writeInt(u16, bytes[off + 1 ..][0..2], args[1].hp, endian);
-            std.mem.writeInt(u16, bytes[off + 3 ..][0..2], args[1].stats.hp, endian);
-            bytes[off + 5] = args[1].status;
+            bytes[off] = set.level;
+            std.mem.writeInt(u16, bytes[off + 1 ..][0..2], pokemon.hp, endian);
+            std.mem.writeInt(u16, bytes[off + 3 ..][0..2], set.stats.hp, endian);
+            bytes[off + 5] = pokemon.status;
             return self.writer.writeAll(&bytes);
         }
 
@@ -438,29 +440,31 @@ pub fn Log(comptime WriterT: type) type {
             try self.writer.writeAll(&.{ @backingInt(ArgType.Tie), @backingInt(ArgType.None) });
         }
 
-        // ident: ID, pokemon: <Pokemon>, reason: Damage
+        // ident: ID, pokemon: <Pokemon>, set: <Set>, reason: Damage
         pub fn damage(self: Self, args: anytype) Error!void {
             return hpStatus(self, .Damage, Damage, args);
         }
 
-        // ident: ID, pokemon: <Pokemon>, reason: Heal
-        // ident: ID, pokemon: <Pokemon>, reason: .Drain, target: ID
+        // ident: ID, pokemon: <Pokemon>, set: <Set>, reason: Heal
+        // ident: ID, pokemon: <Pokemon>, set: <Set>, reason: .Drain, target: ID
         pub fn heal(self: Self, args: anytype) Error!void {
-            assert(args[2] != .Drain or args.len == 4);
+            assert(args[3] != .Drain or args.len == 5);
             return hpStatus(self, .Heal, Heal, args);
         }
 
         fn hpStatus(self: Self, arg: ArgType, comptime Reason: type, args: anytype) Error!void {
             if (!enabled) return;
 
-            var bytes: [if (args.len == 4) 9 else 8]u8 = undefined;
+            const pokemon = args[1];
+            const set = args[2];
+            var bytes: [if (args.len == 5) 9 else 8]u8 = undefined;
             bytes[0] = @backingInt(arg);
             bytes[1] = @backingInt(args[0]);
-            std.mem.writeInt(u16, bytes[2..4], args[1].hp, endian);
-            std.mem.writeInt(u16, bytes[4..6], args[1].stats.hp, endian);
-            bytes[6] = args[1].status;
-            bytes[7] = @backingInt(@as(Reason, args[2]));
-            if (args.len == 4) bytes[8] = @backingInt(args[3]);
+            std.mem.writeInt(u16, bytes[2..4], pokemon.hp, endian);
+            std.mem.writeInt(u16, bytes[4..6], set.stats.hp, endian);
+            bytes[6] = pokemon.status;
+            bytes[7] = @backingInt(@as(Reason, args[3]));
+            if (args.len == 5) bytes[8] = @backingInt(args[4]);
             return self.writer.writeAll(&bytes);
         }
 
@@ -706,7 +710,7 @@ pub fn Log(comptime WriterT: type) type {
             });
         }
 
-        // ident: ID, pokemon: <Pokemon>
+        // ident: ID, pokemon: <Pokemon>, set: <Set>
         pub fn drag(self: Self, args: anytype) Error!void {
             return switchDrag(self, .Drag, args);
         }
@@ -745,7 +749,7 @@ pub fn Log(comptime WriterT: type) type {
             });
         }
 
-        // ident: ID, pokemon: <Pokemon>, reason: SetHP
+        // ident: ID, pokemon: <Pokemon>, set: <Set>, reason: SetHP
         pub fn sethp(self: Self, args: anytype) Error!void {
             return hpStatus(self, .SetHP, SetHP, args);
         }
@@ -1311,11 +1315,11 @@ test "|move|" {
 
 test "|switch|" {
     var snorlax = gen1.helpers.Pokemon.init(.{ .species = .Snorlax, .moves = &.{.Splash} });
-    snorlax.level = 91;
-    snorlax.hp = 200;
-    snorlax.stats.hp = 400;
-    snorlax.status = gen1.Status.init(.PAR);
-    try log.switched(.{ p2.ident(3), &snorlax });
+    snorlax.set.level = 91;
+    snorlax.pokemon.hp = 200;
+    snorlax.set.stats.hp = 400;
+    snorlax.pokemon.status = gen1.Status.init(.PAR);
+    try log.switched(.{ p2.ident(3), &snorlax.pokemon, &snorlax.set });
     const par = 0b1000000;
     var expected: []const u8 = switch (endian) {
         .big => &.{ N(ArgType.Switch), 0b1011, N(S1.Snorlax), 91, 0, 200, 1, 144, par },
@@ -1324,10 +1328,10 @@ test "|switch|" {
     try expectLog1(expected, buf[0..9]);
     writer.reset();
 
-    snorlax.level = 100;
-    snorlax.hp = 0;
-    snorlax.status = 0;
-    try log.switched(.{ p2.ident(3), &snorlax });
+    snorlax.set.level = 100;
+    snorlax.pokemon.hp = 0;
+    snorlax.pokemon.status = 0;
+    try log.switched(.{ p2.ident(3), &snorlax.pokemon, &snorlax.set });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Switch), 0b1011, N(S1.Snorlax), 100, 0, 0, 1, 144, 0 },
         .little => &.{ N(ArgType.Switch), 0b1011, N(S1.Snorlax), 100, 0, 0, 144, 1, 0 },
@@ -1335,8 +1339,8 @@ test "|switch|" {
     try expectLog1(expected, buf[0..9]);
     writer.reset();
 
-    snorlax.hp = 400;
-    try log.switched(.{ p2.ident(3), &snorlax });
+    snorlax.pokemon.hp = 400;
+    try log.switched(.{ p2.ident(3), &snorlax.pokemon, &snorlax.set });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Switch), 0b1011, N(S1.Snorlax), 100, 1, 144, 1, 144, 0 },
         .little => &.{ N(ArgType.Switch), 0b1011, N(S1.Snorlax), 100, 144, 1, 144, 1, 0 },
@@ -1345,11 +1349,11 @@ test "|switch|" {
     writer.reset();
 
     var blissey = gen2.helpers.Pokemon.init(.{ .species = .Blissey, .moves = &.{.Splash} });
-    blissey.level = 91;
-    blissey.hp = 200;
-    blissey.stats.hp = 400;
-    blissey.status = gen2.Status.init(.PAR);
-    try log.switched(.{ p2.ident(3), &blissey });
+    blissey.set.level = 91;
+    blissey.pokemon.hp = 200;
+    blissey.set.stats.hp = 400;
+    blissey.pokemon.status = gen2.Status.init(.PAR);
+    try log.switched(.{ p2.ident(3), &blissey.pokemon, &blissey.set });
     expected = &(.{
         N(ArgType.Switch),
         0b1011,
@@ -1408,9 +1412,9 @@ test "|tie|" {
 
 test "|-damage|" {
     var chansey = gen1.helpers.Pokemon.init(.{ .species = .Chansey, .moves = &.{.Splash} });
-    chansey.hp = 612;
-    chansey.status = gen1.Status.slp(1);
-    try log.damage(.{ p2.ident(2), &chansey, .None });
+    chansey.pokemon.hp = 612;
+    chansey.pokemon.status = gen1.Status.slp(1);
+    try log.damage(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .None });
     var expected: []const u8 = switch (endian) {
         .big => &.{ N(ArgType.Damage), 0b1010, 2, 100, 2, 191, 1, N(Damage.None) },
         .little => &.{ N(ArgType.Damage), 0b1010, 100, 2, 191, 2, 1, N(Damage.None) },
@@ -1418,10 +1422,10 @@ test "|-damage|" {
     try expectLog1(expected, buf[0..8]);
     writer.reset();
 
-    chansey.hp = 100;
-    chansey.stats.hp = 256;
-    chansey.status = 0;
-    try log.damage(.{ p2.ident(2), &chansey, .Confusion });
+    chansey.pokemon.hp = 100;
+    chansey.set.stats.hp = 256;
+    chansey.pokemon.status = 0;
+    try log.damage(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .Confusion });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Damage), 0b1010, 0, 100, 1, 0, 0, N(Damage.Confusion) },
         .little => &.{ N(ArgType.Damage), 0b1010, 100, 0, 0, 1, 0, N(Damage.Confusion) },
@@ -1429,8 +1433,8 @@ test "|-damage|" {
     try expectLog1(expected, buf[0..8]);
     writer.reset();
 
-    chansey.status = gen1.Status.init(.PSN);
-    try log.damage(.{ p2.ident(2), &chansey, .Recoil });
+    chansey.pokemon.status = gen1.Status.init(.PSN);
+    try log.damage(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .Recoil });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Damage), 0b1010, 0, 100, 1, 0, 0b1000, N(Damage.Recoil) },
         .little => &.{ N(ArgType.Damage), 0b1010, 100, 0, 0, 1, 0b1000, N(Damage.Recoil) },
@@ -1441,9 +1445,9 @@ test "|-damage|" {
 
 test "|-heal|" {
     var chansey = gen1.helpers.Pokemon.init(.{ .species = .Chansey, .moves = &.{.Splash} });
-    chansey.hp = 612;
-    chansey.status = gen1.Status.slp(1);
-    try log.heal(.{ p2.ident(2), &chansey, .None });
+    chansey.pokemon.hp = 612;
+    chansey.pokemon.status = gen1.Status.slp(1);
+    try log.heal(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .None });
     var expected: []const u8 = switch (endian) {
         .big => &.{ N(ArgType.Heal), 0b1010, 2, 100, 2, 191, 1, N(Heal.None) },
         .little => &.{ N(ArgType.Heal), 0b1010, 100, 2, 191, 2, 1, N(Heal.None) },
@@ -1451,10 +1455,10 @@ test "|-heal|" {
     try expectLog1(expected, buf[0..8]);
     writer.reset();
 
-    chansey.hp = 100;
-    chansey.stats.hp = 256;
-    chansey.status = 0;
-    try log.heal(.{ p2.ident(2), &chansey, .Silent });
+    chansey.pokemon.hp = 100;
+    chansey.set.stats.hp = 256;
+    chansey.pokemon.status = 0;
+    try log.heal(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .Silent });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Heal), 0b1010, 0, 100, 1, 0, 0, N(Heal.Silent) },
         .little => &.{ N(ArgType.Heal), 0b1010, 100, 0, 0, 1, 0, N(Heal.Silent) },
@@ -1462,7 +1466,7 @@ test "|-heal|" {
     try expectLog1(expected, buf[0..8]);
     writer.reset();
 
-    try log.heal(.{ p2.ident(2), &chansey, .Drain, p1.ident(1) });
+    try log.heal(.{ p2.ident(2), &chansey.pokemon, &chansey.set, .Drain, p1.ident(1) });
     expected = switch (endian) {
         .big => &.{ N(ArgType.Heal), 0b1010, 0, 100, 1, 0, 0, N(Heal.Drain), 1 },
         .little => &.{ N(ArgType.Heal), 0b1010, 100, 0, 0, 1, 0, N(Heal.Drain), 1 },
@@ -1695,11 +1699,11 @@ test "|-transform|" {
 
 test "|drag|" {
     var blissey = gen2.helpers.Pokemon.init(.{ .species = .Blissey, .moves = &.{.Splash} });
-    blissey.level = 91;
-    blissey.hp = 200;
-    blissey.stats.hp = 400;
-    blissey.status = gen2.Status.init(.PAR);
-    try log.drag(.{ p2.ident(3), &blissey });
+    blissey.set.level = 91;
+    blissey.pokemon.hp = 200;
+    blissey.set.stats.hp = 400;
+    blissey.pokemon.status = gen2.Status.init(.PAR);
+    try log.drag(.{ p2.ident(3), &blissey.pokemon, &blissey.set });
     const par = 0b1000000;
     const expected = &(.{
         N(ArgType.Drag),
@@ -1739,8 +1743,8 @@ test "|-cureteam|" {
 
 test "|-sethp|" {
     var blissey = gen2.helpers.Pokemon.init(.{ .species = .Blissey, .moves = &.{.PainSplit} });
-    blissey.hp = 612;
-    try log.sethp(.{ p2.ident(2), &blissey, .Silent });
+    blissey.pokemon.hp = 612;
+    try log.sethp(.{ p2.ident(2), &blissey.pokemon, &blissey.set, .Silent });
     const expected: []const u8 = switch (endian) {
         .big => &.{ N(ArgType.SetHP), 0b1010, 2, 100, 2, 201, 0, N(SetHP.Silent) },
         .little => &.{ N(ArgType.SetHP), 0b1010, 100, 2, 201, 2, 0, N(SetHP.Silent) },

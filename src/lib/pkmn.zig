@@ -77,13 +77,23 @@ pub const gen1 = struct {
     pub const PRNG = data.PRNG;
     /// Representation of a Generation I battle.
     pub const Battle = data.Battle;
+    /// Representation of the mutable state of a Generation I battle.
+    pub const State = data.State;
+    /// Opponent-side cartridge WRAM required to detect Generation I link-battle desyncs.
+    pub const Desync = data.Desync;
     /// Representation of one side of a Generation I Pokémon battle.
     pub const Side = data.Side;
+    /// Mutable party-slot state for a single Generation I Pokémon.
+    pub const Pokemon = data.Pokemon;
+    /// Immutable team definitions for both players of a Generation I battle.
+    pub const Teams = data.Teams;
+    /// Immutable team definition for a single player in a Generation I battle.
+    pub const Team = data.Team;
     /// Representation of the state for single Generation I Pokémon while active in battle.
     pub const ActivePokemon = data.ActivePokemon;
-    /// Representation of the state for single Generation I Pokémon while inactive in the party.
-    pub const Pokemon = data.Pokemon;
-    /// Representation of a Generation I Pokémon's move slot in a battle.
+    /// Immutable static set definition for a single Generation I Pokémon.
+    pub const Set = data.Set;
+    /// Representation of a Generation I Pokémon's move slot while active in battle.
     pub const MoveSlot = data.MoveSlot;
     /// Details required to detect desyncs based on the move last selected/executed by players.
     pub const MoveDetails = data.MoveDetails;
@@ -166,11 +176,15 @@ pub const gen2 = struct {
     pub const NULL = data.NULL;
     pub const PRNG = data.PRNG;
     pub const Battle = data.Battle;
+    pub const State = data.State;
     pub const Field = data.Field;
     pub const Weather = data.Weather;
     pub const Side = data.Side;
-    pub const ActivePokemon = data.ActivePokemon;
     pub const Pokemon = data.Pokemon;
+    pub const Teams = data.Teams;
+    pub const Team = data.Team;
+    pub const ActivePokemon = data.ActivePokemon;
+    pub const Set = data.Set;
     pub const Gender = data.Gender;
     pub const DVs = data.DVs;
     pub const MoveSlot = data.MoveSlot;

@@ -8,7 +8,6 @@ const assert = std.debug.assert;
 const Choice = common.Choice;
 const DVs = data.DVs;
 const Move = data.Move;
-const MoveSlot = data.MoveSlot;
 const PSRNG = rng.PSRNG;
 const showdown = options.showdown;
 const Species = data.Species;
@@ -36,9 +35,15 @@ pub const Battle = struct {
         p2: []const Pokemon,
     ) data.Battle(data.PRNG) {
         var rand = PSRNG.init(seed);
+        const s1 = Side.init(p1);
+        const s2 = Side.init(p2);
         return .{
-            .rng = prng(&rand),
-            .sides = .{ Side.init(p1), Side.init(p2) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .rng = prng(&rand),
+                .desyncs = initDesyncs(s1.side, s2.side),
+            },
         };
     }
 
@@ -49,22 +54,45 @@ pub const Battle = struct {
         p1: []const Pokemon,
         p2: []const Pokemon,
     ) data.Battle(rng.FixedRNG(1, rolls.len)) {
+        const s1 = Side.init(p1);
+        const s2 = Side.init(p2);
         return .{
-            .rng = .{ .rolls = rolls },
-            .sides = .{ Side.init(p1), Side.init(p2) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .rng = .{ .rolls = rolls },
+                .desyncs = initDesyncs(s1.side, s2.side),
+            },
         };
     }
 
     /// Returns a Generation I battle that is randomly generated based on the `rand` and `opts`.
     pub fn random(rand: *PSRNG, opts: Options) data.Battle(data.PRNG) {
+        const r = prng(rand);
+        const s1 = Side.random(rand, opts);
+        const s2 = Side.random(rand, opts);
         return .{
-            .rng = prng(rand),
-            .turn = 0,
-            .last_damage = 0,
-            .sides = .{ Side.random(rand, opts), Side.random(rand, opts) },
+            .teams = .{ .p1 = s1.team, .p2 = s2.team },
+            .state = .{
+                .sides = .{ s1.side, s2.side },
+                .turn = 0,
+                .last_damage = 0,
+                .rng = r,
+                .desyncs = initDesyncs(s1.side, s2.side),
+            },
         };
     }
 };
+
+fn initDesyncs(s1: data.Side, s2: data.Side) [if (options.desyncs) 2 else 0]data.Desync {
+    if (!options.desyncs) return .{};
+    var desyncs: [2]data.Desync = @splat(.{});
+    for (0..6) |i| {
+        desyncs[0].party_pp[i] = s1.pokemon[i].pp;
+        desyncs[1].party_pp[i] = s2.pokemon[i].pp;
+    }
+    return desyncs;
+}
 
 fn prng(rand: *PSRNG) data.PRNG {
     return .{
@@ -103,31 +131,38 @@ fn prng(rand: *PSRNG) data.PRNG {
     };
 }
 
-/// Helpers to simplify initialization of a Generation I side.
+/// Helpers to simplify initialization of a Generation I side and team.
 pub const Side = struct {
-    /// Initializes a Generation I side with the team specified by `ps`.
-    pub fn init(ps: []const Pokemon) data.Side {
+    team: data.Team = .{},
+    side: data.Side = .{},
+
+    /// Initializes a Generation I side and team specified by `ps`.
+    pub fn init(ps: []const Pokemon) Side {
         assert(ps.len > 0 and ps.len <= 6);
-        var side = data.Side{};
+        var out: Side = .{};
 
         for (0..ps.len) |i| {
-            side.pokemon[i] = Pokemon.init(ps[i]);
-            side.order[i] = @as(u4, @intCast(i)) + 1;
+            const p = Pokemon.init(ps[i]);
+            out.team.sets[i] = p.set;
+            out.side.pokemon[i] = p.pokemon;
+            out.side.order[i] = @as(u4, @intCast(i)) + 1;
         }
-        return side;
+        return out;
     }
 
-    /// Returns a Generation I side that is randomly generated based on the `rand` and `opts`.
-    pub fn random(rand: *PSRNG, opts: Options) data.Side {
+    /// Returns a Generation I side and team randomly generated based on the `rand` and `opts`.
+    pub fn random(rand: *PSRNG, opts: Options) Side {
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 5 + 1) else 6;
-        var side = data.Side{};
+        var out: Side = .{};
 
         for (0..n) |i| {
-            side.pokemon[i] = Pokemon.random(rand, opts);
-            side.order[i] = @as(u4, @intCast(i)) + 1;
+            const p = Pokemon.random(rand, opts);
+            out.team.sets[i] = p.set;
+            out.side.pokemon[i] = p.pokemon;
+            out.side.order[i] = @as(u4, @intCast(i)) + 1;
         }
 
-        return side;
+        return out;
     }
 };
 
@@ -151,13 +186,20 @@ pub const Pokemon = struct {
     /// The Pokémon's stat experience.
     stats: Stats(u16) = .{ .hp = EXP, .atk = EXP, .def = EXP, .spe = EXP, .spc = EXP },
 
+    /// Pair of static `Set` and mutable `Pokemon` initialized from a `helpers.Pokemon`.
+    pub const Data = struct {
+        set: data.Set = .{},
+        pokemon: data.Pokemon = .{},
+    };
+
     /// Initializes a Generation I Pokémon based on the information in `p`.
-    pub fn init(p: Pokemon) data.Pokemon {
-        var pokemon = data.Pokemon{};
-        pokemon.species = p.species;
+    pub fn init(p: Pokemon) Data {
+        var set: data.Set = .{};
+        var pokemon: data.Pokemon = .{};
+        set.species = p.species;
         const species = Species.get(p.species);
-        inline for (@typeInfo(@TypeOf(pokemon.stats)).@"struct".field_names) |field_name| {
-            @field(pokemon.stats, field_name) = Stats(u16).calc(
+        inline for (@typeInfo(@TypeOf(set.stats)).@"struct".field_names) |field_name| {
+            @field(set.stats, field_name) = Stats(u16).calc(
                 field_name,
                 @field(species.stats, field_name),
                 if (comptime std.mem.eql(u8, field_name, "hp"))
@@ -170,23 +212,20 @@ pub const Pokemon = struct {
         }
         assert(p.moves.len > 0 and p.moves.len <= 4);
         for (p.moves, 0..) |m, j| {
-            pokemon.moves[j].id = m;
+            set.moves[j] = m;
             // NB: PP can be at most 61 legally (though can overflow to 63)
-            pokemon.moves[j].pp = @intCast(@min(Move.pp(m) / 5 * 8, 61));
+            const max_pp: u8 = @intCast(@min(Move.pp(m) / 5 * 8, 61));
+            pokemon.pp[j] = if (showdown) max_pp else (3 << 6) | max_pp;
         }
-        if (p.hp) |hp| {
-            pokemon.hp = hp;
-        } else {
-            pokemon.hp = pokemon.stats.hp;
-        }
+        pokemon.hp = p.hp orelse set.stats.hp;
         pokemon.status = p.status;
-        pokemon.types = species.types;
-        pokemon.level = p.level;
-        return pokemon;
+        set.types = species.types;
+        set.level = p.level;
+        return .{ .set = set, .pokemon = pokemon };
     }
 
     /// Returns a Generation I Pokémon that is randomly generated based on the `rand` and `opts`.
-    pub fn random(rand: *PSRNG, opt: Options) data.Pokemon {
+    pub fn random(rand: *PSRNG, opt: Options) Data {
         const s: Species = @fromBackingInt(rand.range(u8, 1, Species.size + 1));
         const species = Species.get(s);
         const lvl = if (rand.chance(u8, 1, 20)) rand.range(u8, 1, 99 + 1) else 100;
@@ -205,7 +244,8 @@ pub const Pokemon = struct {
             );
         }
 
-        var ms: [4]MoveSlot = @splat(.{});
+        var moves: [4]Move = @splat(.None);
+        var pp: [4]u8 = @splat(0);
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 3 + 1) else 4;
         for (0..n) |i| {
             var m: Move = .None;
@@ -213,31 +253,35 @@ pub const Pokemon = struct {
                 m = @fromBackingInt(rand.range(u8, 1, Move.size - 1 + 1));
                 if (opt.durations and durations(m)) continue :sample;
                 if (opt.block and blocked(m)) continue :sample;
-                for (0..i) |j| if (ms[j].id == m) continue :sample;
+                for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }
             const pp_ups: u8 =
                 if (!opt.cleric and rand.chance(u8, 1, 10)) rand.range(u2, 0, 2 + 1) else 3;
             // NB: PP can be at most 61 legally (though can overflow to 63)
             const max_pp: u6 = @intCast(Move.pp(m) + pp_ups * @min(Move.pp(m) / 5, 7));
-            ms[i] = .{
-                .id = m,
-                .pp = if (opt.cleric) max_pp else rand.range(u6, 0, @as(u7, max_pp) + 1),
-            };
+            const cur_pp: u8 = if (opt.cleric) max_pp else rand.range(u6, 0, @as(u7, max_pp) + 1);
+            moves[i] = m;
+            pp[i] = if (showdown) cur_pp else (pp_ups << 6) | cur_pp;
         }
 
         return .{
-            .species = s,
-            .types = species.types,
-            .level = lvl,
-            .stats = stats,
-            .hp = if (opt.cleric) stats.hp else rand.range(u16, 0, stats.hp + 1),
-            .status = if (!opt.cleric and rand.chance(u8, 1, 6 + 1))
-                // NB: This will only assign sleep as 2 or 4 when rolled
-                0 | (@as(u8, 1) << rand.range(u3, 1, 6 + 1))
-            else
-                0,
-            .moves = ms,
+            .set = .{
+                .species = s,
+                .types = species.types,
+                .level = lvl,
+                .stats = stats,
+                .moves = moves,
+            },
+            .pokemon = .{
+                .hp = if (opt.cleric) stats.hp else rand.range(u16, 0, stats.hp + 1),
+                .status = if (!opt.cleric and rand.chance(u8, 1, 6 + 1))
+                    // NB: This will only assign sleep as 2 or 4 when rolled
+                    0 | (@as(u8, 1) << rand.range(u3, 1, 6 + 1))
+                else
+                    0,
+                .pp = pp,
+            },
         };
     }
 };

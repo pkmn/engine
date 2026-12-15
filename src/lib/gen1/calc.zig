@@ -3,7 +3,6 @@ const DEBUG = @import("../common/debug.zig").print;
 const chance = @import("chance.zig");
 const common = @import("../common/data.zig");
 const data = @import("data.zig");
-const helpers = @import("helpers.zig");
 const optional = @import("../common/optional.zig");
 const pkmn = @import("../pkmn.zig");
 const protocol = @import("../common/protocol.zig");
@@ -181,7 +180,8 @@ pub const Options = struct {
 pub const MAX_FRONTIER = 90;
 
 pub fn transitions(
-    battle: anytype,
+    state: anytype,
+    teams: *const data.Teams,
     c1: Choice,
     c2: Choice,
     allocator: std.mem.Allocator,
@@ -206,12 +206,14 @@ pub fn transitions(
         Calc{},
     );
 
-    var b = battle;
-    _ = try b.update(c1, c2, &opts);
+    var s = state;
+    _ = try s.update(teams, c1, c2, &opts);
     stats.updates += 1;
 
-    const p1 = b.side(.P1);
-    const p2 = b.side(.P2);
+    const p1 = s.side(.P1);
+    const p2 = s.side(.P2);
+    const p1_lvl = teams.p1.stored(p1).level;
+    const p2_lvl = teams.p2.stored(p2).level;
 
     var p: Rational(u256) = .{ .p = 0, .q = 1 };
     try frontier.append(allocator, opts.chance.actions);
@@ -258,8 +260,8 @@ pub fn transitions(
         for (Rolls.binding(f.p2, d.p2, p2_par)) |p2_bind| { a.p2.binding = p2_bind;
         for (Rolls.hit(f.p1, p1_par)) |p1_hit| { a.p1.hit = p1_hit;
         for (Rolls.hit(f.p2, p2_par)) |p2_hit| { a.p2.hit = p2_hit;
-        for (Rolls.psywave(f.p1, p1, p1_hit)) |p1_psywave| { a.p1.psywave = p1_psywave;
-        for (Rolls.psywave(f.p2, p2, p2_hit)) |p2_psywave| { a.p2.psywave = p2_psywave;
+        for (Rolls.psywave(f.p1, p1_lvl, p1_hit)) |p1_psywave| { a.p1.psywave = p1_psywave;
+        for (Rolls.psywave(f.p2, p2_lvl, p2_hit)) |p2_psywave| { a.p2.psywave = p2_psywave;
         for (Rolls.moveSlot(f.p1, p1_hit)) |p1_slot| { a.p1.move_slot = p1_slot;
         for (Rolls.moveSlot(f.p2, p2_hit)) |p2_slot| { a.p2.move_slot = p2_slot;
         for (Rolls.multiHit(f.p1, p1_hit)) |p1_multi| { a.p1.multi_hit = p1_multi;
@@ -286,8 +288,8 @@ pub fn transitions(
                 opts.chance = .{ .probability = .{}, .durations = d };
                 const q = &opts.chance.probability;
 
-                b = battle;
-                _ = try b.update(c1, c2, &opts);
+                s = state;
+                _ = try s.update(teams, c1, c2, &opts);
 
                 stats.updates += 1;
 
@@ -427,7 +429,7 @@ pub fn update(
         // Ensure we can generate all transitions from the same original state
         // (we must change the battle's RNG from a FixedRNG to a PRNG because
         // the transitions function relies on RNG for discovery of states)
-        if (try transitions(unfix(original), c1, c2, allocator, out, err, .{
+        if (try transitions(unfix(original.state), &original.teams, c1, c2, allocator, out, err, .{
             .durations = durations,
             .cap = true,
         })) |stats| try expect(stats.frontier <= MAX_FRONTIER);
@@ -448,7 +450,7 @@ pub fn update(
 
     // The actual battle excluding its RNG field should match a copy updated with
     // overridden RNG (the copy RNG may have advanced because of no-ops)
-    copy.rng = battle.rng;
+    copy.state.rng = battle.state.rng;
     try expectEqual(battle.*, copy);
 
     // Demonstrate that even with the duration rolls changed, the duration
@@ -480,7 +482,7 @@ fn expectEqualActions(expected: Actions, actual: Actions) !void {
     };
 }
 
-fn unfix(actual: anytype) data.Battle(data.PRNG) {
+fn unfix(actual: anytype) data.State(data.PRNG) {
     return .{
         .sides = actual.sides,
         .turn = actual.turn,
@@ -492,6 +494,7 @@ fn unfix(actual: anytype) data.Battle(data.PRNG) {
             else
                 .{ 123, 234, 56, 78, 9, 101, 112, 131, 4 },
         } },
+        .desyncs = actual.desyncs,
     };
 }
 
@@ -805,16 +808,16 @@ pub const Rolls = struct {
     };
 
     /// Returns a slice with the correct range of values for psywave given the `action` state,
-    /// the `side`, and the state of the `parent` (whether the player's Pokémon's move hit).
+    /// the Pokémon's `level`, and the state of the `parent` (whether the Pokémon's move hit).
     pub fn psywave(
         action: Action,
-        side: *data.Side,
+        level: u8,
         parent: Optional(bool),
     ) []const u8 {
         if (parent == .false or action.psywave == 0) return &PSYWAVE_NONE;
-        const max: u8 = @truncate(@as(u16, side.stored().level) * 3 / 2);
+        const max: u8 = @truncate(@as(u16, level) * 3 / 2);
         if (max <= 1) return &PSYWAVE_NONE;
-        const min: usize = @intFromBool(pkmn.options.mod);
+        const min: usize = @intFromBool(!pkmn.options.desyncs);
         return PSYWAVE[min..max];
     }
 
@@ -1150,26 +1153,17 @@ test "Rolls.metronome" {
 
 test "Rolls.psywave" {
     const actions: Actions = .{ .p2 = .{ .psywave = 79 } };
-    var side = helpers.Side.init(&[_]helpers.Pokemon{.{
-        .species = .Bulbasaur,
-        .level = 100,
-        .moves = &[_]data.Move{.Tackle},
-    }});
 
-    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p1, &side, .None));
-    var rolls = Rolls.psywave(actions.p2, &side, .None);
-    try expectEqual(if (pkmn.options.showdown) 2 else 1, rolls[0]);
+    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p1, 100, .None));
+    var rolls = Rolls.psywave(actions.p2, 100, .None);
+    try expectEqual(if (!pkmn.options.desyncs) 2 else 1, rolls[0]);
     try expectEqual(150, rolls[rolls.len - 1]);
-    side.stored().level = 81;
-    rolls = Rolls.psywave(actions.p2, &side, .None);
+    rolls = Rolls.psywave(actions.p2, 81, .None);
     try expectEqual(121, rolls[rolls.len - 1]);
-    side.stored().level = 170;
-    rolls = Rolls.psywave(actions.p2, &side, .None);
+    rolls = Rolls.psywave(actions.p2, 170, .None);
     try expectEqual(255, rolls[rolls.len - 1]);
-    side.stored().level = 171;
-    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, &side, .None));
-    side.stored().level = 172;
-    rolls = Rolls.psywave(actions.p2, &side, .None);
+    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, 171, .None));
+    rolls = Rolls.psywave(actions.p2, 172, .None);
     try expectEqual(2, rolls[rolls.len - 1]);
-    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, &side, .false));
+    try expectEqualSlices(u8, &.{0}, Rolls.psywave(actions.p2, 172, .false));
 }
