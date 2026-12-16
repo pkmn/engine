@@ -63,14 +63,14 @@ const MAX_STAT_VALUE = 999;
 
 // Glitch Move 0x00 (wPlayerSelectedMove == 0 after thawing before ever selecting a move):
 // pokered reads Moves + 255 * 6 inside base_stats/raticate.asm (anim 90 = Fissure, glitch effect
-// 0x74 omitted here, 102 BP, glitch type >= SPECIAL with no STAB and 1x effectiveness, 81/256
-// accuracy). Pokémon Showdown clones Fissure with accuracy = 100 * 81 / 256 ->
-// floor(31.640625 * 255 / 100) = 80.
+// 0x74 omitted here, 102 BP, glitch type 0x7A >= SPECIAL with no STAB and 1x effectiveness,
+// 80/256 accuracy from RaticatePicFront high byte 0x50). Pokémon Showdown clones Fissure with
+// accuracy = 100 * 81 / 256 -> floor(31.640625 * 255 / 100) = 80.
 const GLITCH_MOVE: Move.Data = .{
     .effect = .None,
     .bp = 102,
     .type = .Fire,
-    .accuracy = if (showdown) 80 else 81,
+    .accuracy = 80,
     .target = .Other,
 };
 
@@ -600,20 +600,33 @@ fn executeMove(
             if (side.active.volatiles.Charging) {
                 if (state.desync(player).charge) return .Error;
             } else if (perceived != side.last_selected_move) {
-                if (!sameChargeGroup(side.last_selected_move, perceived)) return .Error;
-                // Both devices enter ChargeEffect before DisplayUsedMoveText with matching
-                // CHARGING_UP/INVULNERABLE bits, deferring the move mismatch until release (or
-                // Counter if only one of the two Charge moves is Normal-type).
-                state.desync(player).charge = true;
-                try options.log.move(.{
-                    state.active(player),
-                    side.last_selected_move,
-                    ID{},
-                    Move.None,
-                });
-                setCounterable(state, player, Move.get(perceived), false);
-                try Effects.charge(state, player, options);
-                return null;
+                if (side.last_selected_move == .None and perceived == .Fissure) {
+                    // Glitch Move 0x00 shares MoveNum = 90 (Fissure); both devices stay in sync
+                    // iff Fissure reaches MoveHitTest (user speed >= foe speed, target not
+                    // Flying-type) and both miss (checked in doCartridgeDamage).
+                    const foe = state.foe(player);
+                    if (side.active.stats.spe < foe.active.stats.spe or
+                        foe.active.types.immune(.Ground))
+                    {
+                        return .Error;
+                    }
+                } else if (sameChargeGroup(side.last_selected_move, perceived)) {
+                    // Both devices enter ChargeEffect before DisplayUsedMoveText with matching
+                    // CHARGING_UP/INVULNERABLE bits, deferring the move mismatch until release (or
+                    // Counter if only one of the two Charge moves is Normal-type).
+                    state.desync(player).charge = true;
+                    try options.log.move(.{
+                        state.active(player),
+                        side.last_selected_move,
+                        ID{},
+                        Move.None,
+                    });
+                    setCounterable(state, player, Move.get(perceived), false);
+                    try Effects.charge(state, player, options);
+                    return null;
+                } else {
+                    return .Error;
+                }
             }
         }
         switch (try canMove(state, teams, player, mslot, auto, skip_pp, .None, residual, options)) {
@@ -977,7 +990,7 @@ fn canMove(
 ) !CanMove {
     var side = state.side(player);
     const player_ident = state.active(player);
-    const glitch = !pkmn.options.desyncs and side.last_selected_move == .None;
+    const glitch = side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
     var reason = from;
@@ -994,7 +1007,7 @@ fn canMove(
     }
 
     const id = if (glitch) .Fissure else side.last_selected_move;
-    side.last_used_move = if (glitch and !showdown) .None else id;
+    side.last_used_move = id;
     if (skip_pp) {
         assert(from == .None and side.active.volatiles.Rage and id == .Rage);
         reason = id;
@@ -1135,7 +1148,7 @@ fn doMove(
     options: anytype,
 ) !?Result {
     const side = state.side(player);
-    const glitch = !pkmn.options.desyncs and side.last_selected_move == .None;
+    const glitch = side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
     // Counter reads state.last_damage before clearing it
@@ -1235,6 +1248,12 @@ fn doCartridgeDamage(
         }
         try missSideEffects(state, teams, player, move, options);
         return null;
+    }
+    if (pkmn.options.desyncs and glitch) {
+        // Glitch Move 0x00 hit on the local device (or both hit -> 102 BP vs OHKO)
+        state.last_damage = 0;
+        try options.chance.commit(player, .miss);
+        return .Error;
     }
     try options.chance.commit(player, .hit);
     assert(state.last_damage > 0);

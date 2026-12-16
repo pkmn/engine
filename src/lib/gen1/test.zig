@@ -10005,6 +10005,7 @@ test "Freeze top move selection glitch" {
             } else if (!desyncs) .{
                 ~CRIT, MIN_DMG, HIT, FRZ,
                 ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT,
+                ~CRIT, MIN_DMG, ~HIT,
             } else .{
                 ~CRIT, MIN_DMG, HIT, FRZ,
                 ~CRIT, MIN_DMG, HIT,
@@ -10048,41 +10049,31 @@ test "Freeze top move selection glitch" {
 
         const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(2)));
-        if (showdown) {
+        if (!desyncs) {
             // (255/256) * (206/256) * (1/39) * (80/256) * (241/256) * (1/39)
             try t.expectProbability(10549775, 68048388096);
-        } else if (!desyncs) {
-            // (255/256) * (206/256) * (1/39) * (81/256) * (241/256) * (1/39)
-            try t.expectProbability(56968785, 362924736512);
         } else {
             try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
         }
 
         if (!desyncs) {
-            // Slot 1 PP deducted (16 -> 15); last_used_move is Fissure in -Dshowdown, None on cart
+            // Slot 1 PP deducted (16 -> 15); DisplayUsedMoveText writes wPlayerMoveNum (Fissure)
             try expectEqual(PP.init(15, 3), t.actual.p1.get(1).pp[0]);
-            try expectEqual(
-                if (showdown) Move.Fissure else Move.None,
-                t.actual.p1.last_used_move,
-            );
+            try expectEqual(Move.Fissure, t.actual.p1.last_used_move);
 
-            // Mirror Move copies Fissure in -Dshowdown, fails on cartridge (last_used_move = None)
+            // Mirror Move copies Fissure (wPlayerUsedMove = Fissure)
             try t.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
-            if (showdown) {
-                try t.log.expected.move(.{
-                    P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,
-                });
-                try t.log.expected.lastmiss(.{});
-                try t.log.expected.miss(.{P2.ident(1)});
-            } else {
-                try t.log.expected.fail(.{ P2.ident(1), .None });
-            }
+            try t.log.expected.move(.{
+                P2.ident(1), Move.Fissure, P1.ident(2), Move.MirrorMove,
+            });
+            try t.log.expected.lastmiss(.{});
+            try t.log.expected.miss(.{P2.ident(1)});
             try t.log.expected.move(.{ P1.ident(2), Move.Splash, P1.ident(2) });
             try t.log.expected.activate(.{ P1.ident(2), .Splash });
             try t.log.expected.turn(.{4});
 
             try expectEqual(Result.Default, try t.update(move(2), move(3)));
-            try if (showdown) t.expectProbability(45, 64) else t.expectProbability(1, 1);
+            try t.expectProbability(45, 64);
         }
 
         try t.verify();
@@ -10153,8 +10144,8 @@ test "Freeze top move selection glitch" {
             try t.expectProbability(8814752875, 46454366273536);
             try expectEqual(30, t.actual.p1.get(1).pp[0]);
         } else if (!desyncs) {
-            // (1/2) * (255/256) * (206/256) * (1/39) * (81/256) * (206/256) * (1/39)
-            try t.expectProbability(24347655, 362924736512);
+            // (1/2) * (255/256) * (206/256) * (1/39) * (80/256) * (206/256) * (1/39)
+            try t.expectProbability(4508825, 68048388096);
             try expectEqual(PP.init(30, 3), t.actual.p1.get(1).pp[0]);
         } else {
             try t.expectProbability(8755, 851968); // (1/2) * (255/256) * (206/256) * (1/39)
@@ -10486,6 +10477,101 @@ test "Freeze top move selection glitch" {
         try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
         t.expected.p1.get(2).status = 0;
         try expectEqual(Result.Error, try t.update(forced, move(2)));
+        try t.verify();
+    }
+    // Glitch Move 0x00 vs Fissure: equal/faster speed vs non-Flying target stays in sync on miss,
+    // desyncs on hit, and desyncs immediately if slower or target is Flying-type
+    if (desyncs) {
+        // Equal speed, non-Flying target, miss -> stays in sync (wPlayerUsedMove = Fissure)
+        var t = Test(.{ TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, ~HIT }).init(
+            &.{.{
+                .species = .Mew,
+                .status = Status.init(.FRZ),
+                .moves = &.{ .Fissure, .Splash },
+            }},
+            &.{.{ .species = .Mew, .moves = &.{.Ember} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 29;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try t.log.expected.move(.{ P1.ident(1), Move.Fissure, P2.ident(1) });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+        // (1/2) * (255/256) * (206/256) * (1/39) * (176/256)
+        try t.expectProbability(96305, 13631488);
+        try expectEqual(PP.init(7, 3), t.actual.p1.get(1).pp[0]);
+        try expectEqual(Move.Fissure, t.actual.p1.last_used_move);
+        try t.verify();
+    }
+    if (desyncs) {
+        // Equal speed, non-Flying target, hit -> desyncs (102 BP vs OHKO)
+        var t = Test(.{ TIE_2, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{
+                .species = .Mew,
+                .status = Status.init(.FRZ),
+                .moves = &.{ .Fissure, .Splash },
+            }},
+            &.{.{ .species = .Mew, .moves = &.{.Ember} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 29;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try t.log.expected.move(.{ P1.ident(1), Move.Fissure, P2.ident(1) });
+
+        try expectEqual(Result.Error, try t.update(forced, move(1)));
+        // (1/2) * (255/256) * (206/256) * (1/39) * (80/256)
+        try t.expectProbability(43775, 13631488);
+        try t.verify();
+    }
+    if (desyncs) {
+        // Slower user -> Fissure skips RandomizeDamage/MoveHitTest -> desyncs even on miss
+        var t = Test(.{ ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{
+                .species = .Snorlax,
+                .status = Status.init(.FRZ),
+                .moves = &.{ .Fissure, .Splash },
+            }},
+            &.{.{ .species = .Mew, .moves = &.{.Ember} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 38;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try expectEqual(Result.Error, try t.update(forced, move(1)));
+        try t.verify();
+    }
+    if (desyncs) {
+        // Flying target (equal speed) -> Ground immunity skips RandomizeDamage -> desyncs
+        var t = Test(.{ TIE_2, ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{
+                .species = .Mew,
+                .status = Status.init(.FRZ),
+                .moves = &.{ .Fissure, .Splash },
+            }},
+            &.{.{ .species = .Charizard, .moves = &.{.Ember} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 40;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Message });
+        t.expected.p1.get(1).status = 0;
+        try expectEqual(Result.Error, try t.update(forced, move(1)));
         try t.verify();
     }
 }
