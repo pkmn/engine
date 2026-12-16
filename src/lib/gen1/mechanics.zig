@@ -476,9 +476,13 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, player, options);
     if (try checkFaint(state, teams, player, false, options)) |r| {
-        if (pkmn.options.desyncs and r.type == .None and foe_select == .desync) {
-            @branchHint(.unlikely);
-            if (!state.side(foe_player).active.volatiles.Flinch) return .Error;
+        if (pkmn.options.desyncs) {
+            const foe_side = state.side(foe_player);
+            if (freezeRechargeDesync(foe_side)) return .Error;
+            if (r.type == .None and foe_select == .desync and !foe_side.active.volatiles.Flinch) {
+                @branchHint(.unlikely);
+                return .Error;
+            }
         }
         return r;
     }
@@ -511,22 +515,29 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, foe_player, options);
     if (try checkFaint(state, teams, foe_player, false, options)) |r| {
-        if (pkmn.options.desyncs and r.type == .None and player_select == .desync) {
-            @branchHint(.unlikely);
-            if (!state.side(player).active.volatiles.Flinch) return .Error;
+        if (pkmn.options.desyncs) {
+            const player_side = state.side(player);
+            if (freezeRechargeDesync(player_side)) return .Error;
+            if (r.type == .None and player_select == .desync and
+                !player_side.active.volatiles.Flinch)
+            {
+                @branchHint(.unlikely);
+                return .Error;
+            }
         }
         return r;
     }
 
-    // If an asymmetric FLINCHED bit from MainInBattleLoop was neither cleared by a new Flinch proc
-    // nor erased by fainting/switching, GB1 and GB2 still disagree on BattleStatus1.FLINCHED.
-    if (pkmn.options.desyncs and
-        (player_select == .desync or second_select == .desync))
-    {
-        @branchHint(.unlikely);
-        if ((player_select == .desync and !state.side(player).active.volatiles.Flinch) or
-            (second_select == .desync and !state.side(foe_player).active.volatiles.Flinch))
+    // If an asymmetric FLINCHED (MainInBattleLoop) or NEEDS_TO_RECHARGE (.freeze1/.freeze2) bit
+    // was neither cleared nor erased by fainting before turn end, GB1 and GB2 still disagree.
+    if (pkmn.options.desyncs) {
+        const p1 = state.side(player);
+        const p2 = state.side(foe_player);
+        if (freezeRechargeDesync(p1) or freezeRechargeDesync(p2) or
+            (player_select == .desync and !p1.active.volatiles.Flinch) or
+            (second_select == .desync and !p2.active.volatiles.Flinch))
         {
+            @branchHint(.unlikely);
             return .Error;
         }
     }
@@ -539,6 +550,10 @@ fn doTurn(
     }
 
     return null;
+}
+
+fn freezeRechargeDesync(side: *const Side) bool {
+    return Status.is(side.stored().status, .FRZ) and side.active.volatiles.Recharging;
 }
 
 fn executeMove(
@@ -1276,7 +1291,7 @@ fn doCartridgeDamage(
     // On the cartridge Rage is not considered to be "special" and thus gets executed for a second
     // time here (after being executed in the "always happens" block above) but that doesn't matter
     // since its idempotent (on the cartridge, but not in the implementation below)
-    if (!move.effect.isSpecial()) return moveEffect(state, teams, player, move, options);
+    if (!move.effect.isSpecial()) try moveEffect(state, teams, player, move, options);
 
     return null;
 }
@@ -1379,7 +1394,7 @@ fn doShowdownDamage(
 
     // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
     if (!move.effect.isSpecial() and move.effect != .Twineedle) {
-        return moveEffect(state, teams, player, move, options);
+        try moveEffect(state, teams, player, move, options);
     }
 
     return null;
@@ -2317,12 +2332,12 @@ fn moveEffect(
     player: Player,
     move: Move.Data,
     options: anytype,
-) !?Result {
+) !void {
     switch (move.effect) {
         .BurnChance1, .BurnChance2 => try Effects.burnChance(state, player, move, options),
         .ConfusionChance => try Effects.confusion(state, player, move, options),
         .FlinchChance1, .FlinchChance2 => try Effects.flinchChance(state, player, move, options),
-        .FreezeChance => return Effects.freezeChance(state, player, move, options),
+        .FreezeChance => try Effects.freezeChance(state, player, move, options),
         .HyperBeam => try Effects.hyperBeam(state, player, options),
         .MultiHit, .DoubleHit => unreachable,
         // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
@@ -2343,7 +2358,6 @@ fn moveEffect(
         // zig fmt: on
         else => {},
     }
-    return null;
 }
 
 pub const Effects = struct {
@@ -2596,33 +2610,33 @@ pub const Effects = struct {
         try options.log.start(.{ ident, .FocusEnergy });
     }
 
-    fn freezeChance(state: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+    fn freezeChance(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
         var foe = state.foe(player);
         var foe_stored = foe.stored();
         const foe_ident = state.active(player.foe());
 
-        if (foe.active.volatiles.Substitute) return null;
+        if (foe.active.volatiles.Substitute) return;
 
         if (Status.any(foe_stored.status)) {
             if (showdown and !foe.active.types.includes(move.type)) state.rng.advance(1);
-            return null;
+            return;
         }
 
-        if (foe.active.types.includes(move.type)) return null;
-        if (!try Rolls.secondaryChance(state, player, true, options)) return null;
+        if (foe.active.types.includes(move.type)) return;
+        if (!try Rolls.secondaryChance(state, player, true, options)) return;
         // Freeze Clause Mod
-        if (pkmn.options.mod) for (foe.pokemon) |p| if (Status.is(p.status, .FRZ)) return null;
+        if (pkmn.options.mod) for (foe.pokemon) |p| if (Status.is(p.status, .FRZ)) return;
 
         foe_stored.status = Status.init(.FRZ);
         // GLITCH: .freeze1 (attacker's device) calls ClearHyperBeam, whereas .freeze2 (victim's
-        // device) does not, causing a link-battle desync (Pokémon Showdown leaves Recharging set)
-        if (foe.active.volatiles.Recharging) {
-            if (pkmn.options.desyncs) return .Error;
-            if (!showdown) foe.active.volatiles.Recharging = false;
+        // device) does not (Pokémon Showdown leaves Recharging set). Under desyncs, leave
+        // Recharging set so doTurn only errors if the victim survives the turn (fainting to Leech
+        // Seed clears BattleStatus2 on both devices).
+        if (foe.active.volatiles.Recharging and !pkmn.options.desyncs and !showdown) {
+            foe.active.volatiles.Recharging = false;
         }
 
         try options.log.status(.{ foe_ident, foe_stored.status, .None });
-        return null;
     }
 
     fn haze(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {

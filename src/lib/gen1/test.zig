@@ -11225,104 +11225,152 @@ test "Hyper Beam + Freeze permanent helplessness" {
     const FRZ = comptime ranged(26, 256) - 1;
     const NO_BRN = FRZ + 1;
 
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, FRZ,
-            HIT, ~CRIT, MIN_DMG, NO_BRN,
-            HIT, ~CRIT, MIN_DMG, NO_BRN,
-        } else .{
-            ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ,
-        }
-    // zig fmt: on
-    ).init(
-        &.{
-            .{ .species = .Chansey, .moves = &.{ .HyperBeam, .SoftBoiled } },
-            .{ .species = .Blastoise, .moves = &.{.HydroPump} },
-        },
-        &.{
-            .{ .species = .Lapras, .level = 56, .moves = &.{ .Blizzard, .Haze } },
-            .{ .species = .Charizard, .moves = &.{.Flamethrower} },
-        },
-    );
-    defer t.deinit();
+    {
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, FRZ,
+                HIT, ~CRIT, MIN_DMG, NO_BRN,
+                HIT, ~CRIT, MIN_DMG, NO_BRN,
+            } else .{
+                ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ,
+            }
+        // zig fmt: on
+        ).init(
+            &.{
+                .{ .species = .Chansey, .moves = &.{ .HyperBeam, .SoftBoiled } },
+                .{ .species = .Blastoise, .moves = &.{.HydroPump} },
+            },
+            &.{
+                .{ .species = .Lapras, .level = 56, .moves = &.{ .Blizzard, .Haze } },
+                .{ .species = .Charizard, .moves = &.{.Flamethrower} },
+            },
+        );
+        defer t.deinit();
 
-    try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
-    t.expected.p2.get(1).hp -= 120;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
-    try t.log.expected.mustrecharge(.{P1.ident(1)});
-    try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
-    t.expected.p1.get(1).hp -= 39;
-    try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
-    t.expected.p1.get(1).status = Status.init(.FRZ);
-    if (!desyncs) {
+        try t.log.expected.move(.{ P1.ident(1), Move.HyperBeam, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 120;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.mustrecharge(.{P1.ident(1)});
+        try t.log.expected.move(.{ P2.ident(1), Move.Blizzard, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 39;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        t.expected.p1.get(1).status = Status.init(.FRZ);
         try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
-        try t.log.expected.turn(.{2});
-    }
+        if (!desyncs) try t.log.expected.turn(.{2});
 
-    // Freezing a recharging target desyncs on cartridge (.freeze1 clears Recharging, .freeze2 does
-    // not); Pokémon Showdown leaves Recharging set
-    const result = if (!desyncs) Result.Default else Result.Error;
-    try expectEqual(result, try t.update(move(1), move(1)));
-    // (229/256) ** 2 (231/256) * (226/256) * (1/39) ** 2 * (26/256)
-    try t.expectProbability(456289141, 10720238370816);
-    try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
-
-    if (showdown) {
-        var n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
-
-        try t.log.expected.cant(.{ P1.ident(1), .Freeze });
-        try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
-        try t.log.expected.activate(.{ P2.ident(1), .Haze });
-        try t.log.expected.clearallboost(.{});
-        try t.log.expected.curestatus(.{ P1.ident(1), t.expected.p1.get(1).status, .Silent });
-        t.expected.p1.get(1).status = 0;
-        try t.log.expected.turn(.{3});
-
-        // After thawing Chansey should still be stuck recharging
-        try expectEqual(Result.Default, try t.update(forced, move(2)));
-        try t.expectProbability(1, 1);
+        // Freezing a recharging target desyncs on cartridge (.freeze1 clears Recharging, .freeze2
+        // does not); Pokémon Showdown leaves Recharging set
+        const result = if (!desyncs) Result.Default else Result.Error;
+        try expectEqual(result, try t.update(move(1), move(1)));
+        // (229/256) ** 2 (231/256) * (226/256) * (1/39) ** 2 * (26/256)
+        try t.expectProbability(456289141, 10720238370816);
         try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
 
-        n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+        if (showdown) {
+            var n = t.battle.actual.choices(.P1, .Move, &choices);
+            try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
-        try t.log.expected.turn(.{4});
+            try t.log.expected.cant(.{ P1.ident(1), .Freeze });
+            try t.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+            try t.log.expected.activate(.{ P2.ident(1), .Haze });
+            try t.log.expected.clearallboost(.{});
+            try t.log.expected.curestatus(.{
+                P1.ident(1), t.expected.p1.get(1).status, .Silent,
+            });
+            t.expected.p1.get(1).status = 0;
+            try t.log.expected.turn(.{3});
 
-        try expectEqual(Result.Default, try t.update(forced, swtch(2)));
-        try t.expectProbability(1, 1);
+            // After thawing Chansey should still be stuck recharging
+            try expectEqual(Result.Default, try t.update(forced, move(2)));
+            try t.expectProbability(1, 1);
+            try expectEqual(t.expected.p1.get(1).status, t.actual.p1.get(1).status);
 
-        n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+            n = t.battle.actual.choices(.P1, .Move, &choices);
+            try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-        try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
-        t.expected.p1.get(1).hp -= 90;
-        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
-        try t.log.expected.turn(.{5});
+            try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
+            try t.log.expected.turn(.{4});
 
-        // Using a Fire-type move after should do nothing to fix the problem
-        try expectEqual(Result.Default, try t.update(forced, move(1)));
-        try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
+            try expectEqual(Result.Default, try t.update(forced, swtch(2)));
+            try t.expectProbability(1, 1);
 
-        n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+            n = t.battle.actual.choices(.P1, .Move, &choices);
+            try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
 
-        try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
-        t.expected.p1.get(1).hp -= 90;
-        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
-        try t.log.expected.turn(.{6});
+            try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
+            t.expected.p1.get(1).hp -= 90;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+            try t.log.expected.turn(.{5});
 
-        try expectEqual(Result.Default, try t.update(forced, move(1)));
-        try t.expectProbability(1006825, 54525952); // (255/256) * (206/256) * (230/256) * (1/39)
-    } else if (!desyncs) {
-        try expect(!t.actual.p1.active.volatiles.Recharging);
-        const n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqualSlices(Choice, &[_]Choice{ swtch(2), forced }, choices[0..n]);
+            // Using a Fire-type move after should do nothing to fix the problem
+            try expectEqual(Result.Default, try t.update(forced, move(1)));
+            // (255/256) * (206/256) * (230/256) * (1/39)
+            try t.expectProbability(1006825, 54525952);
+
+            n = t.battle.actual.choices(.P1, .Move, &choices);
+            try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+
+            try t.log.expected.move(.{ P2.ident(2), Move.Flamethrower, P1.ident(1) });
+            t.expected.p1.get(1).hp -= 90;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+            try t.log.expected.turn(.{6});
+
+            try expectEqual(Result.Default, try t.update(forced, move(1)));
+            // (255/256) * (206/256) * (230/256) * (1/39)
+            try t.expectProbability(1006825, 54525952);
+        } else if (!desyncs) {
+            try expect(!t.actual.p1.active.volatiles.Recharging);
+            const n = t.battle.actual.choices(.P1, .Move, &choices);
+            try expectEqualSlices(Choice, &[_]Choice{ swtch(2), forced }, choices[0..n]);
+        }
+
+        try t.verify();
     }
+    // Freezing a recharging target that then faints to Leech Seed later on the same turn clears
+    // BattleStatus2 on both devices before the asymmetric NEEDS_TO_RECHARGE bit can desync
+    if (desyncs) {
+        var t = Test(.{ HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ }).init(
+            &.{.{ .species = .Exeggutor, .moves = &.{ .LeechSeed, .IceBeam } }},
+            &.{
+                .{ .species = .Krabby, .hp = 109, .moves = &.{.HyperBeam} },
+                .{ .species = .Chansey, .moves = &.{.Splash} },
+            },
+        );
+        defer t.deinit();
 
-    try t.verify();
+        try t.log.expected.move(.{ P1.ident(1), Move.LeechSeed, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .LeechSeed });
+        try t.log.expected.move(.{ P2.ident(1), Move.HyperBeam, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 124;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.mustrecharge(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 16;
+        try t.log.expected.damage(.{
+            P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .LeechSeed,
+        });
+        t.expected.p1.get(1).hp += 16;
+        try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .Silent });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P1.ident(1), Move.IceBeam, P2.ident(1) });
+        try t.log.expected.resisted(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 79;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        t.expected.p2.get(1).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
+        try t.log.expected.cant(.{ P2.ident(1), .Freeze });
+        t.expected.p2.get(1).hp = 0;
+        try t.log.expected.damage(.{
+            P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .LeechSeed,
+        });
+        t.expected.p1.get(1).hp += 16;
+        try t.log.expected.heal(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .Silent });
+        try t.log.expected.faint(.{ P2.ident(1), true });
+        try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), forced));
+        try t.verify();
+    }
 }
 
 test "Hyper Beam + Sleep move glitch" {
