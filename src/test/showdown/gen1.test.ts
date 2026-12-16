@@ -7897,7 +7897,8 @@ describe('Gen 1', () => {
 
   test('Stat down modifier overflow glitch', () => {
     const proc = SECONDARY(ranged(85, 256) - 1);
-    // 342 -> 1026
+    const noProc = SECONDARY(ranged(85, 256));
+    // 342 -> 1026 (defensive)
     {
       const spc342 = {...evs, spa: 12, spd: 12};
       const battle = startBattle([HIT, NO_CRIT, MIN_DMG, proc, HIT, NO_CRIT, MIN_DMG], [
@@ -7968,6 +7969,70 @@ describe('Gen 1', () => {
         '|-damage|p2a: Mewtwo|0 fnt',
         '|faint|p2a: Mewtwo',
         '|win|Player 1',
+      ]);
+    }
+    // 342 -> 1026 (offensive)
+    {
+      const spc342 = {...evs, spa: 12, spd: 12};
+      const battle = startBattle([HIT, NO_CRIT, MIN_DMG, proc, HIT, NO_CRIT, MIN_DMG, noProc], [
+        {species: 'Porygon', level: 58, moves: ['Recover', 'Psychic', 'Sharpen']},
+      ], [
+        {species: 'Mewtwo', level: 99, evs: spc342, moves: ['Amnesia', 'Recover', 'Psychic']},
+      ]);
+
+      let p1hp = battle.p1.pokemon[0].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
+
+      expect(battle.p2.pokemon[0].modifiedStats!.spa).toBe(342);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 1');
+
+      battle.makeChoices('move 2', 'move 2');
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 2);
+      expect(battle.p2.pokemon[0].modifiedStats!.spa).toBe(1026);
+      expect(battle.p2.pokemon[0].boosts.spa).toBe(4);
+
+      // Pokémon Showdown clamps after truncating to 8 bits (1 instead of 0)
+      battle.makeChoices('move 3', 'move 3');
+      expect(battle.p1.pokemon[0].hp).toBe(p1hp -= 5);
+
+      verify(battle, [
+        '|move|p2a: Mewtwo|Amnesia|p2a: Mewtwo',
+        '|-boost|p2a: Mewtwo|spa|2',
+        '|-boost|p2a: Mewtwo|spd|2',
+        '|move|p1a: Porygon|Recover|p1a: Porygon',
+        '|-fail|p1a: Porygon',
+        '|turn|2',
+        '|move|p2a: Mewtwo|Amnesia|p2a: Mewtwo',
+        '|-boost|p2a: Mewtwo|spa|2',
+        '|-boost|p2a: Mewtwo|spd|2',
+        '|move|p1a: Porygon|Recover|p1a: Porygon',
+        '|-fail|p1a: Porygon',
+        '|turn|3',
+        '|move|p2a: Mewtwo|Amnesia|p2a: Mewtwo',
+        '|-boost|p2a: Mewtwo|spa|2',
+        '|-unboost|p2a: Mewtwo|spa|1',
+        '|-boost|p2a: Mewtwo|spd|2',
+        '|-unboost|p2a: Mewtwo|spd|1',
+        '|-fail|p2a: Mewtwo',
+        '|move|p1a: Porygon|Recover|p1a: Porygon',
+        '|-fail|p1a: Porygon',
+        '|turn|4',
+        '|move|p2a: Mewtwo|Recover|p2a: Mewtwo',
+        '|-fail|p2a: Mewtwo',
+        '|move|p1a: Porygon|Psychic|p2a: Mewtwo',
+        '|-resisted|p2a: Mewtwo',
+        '|-damage|p2a: Mewtwo|408/410',
+        '|-unboost|p2a: Mewtwo|spa|1',
+        '|-unboost|p2a: Mewtwo|spd|1',
+        '|turn|5',
+        '|move|p2a: Mewtwo|Psychic|p1a: Porygon',
+        `|-damage|p1a: Porygon|${p1hp}/${battle.p1.pokemon[0].maxhp}`,
+        '|move|p1a: Porygon|Sharpen|p1a: Porygon',
+        '|-boost|p1a: Porygon|atk|1',
+        '|turn|6',
       ]);
     }
     // 343 -> 1029

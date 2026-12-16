@@ -1602,7 +1602,9 @@ fn calcDamage(
     // will not overflow because the hit is only 40 BP and unboosted (the highest legal unboosted
     // attack is 366 from a level 100 Dragonite which has a max of 614,880 mid-calculation)
     if ((!showdown or !cfz) and (atk > 255 or def > 255)) {
-        atk = @max((atk / 4) & 255, 1);
+        // GLITCH: GetDamageVarsFor*Attack checks `hl == 0` before truncating `l` to 8 bits, so
+        // stats in 1024..1027 wrap to 0 on cartridge (Pokémon Showdown clamps after truncating)
+        atk = if (showdown) @max((atk / 4) & 255, 1) else @max(atk / 4, 1) & 255;
         // GLITCH: not adjusted to be a min of 1 on cartridge (can lead to division-by-zero freeze)
         def = @max((def / 4) & 255, if (!pkmn.options.desyncs) 1 else 0);
     }

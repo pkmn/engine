@@ -11890,7 +11890,8 @@ test "Stat modification errors" {
 test "Stat down modifier overflow glitch" {
     // https://www.youtube.com/watch?v=y2AOm7r39Jg
     const PROC = comptime ranged(85, 256) - 1;
-    // 342 -> 1026
+    const NO_PROC = PROC + 1;
+    // 342 -> 1026 (defensive)
     {
         var t = Test((if (showdown)
             .{ HIT, ~CRIT, MIN_DMG, PROC, HIT, ~CRIT, MIN_DMG }
@@ -11991,6 +11992,93 @@ test "Stat down modifier overflow glitch" {
         try expectEqual(result, try t.update(move(2), move(2)));
         // (255/256) * (236/256) * (1/39)
         try if (!desyncs) t.expectProbability(5015, 212992) else t.expectProbability(59, 64);
+        try t.verify();
+    }
+    // 342 -> 1026 (offensive)
+    {
+        var t = Test((if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, PROC, HIT, ~CRIT, MIN_DMG, NO_PROC }
+        else
+            .{ ~CRIT, MIN_DMG, HIT, PROC, ~CRIT, MIN_DMG, HIT, NO_PROC })).init(
+            &.{.{
+                .species = .Porygon,
+                .level = 58,
+                .stats = .{},
+                .moves = &.{ .Recover, .Psychic, .Sharpen },
+            }},
+            &.{.{
+                .species = .Mewtwo,
+                .level = 99,
+                .stats = .{ .hp = EXP, .atk = EXP, .def = EXP, .spe = EXP, .spc = 12 * 12 },
+                .moves = &.{ .Amnesia, .Recover, .Psychic },
+            }},
+        );
+        defer t.deinit();
+        try t.start();
+
+        try expectEqual(342, t.actual.p2.active.stats.spc);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Amnesia, P2.ident(1) });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialAttack, 2 });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialDefense, 2 });
+        try t.log.expected.move(.{ P1.ident(1), Move.Recover, P1.ident(1) });
+        try t.log.expected.fail(.{ P1.ident(1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Amnesia, P2.ident(1) });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialAttack, 2 });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialDefense, 2 });
+        try t.log.expected.move(.{ P1.ident(1), Move.Recover, P1.ident(1) });
+        try t.log.expected.fail(.{ P1.ident(1), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Amnesia, P2.ident(1) });
+        if (showdown) {
+            try t.log.expected.boost(.{ P2.ident(1), .SpecialAttack, 2 });
+            try t.log.expected.boost(.{ P2.ident(1), .SpecialAttack, -1 });
+            try t.log.expected.boost(.{ P2.ident(1), .SpecialDefense, 2 });
+            try t.log.expected.boost(.{ P2.ident(1), .SpecialDefense, -1 });
+        }
+        try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Recover, P1.ident(1) });
+        try t.log.expected.fail(.{ P1.ident(1), .None });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(1, 1);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Recover, P2.ident(1) });
+        try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Psychic, P2.ident(1) });
+        try t.log.expected.resisted(.{P2.ident(1)});
+        t.expected.p2.get(1).hp -= 2;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialAttack, -1 });
+        try t.log.expected.boost(.{ P2.ident(1), .SpecialDefense, -1 });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(move(2), move(2)));
+        try t.expectProbability(426275, 54525952); // (255/256) * (85/256) * (236/256) * (1/39)
+        try expectEqual(1026, t.actual.p2.active.stats.spc);
+        try expectEqual(4, t.actual.p2.active.boosts.spc());
+
+        // On cartridge (1026 / 4) = 0x0100 passes `hl != 0` then truncates `l` to 0 (2 dmg);
+        // Pokémon Showdown clamps after truncating to 1 (5 dmg)
+        try t.log.expected.move(.{ P2.ident(1), Move.Psychic, P1.ident(1) });
+        t.expected.p1.get(1).hp -= if (showdown) 5 else 2;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Sharpen, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Attack, 1 });
+        try t.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(3)));
+        try expectEqual(t.expected.p1.get(1).hp, t.actual.p1.get(1).hp);
+        try t.expectProbability(2776185, 218103808); // (255/256) * (191/256) * (171/256) * (1/39)
         try t.verify();
     }
     // 343 -> 1029

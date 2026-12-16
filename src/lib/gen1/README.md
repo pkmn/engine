@@ -638,6 +638,9 @@ Smogon](https://www.smogon.com/forums/posts/5933177/show):
 
 - moves on Pokémon Showdown can do 0 damage instead of failing or causing a [division-by-zero
   freeze](https://pkmn.cc/bulba-glitch-1#Division_by_0).
+- Pokémon Showdown clamps the scaled offensive stat to a minimum of 1 *after* truncating to 8 bits
+  rather than before, so offensive stats in 1024–1027 (via the stat down modifier overflow glitch)
+  become 1 instead of wrapping to 0.
 - Pokémon Showdown doesn't implement type effectiveness precedence correctly.
 - Pokémon Showdown checks for invulnerability and type immunity before OHKO immunity and skips
   accuracy on type immunity.
