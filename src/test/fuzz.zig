@@ -23,6 +23,8 @@ const transitions = true; // DEBUG
 
 const showdown = pkmn.options.showdown;
 const chance = pkmn.options.chance;
+const flags: u8 = @as(u8, @intFromBool(showdown)) |
+    (@as(u8, @intFromBool(!showdown and !pkmn.options.desyncs)) << 1);
 
 const endian = builtin.cpu.arch.endian();
 
@@ -65,8 +67,11 @@ pub fn main(init: std.process.Init) !void {
         var stdin = std.Io.File.stdin().reader(init.io, &in);
         var r = &stdin.interface;
 
-        if (try r.takeByte() != @intFromBool(showdown)) {
-            err.interface.print("Cannot process frame from -Dshowdown={}\n", .{!showdown}) catch {};
+        if (try r.takeByte() != flags) {
+            err.interface.print(
+                "Cannot process frame with mismatched -Dshowdown/-Ddesyncs options\n",
+                .{},
+            ) catch {};
             usageAndExit(&err.interface, args[0]);
         }
 
@@ -107,7 +112,7 @@ pub fn main(init: std.process.Init) !void {
                     pkmn.gen1.calc.NULL,
                 );
                 const result = update(&battle, c1, c2, &options, allocator);
-                std.debug.assert(!showdown or result.type != .Error);
+                std.debug.assert(!pkmn.options.mod or result.type != .Error);
             },
             else => unreachable,
         }
@@ -226,7 +231,7 @@ fn run(
         }
     }
 
-    std.debug.assert(!showdown or result.type != .Error);
+    std.debug.assert(!pkmn.options.mod or result.type != .Error);
 }
 
 pub fn update(
@@ -312,7 +317,7 @@ fn dump(seed: u64) !void {
 }
 
 fn display(w: *std.Io.Writer, final: bool) !void {
-    try w.writeByte(@intFromBool(showdown));
+    try w.writeByte(flags);
     try w.writeByte(gen);
     try w.writeInt(i16, -1, endian);
     try w.writeInt(i32, if (final) switch (gen) {

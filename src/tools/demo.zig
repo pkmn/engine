@@ -56,6 +56,8 @@ const gen1 = struct {
     const Durations = pkmn.gen1.chance.Durations;
     const PRNG = pkmn.gen1.PRNG;
     const Rolls = pkmn.gen1.calc.Rolls;
+    const State = pkmn.gen1.State;
+    const Teams = pkmn.gen1.Teams;
 
     const Result = struct {
         actions: Actions,
@@ -63,7 +65,8 @@ const gen1 = struct {
     };
 
     pub fn transitions(
-        battle: Battle(PRNG),
+        state: State(PRNG),
+        teams: *const Teams,
         c1: Choice,
         c2: Choice,
         d: Durations,
@@ -79,11 +82,13 @@ const gen1 = struct {
             Calc{},
         );
 
-        var b = battle;
-        _ = try b.update(c1, c2, &opts);
+        var s = state;
+        _ = try s.update(teams, c1, c2, &opts);
 
-        const p1 = b.side(.P1);
-        const p2 = b.side(.P2);
+        const p1 = s.side(.P1);
+        const p2 = s.side(.P2);
+        const p1_lvl = teams.p1.stored(p1).level;
+        const p2_lvl = teams.p2.stored(p2).level;
 
         try frontier.append(allocator, opts.chance.actions);
 
@@ -114,8 +119,8 @@ const gen1 = struct {
             for (Rolls.binding(f.p2, d.p2, p2_par)) |p2_bind| { a.p2.binding = p2_bind;
             for (Rolls.hit(f.p1, p1_par)) |p1_hit| { a.p1.hit = p1_hit;
             for (Rolls.hit(f.p2, p2_par)) |p2_hit| { a.p2.hit = p2_hit;
-            for (Rolls.psywave(f.p1, p1, p1_hit)) |p1_psywave| { a.p1.psywave = p1_psywave;
-            for (Rolls.psywave(f.p2, p2, p2_hit)) |p2_psywave| { a.p2.psywave = p2_psywave;
+            for (Rolls.psywave(f.p1, p1_lvl, p1_hit)) |p1_psywave| { a.p1.psywave = p1_psywave;
+            for (Rolls.psywave(f.p2, p2_lvl, p2_hit)) |p2_psywave| { a.p2.psywave = p2_psywave;
             for (Rolls.moveSlot(f.p1, p1_hit)) |p1_slot| { a.p1.move_slot = p1_slot;
             for (Rolls.moveSlot(f.p2, p2_hit)) |p2_slot| { a.p2.move_slot = p2_slot;
             for (Rolls.multiHit(f.p1, p1_hit)) |p1_multi| { a.p1.multi_hit = p1_multi;
@@ -143,8 +148,8 @@ const gen1 = struct {
                     opts.calc.summaries = .{};
                     opts.chance = .{ .probability = .{}, .durations = d };
 
-                    b = battle;
-                    _ = try b.update(c1, c2, &opts);
+                    s = state;
+                    _ = try s.update(teams, c1, c2, &opts);
 
                     const summaries = &opts.calc.summaries;
                     const p1_max: u9 = if (p2_dmg.min != p2_min)
@@ -204,6 +209,7 @@ export const SHOWDOWN = wasm.options.showdown;
 export const LOG = wasm.options.log;
 export const CHANCE = wasm.options.chance;
 export const CALC = wasm.options.calc;
+export const DESYNCS = wasm.options.desyncs;
 
 export const GEN1_CHOICES_SIZE = wasm.gen(1).CHOICES_SIZE;
 export const GEN1_LOGS_SIZE = wasm.gen(1).LOGS_SIZE;
@@ -221,7 +227,7 @@ export fn GEN1_transitions(
     var seen: std.array_hash_map.Auto(gen1.Actions, Rational(u128)) = .empty;
     defer seen.deinit(allocator);
 
-    gen1.transitions(battle.*, c1, c2, durations, cap, &seen) catch |err| switch (err) {
+    gen1.transitions(battle.state, &battle.teams, c1, c2, durations, cap, &seen) catch |err| switch (err) {
         error.OutOfMemory => @panic("out of memory"),
         error.Overflow => @panic("overflow"),
         else => unreachable,

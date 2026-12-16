@@ -94,5 +94,5 @@ pub fn main(init: std.process.Init) !void {
     };
 
     var out = std.Io.File.stdout().writer(init.io, &.{});
-    try out.interface.print("Battle {s} after {d} turns\n", .{ msg, battle.turn });
+    try out.interface.print("Battle {s} after {d} turns\n", .{ msg, battle.state.turn });
 }

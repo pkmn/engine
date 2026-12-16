@@ -96,11 +96,20 @@ pub fn main(init: std.process.Init) !void {
     var discarding: std.Io.Writer.Discarding = .init(&.{});
     const drop = &discarding.writer;
 
-    const stats = try pkmn.gen1.calc.transitions(battle, move(1), move(0), allocator, out, drop, .{
-        .durations = options.chance.durations,
-        .cap = true,
-        .seed = seed,
-    });
+    const stats = try pkmn.gen1.calc.transitions(
+        battle.state,
+        &battle.teams,
+        move(1),
+        move(0),
+        allocator,
+        out,
+        drop,
+        .{
+            .durations = options.chance.durations,
+            .cap = true,
+            .seed = seed,
+        },
+    );
     try out.print("{}\n", .{stats.?});
 }
 

@@ -88,11 +88,11 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
         }
 
         const t: u64 = @intCast(timer.untilNow(io, .awake).toNanoseconds());
-        std.debug.assert(!showdown or result.type != .Error);
+        std.debug.assert(!pkmn.options.mod or result.type != .Error);
 
         if (i >= w) {
             time += t;
-            turns += battle.turn;
+            turns += battle.state.turn;
         }
     }
 
