@@ -449,26 +449,29 @@ pub fn update(
     try expectEqual(updated, override.chance.durations);
 
     // The actual battle excluding its RNG field should match a copy updated with
-    // overridden RNG (the copy RNG may have advanced because of no-ops)
-    copy.state.rng = battle.state.rng;
-    try expectEqual(battle.*, copy);
+    // overridden RNG (the copy RNG may have advanced because of no-ops; with
+    // options.key, duration rolls are normalized to 2 so internal durations differ)
+    if (!pkmn.options.key) {
+        copy.state.rng = battle.state.rng;
+        try expectEqual(battle.*, copy);
 
-    // Demonstrate that even with the duration rolls changed, the duration
-    // fields on their own are sufficient to achieve the same outcomes
-    // NB: The actual battle bytes will differ because the durations won't match
-    overrides.p1.duration = if (overrides.p1.duration > 0) 2 else 0;
-    overrides.p2.duration = if (overrides.p2.duration > 0) 2 else 0;
+        // Demonstrate that even with the duration rolls changed, the duration
+        // fields on their own are sufficient to achieve the same outcomes
+        // NB: The actual battle bytes will differ because the durations won't match
+        overrides.p1.duration = if (overrides.p1.duration > 0) 2 else 0;
+        overrides.p2.duration = if (overrides.p2.duration > 0) 2 else 0;
 
-    override = pkmn.battle.options(
-        protocol.NULL,
-        Chance(Rational(u128)){ .probability = .{}, .durations = durations },
-        Calc{ .overrides = overrides },
-    );
-    copy = original;
-    overridden = copy.update(c1, c2, &override);
-    try expectEqual(result, overridden);
-    try expectEqualActions(overrides, override.chance.actions);
-    try expectEqual(updated, override.chance.durations);
+        override = pkmn.battle.options(
+            protocol.NULL,
+            Chance(Rational(u128)){ .probability = .{}, .durations = durations },
+            Calc{ .overrides = overrides },
+        );
+        copy = original;
+        overridden = copy.update(c1, c2, &override);
+        try expectEqual(result, overridden);
+        try expectEqualActions(overrides, override.chance.actions);
+        try expectEqual(updated, override.chance.durations);
+    }
 
     return result;
 }

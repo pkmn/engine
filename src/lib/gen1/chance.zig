@@ -662,8 +662,9 @@ pub fn Chance(comptime Rational: type) type {
             var a = self.actions.get(player);
             const val = @field(a, @tagName(field));
             switch (obs) {
-                .overwritten => {
+                .overwritten, .continuing => {
                     assert(field == .confusion);
+                    assert((obs == .overwritten) == options.overwrite);
                     assert(val == .started or val == .continuing);
                     assert(a.duration > 0);
                     a.confusion = obs;
@@ -1037,7 +1038,7 @@ test "Chance.duration" {
     chance.reset();
 
     chance.duration(.P2, 4);
-    try expectValue(4, chance.actions.p2.duration);
+    try expectValue(if (options.key) 2 else 4, chance.actions.p2.duration);
 }
 
 test "Chance.observed" {

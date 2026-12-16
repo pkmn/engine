@@ -23,6 +23,7 @@ const expectEqualSlices = std.testing.expectEqualSlices;
 const FixedLog = protocol.FixedLog;
 const log = pkmn.options.log;
 const Log = protocol.Log;
+const mod = pkmn.options.mod;
 const Move = data.Move;
 const move = helpers.move;
 const NULL = data.NULL;
@@ -306,12 +307,12 @@ test "end turn (turn limit)" {
 }
 
 test "Endless Battle Clause (initial)" {
-    if (!showdown) return error.SkipZigTest;
+    if (!mod or !pkmn.options.ebc) return error.SkipZigTest;
     return error.SkipZigTest;
 }
 
 test "Endless Battle Clause (basic)" {
-    if (!showdown) return error.SkipZigTest;
+    if (!mod or !pkmn.options.ebc) return error.SkipZigTest;
     {
         // TODO
     }
