@@ -563,8 +563,9 @@ const moveFns = async (
   imports.push('const Player = common.Player;');
   imports.push('const Effectiveness = data.Effectiveness;');
   imports.push('const Move = data.Move;');
+  imports.push('const Teams = data.Teams;');
   imports.push('const Effects = mechanics.Effects;');
-  imports.push('const State = mechanics.State;');
+  imports.push('const Context = mechanics.Context;');
 
   const IMPORTS = [
     'canMove', 'canCharge', 'decrementPP', 'doMove', 'checkHit', 'checkCriticalHit', 'calcDamage',
@@ -581,14 +582,22 @@ const moveFns = async (
   }
 
   write('\nconst SECONDARY = true;\nconst KINGS = true;\n');
-  write('pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype) !void {');
+  write(
+    'pub fn runMove(',
+    '    state: anytype,',
+    '    teams: *const Teams,',
+    '    player: Player,',
+    '    context: *Context,',
+    '    options: anytype,',
+    ') !void {',
+  );
   indent++;
   write('var log = options.log;\n');
-  write('var side = battle.side(player);');
+  write('var side = state.side(player);');
   write('const volatiles = &side.active.volatiles;\n');
-  write('const ident = battle.active(player);');
-  write('const foe_ident = battle.active(player.foe());\n');
-  write('const move = Move.get(state.move);');
+  write('const ident = state.active(player);');
+  write('const foe_ident = state.active(player.foe());\n');
+  write('const move = Move.get(context.move);');
   write('switch (move.effect) {');
   indent++;
 
@@ -607,47 +616,55 @@ const moveFns = async (
   ];
 
   const SNIPPETS: {[command: string]: (effect?: string) => void} = {
-    canmove: () => write('if (!try canMove(battle, player, state, options)) return;'),
-    cancharge: () => write('if (!try canCharge(battle, player, state, options)) return;'),
+    canmove: () => write('if (!try canMove(state, teams, player, context, options)) return;'),
+    cancharge: () => write('if (!try canCharge(state, teams, player, context, options)) return;'),
     usedmovetext: () => write(
       '// usedmovetext',
-      'try log.move(.{ ident, state.move, foe_ident }); // FIXME self? from?',
+      'try log.move(.{ ident, context.move, foe_ident }); // FIXME self? from?',
     ),
     doturn: () => write(
       '// doturn',
       'const charging = false; // TODO',
-      'const skip_pp = charging or state.move == .Struggle or',
+      'const skip_pp = charging or context.move == .Struggle or',
       '    (volatiles.BeatUp or volatiles.Thrashing or volatiles.Bide);',
-      'if (!skip_pp) _ = decrementPP(side, state.move, state.mslot); // TODO if no pp return',
+      'if (!skip_pp) {',
+      '    const set = teams.get(player).stored(side);',
+      '    _ = decrementPP(side, set, context.move, context.mslot); // TODO if no pp return',
+      '}',
     ),
-    domove: () => write('try doMove(!SECONDARY, battle, player, state, options);'),
+    domove: () => write('try doMove(!SECONDARY, state, teams, player, context, options);'),
     stab: effect => effect === 'OHKO'
-      ? write('try Effects.ohko.immune(battle, player, state, options);')
-      : write('try adjustDamage(battle, player, state, options);'),
+      ? write('try Effects.ohko.immune(state, teams, player, context, options);')
+      : write('try adjustDamage(state, teams, player, context, options);'),
     domovesecondary: () =>
-      write('try doMove(SECONDARY, battle, player, state, options);'),
-    checkfaint: () => write('if (try destinyBond(battle, player, state, options)) return;'),
+      write('try doMove(SECONDARY, state, teams, player, context, options);'),
+    checkfaint: () =>
+      write('if (try destinyBond(state, teams, player, context, options)) return;'),
     kingsrock: effect => effect === 'DrainHP'
-      ? write('if (state.move != .DreamEater) try kingsRock(battle, player, state, options);')
-      : write('try kingsRock(battle, player, state, options);'),
-    aftermove: () => write('_ = try afterMove(!KINGS, battle, player, state, options);'),
-    ifaftermove: () => write('if (!try afterMove(!KINGS, battle, player, state, options)) return;'),
-    aftermovekings: () => write('_ = try afterMove(KINGS, battle, player, state, options);'),
+      ? write(
+        'if (context.move != .DreamEater) try kingsRock(state, teams, player, context, options);',
+      )
+      : write('try kingsRock(state, teams, player, context, options);'),
+    aftermove: () => write('_ = try afterMove(!KINGS, state, teams, player, context, options);'),
+    ifaftermove: () =>
+      write('if (!try afterMove(!KINGS, state, teams, player, context, options)) return;'),
+    aftermovekings: () =>
+      write('_ = try afterMove(KINGS, state, teams, player, context, options);'),
     ifaftermovekings: () =>
-      write('if (!try afterMove(KINGS, battle, player, state, options)) return;'),
+      write('if (!try afterMove(KINGS, state, teams, player, context, options)) return;'),
     clearmissdamage: () =>
-      block('if (state.miss) state.damage = 0;'),
+      block('if (context.miss) context.damage = 0;'),
     resettypematchup: () =>
-      block('if (state.immune()) {',
-        '    state.damage = 0;',
-        '    state.miss = true;',
+      block('if (context.immune()) {',
+        '    context.damage = 0;',
+        '    context.miss = true;',
         '}',
-        'state.effectiveness = Effectiveness.neutral;'),
-    snore: () => write('if (!try Effects.snore(battle, player, state, options)) return;'),
-    swagger: () => write('try Effects.boost(battle, player.foe(), state, options);'),
+        'context.effectiveness = Effectiveness.neutral;'),
+    snore: () => write('if (!try Effects.snore(state, teams, player, context, options)) return;'),
+    swagger: () => write('try Effects.boost(state, teams, player.foe(), context, options);'),
     screen: effect => effect === 'LightScreen'
-      ? write('try Effects.lightScreen(battle, player, state, options);')
-      : write('try Effects.reflect(battle, player, state, options);'),
+      ? write('try Effects.lightScreen(state, teams, player, context, options);')
+      : write('try Effects.reflect(state, teams, player, context, options);'),
   };
 
   const FNS: {[command: string]: string} = {
@@ -686,7 +703,7 @@ const moveFns = async (
       if (SNIPPETS[command]) {
         SNIPPETS[command](name);
       } else if (fn) {
-        write(`try ${fn}(battle, player, state, options);`);
+        write(`try ${fn}(state, teams, player, context, options);`);
       } else {
         write(`// TODO ${command}`);
       }
@@ -740,27 +757,27 @@ const moveFns = async (
     }
     if (k > 1) write('// zig fmt: on');
     indent++;
-    write('_ = try canMove(battle, player, state, options);');
+    write('_ = try canMove(state, teams, player, context, options);');
     if (array === unboosts) {
-      write('try checkHit(battle, player, state, options);');
+      write('try checkHit(state, teams, player, context, options);');
     } else if (array === boostChances || array === unboostChances) {
-      write('try doMove(SECONDARY, battle, player, state, options);');
-      write('if (!try afterMove(!KINGS, battle, player, state, options)) return;');
+      write('try doMove(SECONDARY, state, teams, player, context, options);');
+      write('if (!try afterMove(!KINGS, state, teams, player, context, options)) return;');
       if (array === unboostChances) {
         write(
           '// GLITCH: moves that lower Defense can do so after breaking a Substitute',
           'if (move.effect == .DefenseDownChance) {',
-          '    try effectChance(battle, player, state, options);',
+          '    try effectChance(state, teams, player, context, options);',
           '}',
         );
       }
     }
     const fn = array === boosts || array === boostChances ? 'boost' : 'unboost';
-    write(`try Effects.${fn}(battle, player, state, options);`);
+    write(`try Effects.${fn}(state, teams, player, context, options);`);
     if (array === boosts) {
       write(
         'if (move.effect == .DefenseCurl) {',
-        '    try Effects.defenseCurl(battle, player, state, options);',
+        '    try Effects.defenseCurl(state, teams, player, context, options);',
         '}',
       );
     }

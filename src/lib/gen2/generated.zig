@@ -12,6 +12,7 @@ const canCharge = mechanics.canCharge;
 const canMove = mechanics.canMove;
 const checkCriticalHit = mechanics.checkCriticalHit;
 const checkHit = mechanics.checkHit;
+const Context = mechanics.Context;
 const decrementPP = mechanics.decrementPP;
 const destinyBond = mechanics.destinyBond;
 const doMove = mechanics.doMove;
@@ -23,775 +24,790 @@ const Move = data.Move;
 const Player = common.Player;
 const randomizeDamage = mechanics.randomizeDamage;
 const reportOutcome = mechanics.reportOutcome;
-const State = mechanics.State;
+const Teams = data.Teams;
 
 const SECONDARY = true;
 const KINGS = true;
 
-pub fn runMove(battle: anytype, player: Player, state: *State, options: anytype) !void {
+pub fn runMove(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    context: *Context,
+    options: anytype,
+) !void {
     var log = options.log;
 
-    var side = battle.side(player);
+    var side = state.side(player);
     const volatiles = &side.active.volatiles;
 
-    const ident = battle.active(player);
-    const foe_ident = battle.active(player.foe());
+    const ident = state.active(player);
+    const foe_ident = state.active(player.foe());
 
-    const move = Move.get(state.move);
+    const move = Move.get(context.move);
     switch (move.effect) {
         .AlwaysHit, .HighCritical, .Priority, .JumpKick, .None => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .DoubleHit, .MultiHit => {
-            if (!try canMove(battle, player, state, options)) return;
+            if (!try canMove(state, teams, player, context, options)) return;
             // TODO startloop
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
             // TODO critsupereffectivelooptext
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
             // TODO endloop
-            try kingsRock(battle, player, state, options);
+            try kingsRock(state, teams, player, context, options);
         },
         .PayDay => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            try Effects.payDay(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            try Effects.payDay(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .BurnChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.burnChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.burnChance(state, teams, player, context, options);
         },
         .FreezeChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.freezeChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.freezeChance(state, teams, player, context, options);
         },
         .ParalyzeChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.paralyzeChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.paralyzeChance(state, teams, player, context, options);
         },
         .OHKO => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.ohko.immune(battle, player, state, options);
-            try Effects.ohko.damage(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(!KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.ohko.immune(state, teams, player, context, options);
+            try Effects.ohko.damage(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(!KINGS, state, teams, player, context, options);
         },
         .Gust => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.double.flying(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(!KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.double.flying(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(!KINGS, state, teams, player, context, options);
         },
         .ForceSwitch => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.forceSwitch(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.forceSwitch(state, teams, player, context, options);
         },
         .RazorWind, .SolarBeam, .FlyDig => {
-            if (!try canCharge(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canCharge(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Binding => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.binding(battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.binding(state, teams, player, context, options);
         },
         .Stomp => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.double.minimize(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.flinchChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.double.minimize(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.flinchChance(state, teams, player, context, options);
         },
         .FlinchChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.flinchChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.flinchChance(state, teams, player, context, options);
         },
         .Recoil => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            try Effects.recoil(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            try Effects.recoil(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Thrashing => {
             // TODO checkrampage
             // doturn
             const charging = false; // TODO
-            const skip_pp = charging or state.move == .Struggle or
+            const skip_pp = charging or context.move == .Struggle or
                 (volatiles.BeatUp or volatiles.Thrashing or volatiles.Bide);
-            if (!skip_pp) _ = decrementPP(side, state.move, state.mslot); // TODO if no pp return
+            if (!skip_pp) {
+                const set = teams.get(player).stored(side);
+                _ = decrementPP(side, set, context.move, context.mslot); // TODO if no pp return
+            }
             // TODO rampage
             // usedmovetext
-            try log.move(.{ ident, state.move, foe_ident }); // FIXME self? from?
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            try log.move(.{ ident, context.move, foe_ident }); // FIXME self? from?
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .PoisonChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.poisonChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.poisonChance(state, teams, player, context, options);
         },
         .Twineedle => {
-            if (!try canMove(battle, player, state, options)) return;
+            if (!try canMove(state, teams, player, context, options)) return;
             // TODO startloop
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
             // TODO critsupereffectivelooptext
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
             // TODO endloop
-            try kingsRock(battle, player, state, options);
-            try Effects.poisonChance(battle, player, state, options);
+            try kingsRock(state, teams, player, context, options);
+            try Effects.poisonChance(state, teams, player, context, options);
         },
         .Sleep => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
             // TODO checksafeguard
-            try Effects.sleep(battle, player, state, options);
+            try Effects.sleep(state, teams, player, context, options);
         },
         .Confusion => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
             // TODO checksafeguard
-            try Effects.confusion(battle, player, state, options);
+            try Effects.confusion(state, teams, player, context, options);
         },
         .SuperFang, .LevelDamage, .Psywave, .FixedDamage => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.fixedDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.fixedDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
 
-            if (state.immune()) {
-                state.damage = 0;
-                state.miss = true;
+            if (context.immune()) {
+                context.damage = 0;
+                context.miss = true;
             }
-            state.effectiveness = Effectiveness.neutral;
+            context.effectiveness = Effectiveness.neutral;
 
-            try applyDamage(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Disable => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.disable(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.disable(state, teams, player, context, options);
         },
         .Mist => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.mist(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.mist(state, teams, player, context, options);
         },
         .ConfusionChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.confusionChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.confusionChance(state, teams, player, context, options);
         },
         .HyperBeam => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            try Effects.hyperBeam(battle, player, state, options);
-            _ = try afterMove(!KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            try Effects.hyperBeam(state, teams, player, context, options);
+            _ = try afterMove(!KINGS, state, teams, player, context, options);
         },
         .MirrorCoat, .Counter => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.counter(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.counter(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .DreamEater, .DrainHP => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            try Effects.drainHP(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            try Effects.drainHP(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .LeechSeed => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.leechSeed(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.leechSeed(state, teams, player, context, options);
         },
         .Toxic, .Poison => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
             // TODO checksafeguard
-            try Effects.poison(battle, player, state, options);
+            try Effects.poison(state, teams, player, context, options);
         },
         .Paralyze => {
-            if (!try canMove(battle, player, state, options)) return;
-            try adjustDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try adjustDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
             // TODO checksafeguard
-            try Effects.paralyze(battle, player, state, options);
+            try Effects.paralyze(state, teams, player, context, options);
         },
         .Thunder => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.paralyzeChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.paralyzeChance(state, teams, player, context, options);
         },
         .Earthquake => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.double.underground(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(!KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.double.underground(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(!KINGS, state, teams, player, context, options);
         },
         .Rage => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.rage.damage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.rage.damage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
             // TODO failuretext
-            try Effects.rage.start(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try Effects.rage.start(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Teleport => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.teleport(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.teleport(state, teams, player, context, options);
         },
         .Mimic => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.mimic(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.mimic(state, teams, player, context, options);
         },
         .Heal => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.heal(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.heal(state, teams, player, context, options);
         },
         .LightScreen => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.lightScreen(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.lightScreen(state, teams, player, context, options);
         },
         .Haze => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.haze(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.haze(state, teams, player, context, options);
         },
         .Reflect => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.reflect(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.reflect(state, teams, player, context, options);
         },
         .FocusEnergy => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.focusEnergy(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.focusEnergy(state, teams, player, context, options);
         },
         .Bide => {
-            try Effects.bide.store(battle, player, state, options);
+            try Effects.bide.store(state, teams, player, context, options);
             // doturn
             const charging = false; // TODO
-            const skip_pp = charging or state.move == .Struggle or
+            const skip_pp = charging or context.move == .Struggle or
                 (volatiles.BeatUp or volatiles.Thrashing or volatiles.Bide);
-            if (!skip_pp) _ = decrementPP(side, state.move, state.mslot); // TODO if no pp return
-            // usedmovetext
-            try log.move(.{ ident, state.move, foe_ident }); // FIXME self? from?
-            try Effects.bide.unleash(battle, player, state, options);
-
-            if (state.immune()) {
-                state.damage = 0;
-                state.miss = true;
+            if (!skip_pp) {
+                const set = teams.get(player).stored(side);
+                _ = decrementPP(side, set, context.move, context.mslot); // TODO if no pp return
             }
-            state.effectiveness = Effectiveness.neutral;
+            // usedmovetext
+            try log.move(.{ ident, context.move, foe_ident }); // FIXME self? from?
+            try Effects.bide.unleash(state, teams, player, context, options);
 
-            try checkHit(battle, player, state, options);
+            if (context.immune()) {
+                context.damage = 0;
+                context.miss = true;
+            }
+            context.effectiveness = Effectiveness.neutral;
+
+            try checkHit(state, teams, player, context, options);
             // TODO bidefailtext
-            try applyDamage(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Metronome => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.metronome(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.metronome(state, teams, player, context, options);
         },
         .MirrorMove => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.mirrorMove(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.mirrorMove(state, teams, player, context, options);
         },
         .Explode => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.explode(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.explode(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .SkullBash => {
-            if (!try canCharge(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            if (!try afterMove(KINGS, battle, player, state, options)) return;
+            if (!try canCharge(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(KINGS, state, teams, player, context, options)) return;
             // TODO endturn
-            try Effects.boost(battle, player, state, options);
+            try Effects.boost(state, teams, player, context, options);
         },
         .SkyAttack => {
-            if (!try canCharge(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.flinchChance(battle, player, state, options);
-            try kingsRock(battle, player, state, options);
+            if (!try canCharge(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.flinchChance(state, teams, player, context, options);
+            try kingsRock(state, teams, player, context, options);
         },
         .Transform => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.transform(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.transform(state, teams, player, context, options);
         },
         .Splash => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.splash(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.splash(state, teams, player, context, options);
         },
         .Conversion => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.conversion(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.conversion(state, teams, player, context, options);
         },
         .TriAttack => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.triAttack(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.triAttack(state, teams, player, context, options);
         },
         .Substitute => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.substitute(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.substitute(state, teams, player, context, options);
         },
         .Sketch => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.sketch(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.sketch(state, teams, player, context, options);
         },
         .TripleKick => {
-            if (!try canMove(battle, player, state, options)) return;
+            if (!try canMove(state, teams, player, context, options)) return;
             // TODO startloop
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try Effects.tripleKick(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try Effects.tripleKick(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
             // TODO critsupereffectivelooptext
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
             // TODO kickcounter
             // TODO endloop
-            try kingsRock(battle, player, state, options);
+            try kingsRock(state, teams, player, context, options);
         },
         .Thief => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            try Effects.thief(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            try Effects.thief(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .MeanLook => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.meanLook(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.meanLook(state, teams, player, context, options);
         },
         .LockOn => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.lockOn(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.lockOn(state, teams, player, context, options);
         },
         .Nightmare => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.nightmare(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.nightmare(state, teams, player, context, options);
         },
         .Snore => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            if (!try Effects.snore(battle, player, state, options)) return;
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.flinchChance(battle, player, state, options);
-            try kingsRock(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            if (!try Effects.snore(state, teams, player, context, options)) return;
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.flinchChance(state, teams, player, context, options);
+            try kingsRock(state, teams, player, context, options);
         },
         .Curse => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.curse(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.curse(state, teams, player, context, options);
         },
         .Reversal => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.reversal(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.reversal(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
             // TODO reversalsupereffectivetext
-            _ = try afterMove(KINGS, battle, player, state, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Conversion2 => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.conversion2(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.conversion2(state, teams, player, context, options);
         },
         .Spite => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.spite(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.spite(state, teams, player, context, options);
         },
         .Endure, .Protect => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.protect(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.protect(state, teams, player, context, options);
         },
         .BellyDrum => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.bellyDrum(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.bellyDrum(state, teams, player, context, options);
         },
         .Spikes => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.spikes(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.spikes(state, teams, player, context, options);
         },
         .Foresight => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.foresight(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.foresight(state, teams, player, context, options);
         },
         .DestinyBond => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.destinyBond(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.destinyBond(state, teams, player, context, options);
         },
         .PerishSong => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.perishSong(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.perishSong(state, teams, player, context, options);
         },
         .Sandstorm => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.sandstorm(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.sandstorm(state, teams, player, context, options);
         },
         .Rollout => {
-            try Effects.rollout.check(battle, player, state, options);
+            try Effects.rollout.check(state, teams, player, context, options);
             // doturn
             const charging = false; // TODO
-            const skip_pp = charging or state.move == .Struggle or
+            const skip_pp = charging or context.move == .Struggle or
                 (volatiles.BeatUp or volatiles.Thrashing or volatiles.Bide);
-            if (!skip_pp) _ = decrementPP(side, state.move, state.mslot); // TODO if no pp return
+            if (!skip_pp) {
+                const set = teams.get(player).stored(side);
+                _ = decrementPP(side, set, context.move, context.mslot); // TODO if no pp return
+            }
             // usedmovetext
-            try log.move(.{ ident, state.move, foe_ident }); // FIXME self? from?
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.rollout.power(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try log.move(.{ ident, context.move, foe_ident }); // FIXME self? from?
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.rollout.power(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .FalseSwipe => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.falseSwipe(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.falseSwipe(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Swagger => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.boost(battle, player.foe(), state, options);
-            try Effects.confusionChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.boost(state, teams, player.foe(), context, options);
+            try Effects.confusionChance(state, teams, player, context, options);
         },
         .FuryCutter => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.furyCutter(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.furyCutter(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Attract => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.attract(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.attract(state, teams, player, context, options);
         },
         .SleepTalk => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.sleepTalk(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.sleepTalk(state, teams, player, context, options);
         },
         .HealBell => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.healBell(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.healBell(state, teams, player, context, options);
         },
         .Frustration, .Return => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try Effects.happiness(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try Effects.happiness(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Present => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try Effects.present(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try Effects.present(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Safeguard => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.safeguard(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.safeguard(state, teams, player, context, options);
         },
         .PainSplit => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.painSplit(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.painSplit(state, teams, player, context, options);
         },
         .FlameWheel, .SacredFire => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            try Effects.defrost(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.burnChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            try Effects.defrost(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.burnChance(state, teams, player, context, options);
         },
         .Magnitude => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try Effects.magnitude(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.double.underground(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try Effects.magnitude(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.double.underground(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .BatonPass => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.batonPass(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.batonPass(state, teams, player, context, options);
         },
         .Encore => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkHit(battle, player, state, options);
-            try Effects.encore(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkHit(state, teams, player, context, options);
+            try Effects.encore(state, teams, player, context, options);
         },
         .Pursuit => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.pursuit(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.pursuit(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .RapidSpin => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(!SECONDARY, battle, player, state, options);
-            try Effects.rapidSpin(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(!SECONDARY, state, teams, player, context, options);
+            try Effects.rapidSpin(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .MorningSun, .Synthesis, .Moonlight => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.weatherHeal(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.weatherHeal(state, teams, player, context, options);
         },
         .HiddenPower => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try Effects.hiddenPower(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            _ = try afterMove(KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try Effects.hiddenPower(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            _ = try afterMove(KINGS, state, teams, player, context, options);
         },
         .Twister => {
-            if (!try canMove(battle, player, state, options)) return;
-            try checkCriticalHit(battle, player, state, options);
-            try calcDamage(battle, player, state, options);
-            try adjustDamage(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try Effects.double.flying(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try effectChance(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.flinchChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try checkCriticalHit(state, teams, player, context, options);
+            try calcDamage(state, teams, player, context, options);
+            try adjustDamage(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try Effects.double.flying(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try effectChance(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.flinchChance(state, teams, player, context, options);
         },
         .RainDance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.rainDance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.rainDance(state, teams, player, context, options);
         },
         .SunnyDay => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.sunnyDay(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.sunnyDay(state, teams, player, context, options);
         },
         .PsychUp => {
-            if (!try canMove(battle, player, state, options)) return;
-            try Effects.psychUp(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try Effects.psychUp(state, teams, player, context, options);
         },
         .AllStatUpChance => {
-            if (!try canMove(battle, player, state, options)) return;
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.allStatUpChance(battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.allStatUpChance(state, teams, player, context, options);
         },
         .FutureSight => {
             // TODO checkfuturesight
-            if (!try canMove(battle, player, state, options)) return;
-            try calcDamage(battle, player, state, options);
-            try Effects.futureSight(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try applyDamage(battle, player, state, options);
-            _ = try afterMove(!KINGS, battle, player, state, options);
+            if (!try canMove(state, teams, player, context, options)) return;
+            try calcDamage(state, teams, player, context, options);
+            try Effects.futureSight(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try applyDamage(state, teams, player, context, options);
+            _ = try afterMove(!KINGS, state, teams, player, context, options);
         },
         .BeatUp => {
-            if (!try canMove(battle, player, state, options)) return;
+            if (!try canMove(state, teams, player, context, options)) return;
             // TODO startloop
-            try checkHit(battle, player, state, options);
-            try checkCriticalHit(battle, player, state, options);
-            try Effects.beatUp(battle, player, state, options);
-            try randomizeDamage(battle, player, state, options);
+            try checkHit(state, teams, player, context, options);
+            try checkCriticalHit(state, teams, player, context, options);
+            try Effects.beatUp(state, teams, player, context, options);
+            try randomizeDamage(state, teams, player, context, options);
 
-            if (state.miss) state.damage = 0;
+            if (context.miss) context.damage = 0;
 
-            try applyDamage(battle, player, state, options);
-            try reportOutcome(battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
+            try applyDamage(state, teams, player, context, options);
+            try reportOutcome(state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
             // TODO endloop
             // TODO beatupfailtext
-            try kingsRock(battle, player, state, options);
+            try kingsRock(state, teams, player, context, options);
         },
         // zig fmt: off
         .AttackUp1, .AttackUp2, .DefenseCurl, .DefenseUp1, .DefenseUp2,
         .EvasionUp1, .SpAtkUp1, .SpDefUp2, .SpeedUp2 => {
         // zig fmt: on
-            _ = try canMove(battle, player, state, options);
-            try Effects.boost(battle, player, state, options);
+            _ = try canMove(state, teams, player, context, options);
+            try Effects.boost(state, teams, player, context, options);
             if (move.effect == .DefenseCurl) {
-                try Effects.defenseCurl(battle, player, state, options);
+                try Effects.defenseCurl(state, teams, player, context, options);
             }
         },
         .AttackUpChance, .DefenseUpChance => {
-            _ = try canMove(battle, player, state, options);
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
-            try Effects.boost(battle, player, state, options);
+            _ = try canMove(state, teams, player, context, options);
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
+            try Effects.boost(state, teams, player, context, options);
         },
         // zig fmt: off
         .AccuracyDown1, .AttackDown1, .AttackDown2, .DefenseDown1,
         .DefenseDown2, .EvasionDown1, .SpeedDown1, .SpeedDown2 => {
         // zig fmt: on
-            _ = try canMove(battle, player, state, options);
-            try checkHit(battle, player, state, options);
-            try Effects.unboost(battle, player, state, options);
+            _ = try canMove(state, teams, player, context, options);
+            try checkHit(state, teams, player, context, options);
+            try Effects.unboost(state, teams, player, context, options);
         },
         // zig fmt: off
         .AccuracyDownChance, .AttackDownChance, .DefenseDownChance,
         .SpDefDownChance, .SpeedDownChance => {
         // zig fmt: on
-            _ = try canMove(battle, player, state, options);
-            try doMove(SECONDARY, battle, player, state, options);
-            if (!try afterMove(!KINGS, battle, player, state, options)) return;
+            _ = try canMove(state, teams, player, context, options);
+            try doMove(SECONDARY, state, teams, player, context, options);
+            if (!try afterMove(!KINGS, state, teams, player, context, options)) return;
             // GLITCH: moves that lower Defense can do so after breaking a Substitute
             if (move.effect == .DefenseDownChance) {
-                try effectChance(battle, player, state, options);
+                try effectChance(state, teams, player, context, options);
             }
-            try Effects.unboost(battle, player, state, options);
+            try Effects.unboost(state, teams, player, context, options);
         },
     }
 }
