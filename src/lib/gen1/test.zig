@@ -9778,6 +9778,96 @@ test "Counter glitches" {
         try if (!desyncs) t.expectProbability(16065, 262144) else t.expectProbability(63, 1024);
         try t.verify();
     }
+    // AnyMoveToSelect returns early on Struggle without calling GetCurrentMove: after a
+    // non-counterable move, unexecuted Struggle keeps stale non-counterable wPlayerMove* (Counter
+    // fails cleanly), while executing Struggle loads counterable 50 BP Normal (Counter succeeds)
+    if (desyncs) {
+        // zig fmt: off
+        var t = Test(.{
+            ~CRIT, MIN_DMG, HIT, HIT,
+            PAR_CANT, ~CRIT,
+            PAR_CAN, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT,
+        // zig fmt: on
+        }).init(
+            &.{.{ .species = .Jolteon, .moves = &.{.WaterGun} }},
+            &.{.{ .species = .Chansey, .moves = &.{ .ThunderWave, .Counter } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).pp[0] = 1;
+        try t.start();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.WaterGun, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 30;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.ThunderWave, P1.ident(1) });
+        t.expected.p1.get(1).status = Status.init(.PAR);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(4139925, 218103808); // (191/256) * (1/39) * (255/256) ** 2
+
+        // Unexecuted Struggle preserves stale Water Gun in wPlayerMove* -> Counter fails cleanly
+        try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        try t.log.expected.fail(.{ P2.ident(1), .None });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(move(0), move(2)));
+        try t.expectProbability(63, 256);
+
+        // Executed Struggle reloads wPlayerMove* (50 BP Normal) -> Counter succeeds cleanly
+        try t.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 76;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        t.expected.p1.get(1).hp -= 38;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .Recoil });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 152;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(move(0), move(2)));
+        // (193/256) * (191/256) * (1/39) * (255/256) ** 2
+        try t.expectProbability(799005525, 55834574848);
+
+        try t.verify();
+    }
+    // Selecting Struggle after a counterable move preserves stale counterable wPlayerMove* when
+    // Struggle does not execute, so Counter succeeds without desync
+    if (desyncs) {
+        // zig fmt: off
+        var t = Test(.{
+            ~CRIT, MIN_DMG, HIT, HIT,
+            PAR_CANT, ~CRIT, HIT,
+        // zig fmt: on
+        }).init(
+            &.{.{ .species = .Jolteon, .moves = &.{.Strength} }},
+            &.{.{ .species = .Chansey, .moves = &.{ .ThunderWave, .Counter } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).pp[0] = 1;
+        try t.start();
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Strength, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 121;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.move(.{ P2.ident(1), Move.ThunderWave, P1.ident(1) });
+        t.expected.p1.get(1).status = Status.init(.PAR);
+        try t.log.expected.status(.{ P1.ident(1), t.expected.p1.get(1).status, .None });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(4139925, 218103808); // (191/256) * (1/39) * (255/256) ** 2
+
+        try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 242;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(move(0), move(2)));
+        try t.expectProbability(16065, 65536); // (63/256) * (255/256)
+
+        try t.verify();
+    }
 }
 
 test "Freeze top move selection glitch" {

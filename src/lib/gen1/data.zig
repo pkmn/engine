@@ -452,8 +452,8 @@ pub const MoveDetails = bitpack struct(if (showdown) u16 else u8) {
     ///     subsequent Rage turns skip `GetCurrentMove`, so `volatiles.Rage` + `overwritten`
     ///     identifies doubled-BP Rage (neither Bide nor `SKIP_TURN` can run during Rage).
     ///   - Counter desync (`pkmn.options.desyncs`): tracks when `wPlayerMove*` is counterable even
-    ///     though `last_selected_move` isn't (confusion self-hit, Bide unleash, or a previously
-    ///     counterable move preserved across `SKIP_TURN`).
+    ///     though `last_selected_move` isn't (confusion self-hit, Bide unleash, executed Struggle,
+    ///     or a previously counterable move preserved across `SKIP_TURN` / unexecuted Struggle).
     overwritten: bool = false,
 
     _: if (showdown) u4 else u0 = 0,

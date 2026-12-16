@@ -296,9 +296,13 @@ fn setPerceived(state: anytype, player: Player) void {
 
 fn saveMove(state: anytype, player: Player, choice: Choice) void {
     const side = state.side(player);
+    const last = state.lastMove(player);
 
     assert(choice.type == .Move);
     if (choice.data == 0) {
+        // AnyMoveToSelect returns early on Struggle before PrintMenuItem / GetCurrentMove,
+        // leaving wPlayerMovePower / wPlayerMoveType unchanged from the previous turn
+        if (pkmn.options.desyncs and selectedMoveCounterable(side, last)) last.overwritten = true;
         setSelectedMove(state, player, .Struggle);
     } else {
         assert(side.active.volatiles.disable_move != choice.data);
@@ -307,10 +311,10 @@ fn saveMove(state: anytype, player: Player, choice: Choice) void {
         assert(PP.value(move.pp) != 0);
 
         setSelectedMove(state, player, move.id);
-        state.lastMove(player).index = @intCast(choice.data);
+        last.index = @intCast(choice.data);
+        // PrintMenuItem calls GetCurrentMove on the player's device, reloading wPlayerMove*
+        if (!showdown) last.overwritten = false;
     }
-    // MoveSelectionMenu calls GetCurrentMove on the player's device, reloading wPlayerMove*
-    if (!showdown) state.lastMove(player).overwritten = false;
 }
 
 fn switchIn(
@@ -1009,8 +1013,9 @@ fn isCounterable(move: Move.Data) bool {
 
 fn selectedMoveCounterable(side: *const Side, last: *const data.MoveDetails) bool {
     if (last.overwritten) return true;
-    if (side.last_selected_move == .None or side.last_selected_move == .SKIP_TURN) return false;
-    return isCounterable(Move.get(side.last_selected_move));
+    const m = side.last_selected_move;
+    if (m == .None or m == .SKIP_TURN or m == .Struggle) return false;
+    return isCounterable(Move.get(m));
 }
 
 fn setCounterable(state: anytype, player: Player, move: Move.Data, glitch: bool) void {
@@ -1019,8 +1024,14 @@ fn setCounterable(state: anytype, player: Player, move: Move.Data, glitch: bool)
     // get reloaded and HandleCounterMove actually bases its success/failure off stale information.
     // Counter itself has 1 BP and Fighting type, so its exclusion is tracked separately via
     // lastMove(player).counter (wEnemySelectedMove != COUNTER).
-    state.lastMove(player).counterable = !glitch and isCounterable(move);
-    if (!showdown) state.lastMove(player).overwritten = false;
+    const last = state.lastMove(player);
+    last.counterable = !glitch and isCounterable(move);
+    // Executing Struggle calls GetCurrentMove, loading Struggle's counterable 50 BP Normal into
+    // wPlayerMove*; mark overwritten so selectedMoveCounterable sees it while selected = .Struggle
+    if (!showdown) {
+        last.overwritten =
+            pkmn.options.desyncs and state.side(player).last_selected_move == .Struggle;
+    }
 }
 
 fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
