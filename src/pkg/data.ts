@@ -31,8 +31,8 @@ export const LAYOUT = offsetsJSON as Array<{
   offsets: {[decl: string]: {[field: string]: number}};
 }>;
 for (const gen of LAYOUT) {
-  gen.offsets.Battle.p1 = gen.offsets.Battle.sides;
-  gen.offsets.Battle.p2 = gen.offsets.Battle.sides + gen.sizes.Side;
+  gen.offsets.State.p1 = gen.offsets.State.sides;
+  gen.offsets.State.p2 = gen.offsets.State.sides + gen.sizes.Side;
 }
 
 export const Data = new class {

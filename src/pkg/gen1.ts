@@ -13,6 +13,18 @@ import {CreateOptions, Data, Gen1, RestoreOptions, Slot} from '.';
 const SIZES = LAYOUT[0].sizes;
 const OFFSETS = LAYOUT[0].offsets;
 
+const TEAMS = OFFSETS.Battle.teams;
+const STATE = OFFSETS.Battle.state;
+
+function battleSize(desyncs: boolean) {
+  return SIZES.Battle - (desyncs ? 0 : 2 * SIZES.Desync);
+}
+
+function hasDesyncs(options: {showdown?: boolean; desyncs?: boolean}) {
+  if (options.showdown) return false;
+  return options.desyncs ?? addon.options(false)?.desyncs ?? true;
+}
+
 OFFSETS.Stats.spa = OFFSETS.Stats.spd = OFFSETS.Stats.spc;
 OFFSETS.Boosts.spa = OFFSETS.Boosts.spd = OFFSETS.Boosts.spc;
 
@@ -25,18 +37,21 @@ for (const v in OFFSETS.Volatiles) {
 
 export class Battle implements Gen1.Battle {
   readonly config: CreateOptions | RestoreOptions;
+  readonly desyncs: boolean;
   readonly log?: DataView;
   readonly data: DataView;
 
   private readonly lookup: Lookup;
   private readonly binding?: addon.Binding;
   private readonly out: Uint8Array;
-  private readonly view: Uint8Array;
+  private readonly teamsView: Uint8Array;
+  private readonly stateView: Uint8Array;
   private readonly logView?: Uint8Array;
   private readonly cache: [Side?, Side?];
 
   constructor(lookup: Lookup, data: DataView, config: CreateOptions | RestoreOptions) {
     this.config = config;
+    this.desyncs = data.byteLength === SIZES.Battle;
 
     this.data = data;
     this.lookup = lookup;
@@ -44,7 +59,10 @@ export class Battle implements Gen1.Battle {
     this.out = new Uint8Array(new ArrayBuffer(
       'inert' in config ? 0 : addon.size(0, !!config.showdown, 'choices')
     ));
-    this.view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    this.teamsView = new Uint8Array(data.buffer, data.byteOffset + TEAMS, SIZES.Teams);
+    this.stateView = new Uint8Array(
+      data.buffer, data.byteOffset + STATE, data.byteLength - STATE
+    );
     this.logView = config.log
       ? new Uint8Array(addon.size(0, !!config.showdown, 'log'))
       : undefined;
@@ -58,11 +76,11 @@ export class Battle implements Gen1.Battle {
   }
 
   update(c1?: Choice, c2?: Choice): Result {
-    return addon.update(this.binding!, this.view, c1, c2, this.logView);
+    return addon.update(this.binding!, this.stateView, this.teamsView, c1, c2, this.logView);
   }
 
   choices(id: Player, result: Result): Choice[] {
-    return addon.choices(this.binding!, this.view, id, result[id], this.out);
+    return addon.choices(this.binding!, this.stateView, id, result[id], this.out);
   }
 
   get sides() {
@@ -85,15 +103,15 @@ export class Battle implements Gen1.Battle {
   }
 
   get turn(): number {
-    return this.data.getUint16(OFFSETS.Battle.turn, LE);
+    return this.data.getUint16(STATE + OFFSETS.State.turn, LE);
   }
 
   get lastDamage(): number {
-    return this.data.getUint16(OFFSETS.Battle.last_damage, LE);
+    return this.data.getUint16(STATE + OFFSETS.State.last_damage, LE);
   }
 
   get prng(): readonly number[] {
-    const offset = OFFSETS.Battle.last_moves + (this.config.showdown ? 4 : 2);
+    const offset = STATE + OFFSETS.State.last_moves + (this.config.showdown ? 4 : 2);
     // Pokémon Showdown's PRNGSeed is always big-endian
     const seed: number[] = [0, 0, 0, 0];
     if (this.config.showdown) {
@@ -128,10 +146,12 @@ export class Battle implements Gen1.Battle {
     lookup: Lookup,
     options: CreateOptions,
   ) {
-    const buf = new ArrayBuffer(SIZES.Battle);
+    const showdown = !!options.showdown;
+    const desyncs = hasDesyncs(options);
+    const buf = new ArrayBuffer(battleSize(desyncs));
     const data = new DataView(buf);
-    Side.init(gen, lookup, options.p1.team, data, OFFSETS.Battle.p1);
-    Side.init(gen, lookup, options.p2.team, data, OFFSETS.Battle.p2);
+    Side.init(gen, lookup, options.p1.team, data, 'p1', {showdown, desyncs});
+    Side.init(gen, lookup, options.p2.team, data, 'p2', {showdown, desyncs});
     encodePRNG(data, options.seed);
     return new Battle(lookup, data, options);
   }
@@ -142,31 +162,33 @@ export class Battle implements Gen1.Battle {
     battle: Data<Gen1.Battle>,
     options: RestoreOptions,
   ) {
-    const buf = new ArrayBuffer(SIZES.Battle);
+    const showdown = !!options.showdown;
+    const desyncs = hasDesyncs(options);
+    const buf = new ArrayBuffer(battleSize(desyncs));
     const data = new DataView(buf);
-    let offset = OFFSETS.Battle.p1;
+    let id: Player = 'p1';
     const lastMoves: number[] = [];
     for (const side of battle.sides) {
-      Side.encode(gen, !!options.showdown, lookup, battle, side, data, offset);
-      offset += SIZES.Side;
+      Side.encode(gen, {showdown, desyncs}, lookup, battle, side, data, id);
       const index = side.lastMoveIndex ?? 0;
       const flags = (+!!side.lastMoveOverwritten << 3) |
         (+!!side.lastMoveQuickAttack << 2) |
         (+!!side.lastMoveCounter << 1) |
         +!!side.lastMoveCounterable;
-      if (options.showdown) {
+      if (showdown) {
         lastMoves.push(index, flags);
       } else {
         lastMoves.push((flags << 4) | index);
       }
+      id = 'p2';
     }
-    data.setUint16(OFFSETS.Battle.turn, battle.turn, LE);
-    data.setUint16(OFFSETS.Battle.last_damage, battle.lastDamage, LE);
-    data.setUint8(OFFSETS.Battle.last_moves, lastMoves[0]);
-    data.setUint8(OFFSETS.Battle.last_moves + 1, lastMoves[1]);
-    if (options.showdown) {
-      data.setUint8(OFFSETS.Battle.last_moves + 2, lastMoves[2]);
-      data.setUint8(OFFSETS.Battle.last_moves + 3, lastMoves[3]);
+    data.setUint16(STATE + OFFSETS.State.turn, battle.turn, LE);
+    data.setUint16(STATE + OFFSETS.State.last_damage, battle.lastDamage, LE);
+    data.setUint8(STATE + OFFSETS.State.last_moves, lastMoves[0]);
+    data.setUint8(STATE + OFFSETS.State.last_moves + 1, lastMoves[1]);
+    if (showdown) {
+      data.setUint8(STATE + OFFSETS.State.last_moves + 2, lastMoves[2]);
+      data.setUint8(STATE + OFFSETS.State.last_moves + 3, lastMoves[3]);
     }
     encodePRNG(data, battle.prng);
     return new Battle(lookup, data, options);
@@ -181,6 +203,7 @@ export class Side implements Gen1.Side {
   private readonly data: DataView;
 
   private readonly offset: number;
+  private readonly teamOffset: number;
   private readonly cache: [Pokemon?, Pokemon?, Pokemon?, Pokemon?, Pokemon?, Pokemon?];
 
   constructor(battle: Battle, lookup: Lookup, data: DataView, id: 'p1' | 'p2') {
@@ -190,7 +213,8 @@ export class Side implements Gen1.Side {
     this.lookup = lookup;
     this.data = data;
 
-    this.offset = OFFSETS.Battle[id];
+    this.offset = STATE + OFFSETS.State[id];
+    this.teamOffset = TEAMS + OFFSETS.Teams[id];
     this.cache = [undefined, undefined, undefined, undefined, undefined, undefined];
   }
 
@@ -223,7 +247,8 @@ export class Side implements Gen1.Side {
     if (id < 0) return undefined;
     const poke = this.cache[id];
     if (poke) return poke;
-    return (this.cache[id] = new Pokemon(this.battle, this.lookup, this.data, this.offset, id));
+    return (this.cache[id] =
+      new Pokemon(this.battle, this.lookup, this.data, this.offset, this.teamOffset, id));
   }
 
   get lastUsedMove(): ID | undefined {
@@ -240,10 +265,10 @@ export class Side implements Gen1.Side {
     let m: number;
     if (this.battle.config.showdown) {
       const off = this.id === 'p1' ? 0 : 2;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off);
+      m = this.data.getUint8(STATE + OFFSETS.State.last_moves + off);
     } else {
       const off = this.id === 'p1' ? 0 : 1;
-      m = this.data.getUint8(OFFSETS.Battle.last_moves + off) & 0x0F;
+      m = this.data.getUint8(STATE + OFFSETS.State.last_moves + off) & 0x0F;
     }
     return m === 0 ? undefined : m as 1 | 2 | 3 | 4;
   }
@@ -268,11 +293,31 @@ export class Side implements Gen1.Side {
     const showdown = this.battle.config.showdown;
     const off = showdown ? (this.id === 'p1' ? 1 : 3) : (this.id === 'p1' ? 0 : 1);
     const mask = 1 << (bit + (showdown ? 0 : 4));
-    return (this.data.getUint8(OFFSETS.Battle.last_moves + off) & mask) !== 0;
+    return (this.data.getUint8(STATE + OFFSETS.State.last_moves + off) & mask) !== 0;
+  }
+
+  get desync(): Gen1.Desync | undefined {
+    if (!this.battle.desyncs) return undefined;
+    const off = STATE + OFFSETS.State.desyncs + (this.id === 'p1' ? 0 : SIZES.Desync);
+    const activePP = [0, 0, 0, 0];
+    for (let j = 0; j < 4; j++) {
+      activePP[j] = this.data.getUint8(off + OFFSETS.Desync.active_pp + j);
+    }
+    const partyPP: number[][] = [];
+    for (let i = 0; i < 6; i++) {
+      const row = [0, 0, 0, 0];
+      for (let j = 0; j < 4; j++) {
+        row[j] = this.data.getUint8(off + OFFSETS.Desync.party_pp + i * 4 + j);
+      }
+      partyPP.push(row);
+    }
+    const charge = this.data.getUint8(off + OFFSETS.Desync.charge) !== 0;
+    return {activePP, partyPP, charge};
   }
 
   toJSON(): Data<Gen1.Side> {
-    return {
+    const desync = this.desync;
+    const json: Data<Gen1.Side> = {
       active: this.active?.toJSON(),
       pokemon: Array.from(this.pokemon).map(p => p.toJSON()),
       lastSelectedMove: this.lastSelectedMove,
@@ -283,6 +328,8 @@ export class Side implements Gen1.Side {
       lastMoveQuickAttack: this.lastMoveQuickAttack,
       lastMoveOverwritten: this.lastMoveOverwritten,
     };
+    if (desync) json.desync = desync;
+    return json;
   }
 
   static init(
@@ -290,36 +337,81 @@ export class Side implements Gen1.Side {
     lookup: Lookup,
     team: Partial<PokemonSet>[],
     data: DataView,
-    offset: number
+    id: Player,
+    options: {showdown: boolean; desyncs: boolean},
   ) {
+    const stateOffset = STATE + OFFSETS.State[id];
+    const teamOffset = TEAMS + OFFSETS.Teams[id];
+    const desyncOffset = options.desyncs
+      ? STATE + OFFSETS.State.desyncs + (id === 'p1' ? 0 : SIZES.Desync)
+      : undefined;
+    const offsets = {state: stateOffset, team: teamOffset, desync: desyncOffset};
     const n = Math.min(6, team.length);
     for (let i = 0; i < n; i++) {
       const poke = team[i];
-      Pokemon.init(gen, lookup, poke, data, offset, i);
-      data.setUint8(offset + OFFSETS.Side.order + i, i + 1);
+      Pokemon.init(gen, lookup, poke, data, offsets, i, options.showdown);
+      data.setUint8(stateOffset + OFFSETS.Side.order + i, i + 1);
     }
   }
 
   static encode(
     gen: Generation,
-    showdown: boolean,
+    options: {showdown: boolean; desyncs: boolean},
     lookup: Lookup,
     battle: Data<Gen1.Battle>,
     side: Data<Gen1.Side>,
     data: DataView,
-    offset: number,
+    id: Player,
   ) {
+    const stateOffset = STATE + OFFSETS.State[id];
+    const teamOffset = TEAMS + OFFSETS.Teams[id];
+    const desyncOffset = options.desyncs
+      ? STATE + OFFSETS.State.desyncs + (id === 'p1' ? 0 : SIZES.Desync)
+      : undefined;
     let i = 0;
     for (const pokemon of side.pokemon) {
-      const off = offset + OFFSETS.Side.pokemon + SIZES.Pokemon * (pokemon.position - 1);
-      Pokemon.encodeStored(gen, showdown, lookup, pokemon, data, off);
-      data.setUint8(offset + OFFSETS.Side.order + i, pokemon.position);
+      const index = pokemon.position - 1;
+      const storedOff = stateOffset + OFFSETS.Side.pokemon + SIZES.Pokemon * index;
+      const setOff = teamOffset + SIZES.Set * index;
+      Pokemon.encodeStored(gen, options.showdown, lookup, pokemon, data, storedOff, setOff);
+      if (desyncOffset !== undefined && !side.desync) {
+        for (let j = 0; j < 4; j++) {
+          data.setUint8(
+            desyncOffset + OFFSETS.Desync.party_pp + index * 4 + j,
+            data.getUint8(storedOff + OFFSETS.Pokemon.pp + j),
+          );
+        }
+      }
+      data.setUint8(stateOffset + OFFSETS.Side.order + i, pokemon.position);
       i++;
     }
-    Pokemon.encodeActive(gen, lookup, battle, side.active, data, offset + OFFSETS.Side.active);
-    data.setUint8(offset + OFFSETS.Side.last_selected_move,
+    const activeOff = stateOffset + OFFSETS.Side.active;
+    Pokemon.encodeActive(gen, options.showdown, lookup, battle, side.active, data, activeOff);
+    if (desyncOffset !== undefined) {
+      if (side.desync) {
+        for (let j = 0; j < 4; j++) {
+          data.setUint8(desyncOffset + OFFSETS.Desync.active_pp + j, side.desync.activePP[j] ?? 0);
+        }
+        for (let k = 0; k < 6; k++) {
+          const row = side.desync.partyPP[k];
+          if (!row) continue;
+          for (let j = 0; j < 4; j++) {
+            data.setUint8(desyncOffset + OFFSETS.Desync.party_pp + k * 4 + j, row[j] ?? 0);
+          }
+        }
+        data.setUint8(desyncOffset + OFFSETS.Desync.charge, +!!side.desync.charge);
+      } else if (side.active) {
+        for (let j = 0; j < 4; j++) {
+          data.setUint8(
+            desyncOffset + OFFSETS.Desync.active_pp + j,
+            data.getUint8(activeOff + OFFSETS.ActivePokemon.moves + j * 2 + 1),
+          );
+        }
+      }
+    }
+    data.setUint8(stateOffset + OFFSETS.Side.last_selected_move,
       lookup.moveByID(side.lastSelectedMove));
-    data.setUint8(offset + OFFSETS.Side.last_used_move,
+    data.setUint8(stateOffset + OFFSETS.Side.last_used_move,
       lookup.moveByID(side.lastUsedMove));
   }
 }
@@ -330,22 +422,30 @@ export class Pokemon implements Gen1.Pokemon {
   private readonly battle: Battle;
   private readonly lookup: Lookup;
   private readonly data: DataView;
-  private readonly offset: {order: number; active: number; stored: number};
+  private readonly offset: {order: number; active: number; stored: number; set: number};
   private readonly index: number;
 
   readonly stored: StoredPokemon;
 
-  constructor(battle: Battle, lookup: Lookup, data: DataView, offset: number, index: number) {
+  constructor(
+    battle: Battle,
+    lookup: Lookup,
+    data: DataView,
+    stateOffset: number,
+    teamOffset: number,
+    index: number,
+  ) {
     this.battle = battle;
     this.lookup = lookup;
     this.data = data;
     this.offset = {
-      order: offset + OFFSETS.Side.order,
-      active: offset + OFFSETS.Side.active,
-      stored: offset + OFFSETS.Side.pokemon + SIZES.Pokemon * index,
+      order: stateOffset + OFFSETS.Side.order,
+      active: stateOffset + OFFSETS.Side.active,
+      stored: stateOffset + OFFSETS.Side.pokemon + SIZES.Pokemon * index,
+      set: teamOffset + SIZES.Set * index,
     };
     this.index = index;
-    this.stored = new StoredPokemon(this.lookup, this.data, this.offset.stored);
+    this.stored = new StoredPokemon(this.lookup, this.data, this.offset.stored, this.offset.set);
   }
 
   get position(): Slot {
@@ -441,7 +541,7 @@ export class Pokemon implements Gen1.Pokemon {
     const id = this.lookup.moveByNum(m);
     const raw = this.data.getUint8(off + ((slot << 1) - 1));
     const pp = raw & 0x3F;
-    const desync = (raw & 0x40) !== 0 ? true : undefined;
+    const ppUps = raw >> 6;
     const byte = this.data.getUint8(this.offset.active +
       OFFSETS.ActivePokemon.volatiles +
       (OFFSETS.Volatiles.disable_move >> 3));
@@ -450,7 +550,7 @@ export class Pokemon implements Gen1.Pokemon {
       OFFSETS.ActivePokemon.volatiles +
       (OFFSETS.Volatiles.disable_duration >> 3)) >> 4
       : undefined;
-    return desync ? {id, pp, disabled, desync} : {id, pp, disabled};
+    return ppUps ? {id, pp, ppUps, disabled} : {id, pp, disabled};
   }
 
   get moves(): Iterable<Gen1.MoveSlot> {
@@ -510,7 +610,7 @@ export class Pokemon implements Gen1.Pokemon {
   }
 
   get level(): number {
-    return this.data.getUint8(this.offset.stored + OFFSETS.Pokemon.level);
+    return this.data.getUint8(this.offset.set + OFFSETS.Set.level);
   }
 
   get hp(): number {
@@ -566,14 +666,16 @@ export class Pokemon implements Gen1.Pokemon {
     lookup: Lookup,
     set: Partial<PokemonSet>,
     data: DataView,
-    offset: number,
+    offsets: {state: number; team: number; desync?: number},
     index: number,
+    showdown: boolean,
   ) {
-    const stored = offset + OFFSETS.Side.pokemon + SIZES.Pokemon * index;
+    const stored = offsets.state + OFFSETS.Side.pokemon + SIZES.Pokemon * index;
+    const setOff = offsets.team + SIZES.Set * index;
     const species = gen.species.get(set.species!)!;
 
     let hp = 0;
-    let off = stored + OFFSETS.Pokemon.stats;
+    let off = setOff + OFFSETS.Set.stats;
     for (const stat of gen.stats) {
       if (stat === 'spd') break;
       const val = gen.stats.calc(
@@ -588,18 +690,24 @@ export class Pokemon implements Gen1.Pokemon {
       off += 2;
     }
 
-    off = stored + OFFSETS.Pokemon.moves;
+    let j = 0;
     for (const m of set.moves!) {
       const move = gen.moves.get(m)!;
-      data.setUint8(off++, move.num);
-      data.setUint8(off++, Math.min(move.pp / 5 * 8, gen.num === 1 ? 61 : 64));
+      const maxPP = Math.min(move.pp / 5 * 8, gen.num === 1 ? 61 : 64);
+      const rawPP = showdown ? maxPP : (3 << 6) | maxPP;
+      data.setUint8(setOff + OFFSETS.Set.moves + j, move.num);
+      data.setUint8(stored + OFFSETS.Pokemon.pp + j, rawPP);
+      if (offsets.desync !== undefined) {
+        data.setUint8(offsets.desync + OFFSETS.Desync.party_pp + index * 4 + j, rawPP);
+      }
+      j++;
     }
 
     data.setUint16(stored + OFFSETS.Pokemon.hp, hp, LE);
 
-    data.setUint8(stored + OFFSETS.Pokemon.species, species.num);
-    data.setUint8(stored + OFFSETS.Pokemon.types, encodeTypes(lookup, species.types));
-    data.setUint8(stored + OFFSETS.Pokemon.level, set.level ?? 100);
+    data.setUint8(setOff + OFFSETS.Set.species, species.num);
+    data.setUint8(setOff + OFFSETS.Set.types, encodeTypes(lookup, species.types));
+    data.setUint8(setOff + OFFSETS.Set.level, set.level ?? 100);
   }
 
   static encodeStored(
@@ -608,33 +716,37 @@ export class Pokemon implements Gen1.Pokemon {
     lookup: Lookup,
     pokemon: Data<Gen1.Pokemon>,
     data: DataView,
-    offset: number,
+    storedOff: number,
+    setOff: number,
   ) {
     let off = 0;
     const stats = pokemon.stored.stats;
     for (const stat of gen.stats) {
       if (stat === 'spd') break;
-      data.setUint16(offset + OFFSETS.Pokemon.stats + off, stats[stat], LE);
+      data.setUint16(setOff + OFFSETS.Set.stats + off, stats[stat], LE);
       off += 2;
     }
 
-    off = offset + OFFSETS.Pokemon.moves;
+    let j = 0;
     for (const ms of pokemon.stored.moves) {
-      data.setUint8(off++, lookup.moveByID(ms.id));
-      data.setUint8(off++, (ms.pp & 0x3F) | (+!!ms.desync << 6));
+      const ppUps = showdown ? 0 : (ms.ppUps ?? 0);
+      data.setUint8(setOff + OFFSETS.Set.moves + j, lookup.moveByID(ms.id));
+      data.setUint8(storedOff + OFFSETS.Pokemon.pp + j, ((ppUps & 0x03) << 6) | (ms.pp & 0x3F));
+      j++;
     }
 
-    data.setUint16(offset + OFFSETS.Pokemon.hp, pokemon.hp, LE);
+    data.setUint16(storedOff + OFFSETS.Pokemon.hp, pokemon.hp, LE);
 
     const species = gen.species.get(pokemon.stored.species)!;
-    data.setUint8(offset + OFFSETS.Pokemon.species, species.num);
-    data.setUint8(offset + OFFSETS.Pokemon.types, encodeTypes(lookup, species.types));
-    data.setUint8(offset + OFFSETS.Pokemon.level, pokemon.level);
-    data.setUint8(offset + OFFSETS.Pokemon.status, encodeStatus(pokemon, showdown));
+    data.setUint8(setOff + OFFSETS.Set.species, species.num);
+    data.setUint8(setOff + OFFSETS.Set.types, encodeTypes(lookup, species.types));
+    data.setUint8(setOff + OFFSETS.Set.level, pokemon.level);
+    data.setUint8(storedOff + OFFSETS.Pokemon.status, encodeStatus(pokemon, showdown));
   }
 
   static encodeActive(
     gen: Generation,
+    showdown: boolean,
     lookup: Lookup,
     battle: Data<Gen1.Battle>,
     pokemon: Data<Gen1.Pokemon> | undefined,
@@ -655,8 +767,9 @@ export class Pokemon implements Gen1.Pokemon {
     let slot = 1;
     const disabled = {duration: 0, move: 0};
     for (const ms of pokemon.moves) {
+      const ppUps = showdown ? 0 : (ms.ppUps ?? 0);
       data.setUint8(off++, lookup.moveByID(ms.id));
-      data.setUint8(off++, (ms.pp & 0x3F) | (+!!ms.desync << 6));
+      data.setUint8(off++, ((ppUps & 0x03) << 6) | (ms.pp & 0x3F));
       if (ms.disabled !== undefined) {
         disabled.duration = ms.disabled;
         disabled.move = slot;
@@ -723,16 +836,18 @@ export class Pokemon implements Gen1.Pokemon {
 export class StoredPokemon {
   private readonly lookup: Lookup;
   private readonly data: DataView;
-  private readonly offset: number;
+  private readonly stored: number;
+  private readonly set: number;
 
-  constructor(lookup: Lookup, data: DataView, offset: number) {
+  constructor(lookup: Lookup, data: DataView, stored: number, set: number) {
     this.lookup = lookup;
     this.data = data;
-    this.offset = offset;
+    this.stored = stored;
+    this.set = set;
   }
 
   stat(stat: StatID | 'spc'): number {
-    return this.data.getUint16(this.offset + OFFSETS.Pokemon.stats + OFFSETS.Stats[stat], LE);
+    return this.data.getUint16(this.set + OFFSETS.Set.stats + OFFSETS.Stats[stat], LE);
   }
 
   get stats(): StatsTable {
@@ -747,14 +862,14 @@ export class StoredPokemon {
     };
   }
 
-  move(slot: 1 | 2 | 3 | 4): {id: ID; pp: number; desync?: boolean} | undefined {
-    const m = this.data.getUint8(this.offset + OFFSETS.Pokemon.moves + ((slot - 1) << 1));
+  move(slot: 1 | 2 | 3 | 4): Omit<Gen1.MoveSlot, 'disabled'> | undefined {
+    const m = this.data.getUint8(this.set + OFFSETS.Set.moves + slot - 1);
     if (m === 0) return undefined;
     const id = this.lookup.moveByNum(m);
-    const raw = this.data.getUint8(this.offset + OFFSETS.Pokemon.moves + ((slot << 1) - 1));
+    const raw = this.data.getUint8(this.stored + OFFSETS.Pokemon.pp + slot - 1);
     const pp = raw & 0x3F;
-    const desync = (raw & 0x40) !== 0 ? true : undefined;
-    return desync ? {id, pp, desync} : {id, pp};
+    const ppUps = raw >> 6;
+    return ppUps ? {id, pp, ppUps} : {id, pp};
   }
 
   get moves() {
@@ -770,11 +885,11 @@ export class StoredPokemon {
   }
 
   get species(): ID {
-    return this.lookup.speciesByNum(this.data.getUint8(this.offset + OFFSETS.Pokemon.species));
+    return this.lookup.speciesByNum(this.data.getUint8(this.set + OFFSETS.Set.species));
   }
 
   get types(): readonly [TypeName, TypeName] {
-    return decodeTypes(this.lookup, this.data.getUint8(this.offset + OFFSETS.Pokemon.types));
+    return decodeTypes(this.lookup, this.data.getUint8(this.set + OFFSETS.Set.types));
   }
 
   toJSON(): Data<Gen1.Pokemon['stored']> {
@@ -788,7 +903,7 @@ export class StoredPokemon {
 }
 
 function encodePRNG(data: DataView, seed: readonly number[]) {
-  const offset = OFFSETS.Battle.last_damage + 2 + (seed.length === 4 ? 4 : 2);
+  const offset = STATE + OFFSETS.State.last_moves + (seed.length === 4 ? 4 : 2);
   if (seed.length === 4) {
     data.setUint16(offset, seed[LE ? 3 : 0], LE);
     data.setUint16(offset + 2, seed[LE ? 2 : 1], LE);
@@ -803,7 +918,7 @@ function encodePRNG(data: DataView, seed: readonly number[]) {
 }
 
 function started(data: DataView) {
-  return data.getUint16(OFFSETS.Battle.turn, LE) !== 0;
+  return data.getUint16(STATE + OFFSETS.State.turn, LE) !== 0;
 }
 
 function encodeTypes(lookup: Lookup, types: Readonly<[TypeName] | [TypeName, TypeName]>): number {

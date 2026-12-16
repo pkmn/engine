@@ -119,6 +119,33 @@ export namespace Gen1 {
      * preserved across SKIP_TURN for Counter desyncs).
      */
     lastMoveOverwritten: boolean;
+    /**
+     * Opponent-side cartridge WRAM required to detect link-battle desyncs
+     * (undefined when built without -Ddesyncs, including Pokémon Showdown mode).
+     */
+    desync?: Desync;
+  }
+
+  /**
+   * Opponent-side cartridge WRAM required to detect Generation I link-battle
+   * desyncs for a single player.
+   */
+  export interface Desync {
+    /**
+     * Opponent's view of the player's active move PP (wEnemyMonPP), stored as
+     * raw 8-bit cartridge bytes ((ppUps << 6) | pp).
+     */
+    activePP: readonly number[];
+    /**
+     * Opponent's view of the player's stored party move PP (wEnemyMon1..6PP),
+     * stored as raw 8-bit cartridge bytes ((ppUps << 6) | pp).
+     */
+    partyPP: readonly (readonly number[])[];
+    /**
+     * Whether the active Pokémon entered ChargeEffect with mismatched
+     * player/opponent selected Charge moves.
+     */
+    charge: boolean;
   }
 
   /**
@@ -199,13 +226,10 @@ export namespace Gen1 {
     id: ID;
     /** The remaining PP of the move. */
     pp: number;
+    /** The number of PP Ups applied to the move (1-3, cartridge only). */
+    ppUps?: number;
     /** If present, the remaining number of turns this move slot is disabled. */
     disabled?: number;
-    /**
-     * Whether the opponent's view of this move's PP disagrees on zero vs. non-zero
-     * (used to detect the cartridge Disable PP desync).
-     */
-    desync?: boolean;
   }
 
   /**
@@ -293,6 +317,11 @@ export type CreateOptions = {
    * that the engine be built in a specific compatibility mode).
    */
   showdown?: boolean;
+  /**
+   * Whether to include cartridge link-battle desync state (defaults to the
+   * loaded addon's setting or `!showdown`).
+   */
+  desyncs?: boolean;
   /** Whether the battle should be initialized without functionality afforded by native code. */
   inert?: true;
 } & ({
@@ -321,15 +350,21 @@ export type CreateOptions = {
 
 /** Options for restoring a battle via Battle.restore. */
 export type RestoreOptions = {
-  /** Player 1's options. */
-  p1: PlayerOptions;
-  /** Player 2's options. */
-  p2: PlayerOptions;
   /**
    * Whether or not create a Pokémon Showdown compatible battle or not (requires
    * that the engine be built in a specific compatibility mode).
    */
   showdown?: boolean;
+  /**
+   * Whether to include cartridge link-battle desync state (defaults to the
+   * loaded addon's setting or `!showdown`).
+   */
+  desyncs?: boolean;
+} & ({
+  /** Player 1's options. */
+  p1: PlayerOptions;
+  /** Player 2's options. */
+  p2: PlayerOptions;
   /**
    * Whether to capture protocol message logs. Note that if the engine itself
    * was not build with protocol logging enabled then enabling this will have no
@@ -338,17 +373,12 @@ export type RestoreOptions = {
   log: true;
 } | {
   /**
-   * Whether or not create a Pokémon Showdown compatible battle or not (requires
-   * that the engine be built in a specific compatibility mode).
-   */
-  showdown?: boolean;
-  /**
    * Whether to capture protocol message logs. Note that if the engine itself
    * was not build with protocol logging enabled then enabling this will have no
    * effect.
    */
   log?: false;
-};
+});
 
 /** Options about a particular player. */
 export interface PlayerOptions {

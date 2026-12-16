@@ -8,7 +8,7 @@ export interface Bindings<T extends boolean> {
    * The compile-time options the bindings were built with. showdown is special
    * cased because it changes the name of addon.
    */
-  options: {showdown: T; log: boolean; chance: boolean; calc: boolean};
+  options: {showdown: T; log: boolean; chance: boolean; calc: boolean; desyncs: boolean};
   /** Bindings are per-generation, Generation I is index 0. */
   bindings: Binding[];
 }
@@ -16,8 +16,13 @@ export interface Bindings<T extends boolean> {
 export interface Binding {
   CHOICES_SIZE: number;
   LOGS_SIZE: number;
-  update(battle: Uint8Array, encoded: number, log: Uint8Array | undefined): number;
-  choices(battle: Uint8Array, encoded: number, out: Uint8Array): number;
+  update(
+    state: Uint8Array,
+    teams: Uint8Array,
+    encoded: number,
+    log: Uint8Array | undefined,
+  ): number;
+  choices(state: Uint8Array, encoded: number, out: Uint8Array): number;
 }
 
 const ADDONS: [Bindings<false>?, Bindings<true>?] = [];
@@ -65,29 +70,36 @@ function addons(showdown: boolean) {
   return ADDONS;
 }
 
+export function options(showdown: boolean) {
+  return ADDONS[+showdown]?.options;
+}
+
 export function resolve(index: number, showdown: boolean): Binding | undefined {
   return ADDONS[+showdown]?.bindings[index];
 }
 
 export function update(
   binding: Binding,
-  battle: Uint8Array,
+  state: Uint8Array,
+  teams: Uint8Array,
   c1?: Choice,
   c2?: Choice,
   log?: Uint8Array,
 ) {
-  return Result.decode(binding.update(battle, Choice.encode(c1) | (Choice.encode(c2) << 8), log));
+  return Result.decode(
+    binding.update(state, teams, Choice.encode(c1) | (Choice.encode(c2) << 8), log)
+  );
 }
 
 export function choices(
   binding: Binding,
-  battle: Uint8Array,
+  state: Uint8Array,
   player: Player,
   choice: Choice['type'],
   out: Uint8Array,
 ) {
   const request = choice[0] === 'p' ? 0 : choice[0] === 'm' ? 1 : 2;
-  const n = binding.choices(battle, +(player !== 'p1') | (request << 1), out);
+  const n = binding.choices(state, +(player !== 'p1') | (request << 1), out);
   // The top-level API signature means our hands our tied with respect to
   // writing really fast bindings here. The simplest approach would be to return
   // the ArrayBuffer the bindings populate as well as its size and only decode a
@@ -103,9 +115,9 @@ export function choices(
   // really galaxy-brained and return some sort of frankenstein subclass of
   // Array backed by ArrayBuffer which would lazily decode the Choice on access,
   // but thats ultimately not worth the effort.
-  const options = new Array<Choice>(n);
-  for (let i = 0; i < n; i++) options[i] = Choice.decode(out[i]);
-  return options;
+  const opts = new Array<Choice>(n);
+  for (let i = 0; i < n; i++) opts[i] = Choice.decode(out[i]);
+  return opts;
 }
 
 export function size(index: number, showdown: boolean, type: 'choices' | 'log') {

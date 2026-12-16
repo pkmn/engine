@@ -7,7 +7,7 @@ describe('AddOn', () => {
     expect(() => addon.check(true)).not.toThrow();
 
     const bindings = <T extends boolean>(showdown: T, log: boolean): addon.Bindings<T> => ({
-      options: {showdown, log, chance: false, calc: false},
+      options: {showdown, log, chance: false, calc: false, desyncs: !showdown},
       bindings: [],
     });
     const only = (a: [addon.Bindings<false>?, addon.Bindings<true>?]) => () => a;
