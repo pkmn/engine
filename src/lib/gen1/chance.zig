@@ -265,7 +265,8 @@ pub const Action = bitpack struct(u64) {
     /// If not 0, the value (2-5) to return for Rolls.distribution for multi hit.
     multi_hit: u3 = 0,
 
-    /// If not 0, the amount of stored PP incremented when using Metronome while Transformed.
+    /// If not 0, the amount of stored/enemy PP incremented when using Metronome (while
+    /// Transformed, or for cartridge enemy PP tracking under -Ddesyncs).
     pp: u4 = 0,
 
     /// If not 0, psywave - 1 should be returned as the damage roll for Rolls.psywave.

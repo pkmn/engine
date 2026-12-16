@@ -4311,6 +4311,7 @@ test "Disable effect" {
         // Should skip over moves which are already out of PP
         t.actual.p2.active.move(2).pp = 0;
         t.actual.p2.get(1).pp[1] = 0;
+        if (desyncs) t.battle.actual.desync(.P2).active_pp[1] = 0;
 
         try expectEqual(Result.Default, try t.update(move(1), move(1)));
         //  (140/256) * (255/256) * (1/3) * (7/8) * (224/256) * (1/39)
@@ -4324,6 +4325,7 @@ test "Disable effect" {
         t.actual.p2.active.disabled = .None;
         t.actual.p2.active.move(2).pp = 1;
         t.actual.p2.get(1).pp[1] = 1;
+        if (desyncs) t.battle.actual.desync(.P2).active_pp[1] = 1;
 
         try t.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
         try t.log.expected.start(.{ P2.ident(1), .Disable, Move.Blizzard });
@@ -4692,6 +4694,91 @@ test "Disable effect" {
         try expectEqual(Result.Default, try t2.update(move(1), move(0)));
         // (140/256) * (255/256) * (224/256) * (1/39)
         try t2.expectProbability(20825, 1703936);
+
+        try t2.verify();
+    }
+    // Transform resets wEnemyMonPP to 5/0 (clearing prior active PP divergence) while keeping
+    // wEnemyMon1..6PP intact
+    if (desyncs) {
+        const DISABLE_DURATION_1 = MIN;
+        var t2 = Test(.{ TIE_1, HIT, 0, DISABLE_DURATION_1 }).init(
+            &.{.{ .species = .Golduck, .moves = &.{ .Splash, .Disable } }},
+            &.{.{ .species = .Vaporeon, .moves = &.{ .Splash, .Transform } }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).pp[0] = 1;
+        try t2.start();
+
+        // Drain Splash (1 -> 0) so active_pp[0] == 1 diverges from active.moves[0].pp == 0
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(1), move(1)));
+        try expectEqual(0, t2.actual.p2.active.move(1).pp);
+        try expectEqual(1, t2.battle.actual.desync(.P2).active_pp[0]);
+
+        // Transform synchronizes wEnemyMonPP to {5, 5, 0, 0} while party_pp[0][0] stays 1
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Transform, P1.ident(1) });
+        try t2.log.expected.transform(.{ P2.ident(1), P1.ident(1) });
+        try t2.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t2.update(move(1), move(2)));
+        try expectEqual([4]u8{ 5, 5, 0, 0 }, t2.battle.actual.desync(.P2).active_pp);
+        try expectEqual(1, t2.battle.actual.desync(.P2).party_pp[0][0]);
+
+        // Disable rolling slot 1 succeeds without desync
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.start(.{ P2.ident(1), .Disable, Move.Splash });
+        try t2.log.expected.end(.{ P2.ident(1), .Disable });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t2.update(move(2), move(1)));
+        try t2.expectProbability(35, 2048); // (1/2) * (140/256) * (1/2) * (1/8)
+
+        try t2.verify();
+    }
+    // IncrementMovePP wraps wEnemyMonPP from 0xFF -> 0x00 while owner PP stays 0xFE, causing
+    // Disable rolling that slot to desync in the opposite direction (owner != 0, enemy == 0)
+    if (desyncs) {
+        var t2 = Test(.{ HIT, 0 }).init(
+            &.{.{ .species = .Golduck, .moves = &.{ .Splash, .Disable } }},
+            &.{.{ .species = .Pidgeot, .moves = &.{ .MirrorMove, .Splash } }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).pp[0] = PP.init(63, 3);
+        try t2.start();
+
+        // Golduck uses Splash; Pidgeot Mirror Moves Splash -> owner 0xFF->0xFE, enemy 0xFF->0x00
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(1), move(2)));
+
+        try t2.log.expected.move(.{ P2.ident(1), Move.MirrorMove, P2.ident(1) });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1), Move.MirrorMove });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t2.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t2.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t2.update(move(1), move(1)));
+        try expectEqual(PP.init(62, 3), t2.actual.p2.active.move(1).pp);
+        try expectEqual(0, t2.battle.actual.desync(.P2).active_pp[0]);
+        try expectEqual(0, t2.battle.actual.desync(.P2).party_pp[0][0]);
+
+        // Disable rolls slot 1 -> owner sees 0xFE != 0 while enemy sees 0x00 -> desync
+        try t2.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try expectEqual(Result.Error, try t2.update(move(2), move(2)));
+        try t2.expectProbability(35, 128); // (140/256) * (1/2)
 
         try t2.verify();
     }
