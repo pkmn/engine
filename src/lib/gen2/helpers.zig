@@ -20,21 +20,23 @@ pub const Options = struct {
 };
 
 pub const Battle = struct {
+    pub fn from(r: anytype, p1: Side, p2: Side) data.Battle(@TypeOf(r)) {
+        return .{
+            .teams = .{ .p1 = p1.team, .p2 = p2.team },
+            .state = .{
+                .sides = .{ p1.side, p2.side },
+                .rng = r,
+            },
+        };
+    }
+
     pub fn init(
         seed: u64,
         p1: []const Pokemon,
         p2: []const Pokemon,
     ) data.Battle(data.PRNG) {
         var rand = PSRNG.init(seed);
-        const s1 = Side.init(p1);
-        const s2 = Side.init(p2);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .rng = prng(&rand),
-            },
-        };
+        return from(prng(&rand), Side.init(p1), Side.init(p2));
     }
 
     pub fn fixed(
@@ -42,29 +44,14 @@ pub const Battle = struct {
         p1: []const Pokemon,
         p2: []const Pokemon,
     ) data.Battle(rng.FixedRNG(2, rolls.len)) {
-        const s1 = Side.init(p1);
-        const s2 = Side.init(p2);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .rng = .{ .rolls = rolls },
-            },
-        };
+        return from(rng.FixedRNG(2, rolls.len){ .rolls = rolls }, Side.init(p1), Side.init(p2));
     }
 
     pub fn random(rand: *PSRNG, opt: Options) data.Battle(data.PRNG) {
         const r = prng(rand);
         const s1 = Side.random(rand, opt);
         const s2 = Side.random(rand, opt);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .turn = 0,
-                .rng = r,
-            },
-        };
+        return from(r, s1, s2);
     }
 };
 

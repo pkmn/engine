@@ -27,6 +27,18 @@ pub const Options = struct {
 
 /// Helpers to simplify initialization of a Generation I battle.
 pub const Battle = struct {
+    /// Initializes a Generation I battle with the RNG `r` and sides `p1` and `p2`.
+    pub fn from(r: anytype, p1: Side, p2: Side) data.Battle(@TypeOf(r)) {
+        return .{
+            .teams = .{ .p1 = p1.team, .p2 = p2.team },
+            .state = .{
+                .sides = .{ p1.side, p2.side },
+                .rng = r,
+                .desyncs = initDesyncs(p1.side, p2.side),
+            },
+        };
+    }
+
     /// Initializes a Generation I battle with the teams specified by `p1` and `p2`
     /// and an RNG whose seed is derived from `seed`.
     pub fn init(
@@ -35,16 +47,7 @@ pub const Battle = struct {
         p2: []const Pokemon,
     ) data.Battle(data.PRNG) {
         var rand = PSRNG.init(seed);
-        const s1 = Side.init(p1);
-        const s2 = Side.init(p2);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .rng = prng(&rand),
-                .desyncs = initDesyncs(s1.side, s2.side),
-            },
-        };
+        return from(prng(&rand), Side.init(p1), Side.init(p2));
     }
 
     /// Initializes a Generation I battle with the teams specified by `p1` and `p2`
@@ -54,16 +57,7 @@ pub const Battle = struct {
         p1: []const Pokemon,
         p2: []const Pokemon,
     ) data.Battle(rng.FixedRNG(1, rolls.len)) {
-        const s1 = Side.init(p1);
-        const s2 = Side.init(p2);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .rng = .{ .rolls = rolls },
-                .desyncs = initDesyncs(s1.side, s2.side),
-            },
-        };
+        return from(rng.FixedRNG(1, rolls.len){ .rolls = rolls }, Side.init(p1), Side.init(p2));
     }
 
     /// Returns a Generation I battle that is randomly generated based on the `rand` and `opts`.
@@ -71,16 +65,7 @@ pub const Battle = struct {
         const r = prng(rand);
         const s1 = Side.random(rand, opts);
         const s2 = Side.random(rand, opts);
-        return .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .sides = .{ s1.side, s2.side },
-                .turn = 0,
-                .last_damage = 0,
-                .rng = r,
-                .desyncs = initDesyncs(s1.side, s2.side),
-            },
-        };
+        return from(r, s1, s2);
     }
 };
 

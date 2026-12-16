@@ -12601,21 +12601,17 @@ test "RNG overrides" {
             pub fn advance(_: @This(), _: usize) void {}
         };
 
-        const s1 = helpers.Side.init(&.{.{
-            .species = .Chansey,
-            .moves = &.{ .Spore, .Metronome, .ThunderShock, .Disable },
-        }});
-        const s2 = helpers.Side.init(&.{.{
-            .species = .Chansey,
-            .moves = &.{ .Metronome, .Psywave, .Barrage },
-        }});
-        var battle: data.Battle(Random) = .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .rng = .{},
-                .sides = .{ s1.side, s2.side },
-            },
-        };
+        var battle = Battle.from(
+            Random{},
+            helpers.Side.init(&.{.{
+                .species = .Chansey,
+                .moves = &.{ .Spore, .Metronome, .ThunderShock, .Disable },
+            }}),
+            helpers.Side.init(&.{.{
+                .species = .Chansey,
+                .moves = &.{ .Metronome, .Psywave, .Barrage },
+            }}),
+        );
 
         try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
@@ -12752,21 +12748,17 @@ test "RNG overrides" {
             }
         };
 
-        const s1 = helpers.Side.init(&.{.{
-            .species = .Zapdos,
-            .moves = &.{.Thunder},
-        }});
-        const s2 = helpers.Side.init(&.{.{
-            .species = .Tauros,
-            .moves = &.{.BodySlam},
-        }});
-        var battle: data.Battle(Random) = .{
-            .teams = .{ .p1 = s1.team, .p2 = s2.team },
-            .state = .{
-                .rng = .{ .rng = rng.PSRNG.init(0x12345678) },
-                .sides = .{ s1.side, s2.side },
-            },
-        };
+        var battle = Battle.from(
+            Random{ .rng = rng.PSRNG.init(0x12345678) },
+            helpers.Side.init(&.{.{
+                .species = .Zapdos,
+                .moves = &.{.Thunder},
+            }}),
+            helpers.Side.init(&.{.{
+                .species = .Tauros,
+                .moves = &.{.BodySlam},
+            }}),
+        );
 
         try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
