@@ -394,7 +394,43 @@ test MoveSlot {
     try expectEqual(0, ms.pp);
     ms.pp -%= 1;
     try expectEqual(0xFF, ms.pp);
-    try expectEqual(63, ms.pp & 0x3F);
+    try expectEqual(63, ms.pp & PP.MASK);
+}
+
+/// Bitfield helpers for a Generation I & II move PP byte (`(pp_ups << 6) | pp` on cartridge;
+/// plain `0..63` in `-Dshowdown` mode).
+pub const PP = struct {
+    /// Bitmask for the 6-bit current PP value (bits 0-5).
+    pub const MASK: u8 = 0x3F;
+
+    /// Encodes a move PP byte from `val` (0-63) and `pp_ups` (0-3), dropping `pp_ups` in
+    /// `-Dshowdown` mode.
+    pub fn init(val: u6, pp_ups: u2) u8 {
+        return if (showdown) val else (@as(u8, pp_ups) << 6) | val;
+    }
+
+    /// Returns the 6-bit current PP value from a raw PP byte `raw`.
+    pub fn value(raw: u8) u8 {
+        assert(!showdown or raw <= MASK);
+        return if (showdown) raw else raw & MASK;
+    }
+
+    /// Returns the number of applied PP Ups (0-3) from a raw PP byte `raw` (0 in `-Dshowdown`).
+    pub fn ups(raw: u8) u2 {
+        return if (showdown) 0 else @intCast(raw >> 6);
+    }
+};
+
+test PP {
+    const raw = PP.init(32, 3);
+    try expectEqual(if (showdown) 32 else 0xE0, raw);
+    try expectEqual(32, PP.value(raw));
+    try expectEqual(if (showdown) 0 else 3, PP.ups(raw));
+
+    const empty = PP.init(0, 3);
+    try expectEqual(if (showdown) 0 else 0xC0, empty);
+    try expectEqual(0, PP.value(empty));
+    try expectEqual(if (showdown) 0 else 3, PP.ups(empty));
 }
 
 /// Details required to detect desyncs based on the move last selected/executed by players.

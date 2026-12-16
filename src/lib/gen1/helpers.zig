@@ -8,6 +8,7 @@ const assert = std.debug.assert;
 const Choice = common.Choice;
 const DVs = data.DVs;
 const Move = data.Move;
+const PP = data.PP;
 const PSRNG = rng.PSRNG;
 const showdown = options.showdown;
 const Species = data.Species;
@@ -199,8 +200,8 @@ pub const Pokemon = struct {
         for (p.moves, 0..) |m, j| {
             set.moves[j] = m;
             // NB: PP can be at most 61 legally (though can overflow to 63)
-            const max_pp: u8 = @intCast(@min(Move.pp(m) / 5 * 8, 61));
-            pokemon.pp[j] = if (showdown) max_pp else (3 << 6) | max_pp;
+            const max_pp: u6 = @intCast(@min(Move.pp(m) / 5 * 8, 61));
+            pokemon.pp[j] = PP.init(max_pp, 3);
         }
         pokemon.hp = p.hp orelse set.stats.hp;
         pokemon.status = p.status;
@@ -241,13 +242,13 @@ pub const Pokemon = struct {
                 for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }
-            const pp_ups: u8 =
+            const pp_ups: u2 =
                 if (!opt.cleric and rand.chance(u8, 1, 10)) rand.range(u2, 0, 2 + 1) else 3;
             // NB: PP can be at most 61 legally (though can overflow to 63)
-            const max_pp: u6 = @intCast(Move.pp(m) + pp_ups * @min(Move.pp(m) / 5, 7));
-            const cur_pp: u8 = if (opt.cleric) max_pp else rand.range(u6, 0, @as(u7, max_pp) + 1);
+            const max_pp: u6 = @intCast(Move.pp(m) + @as(u8, pp_ups) * @min(Move.pp(m) / 5, 7));
+            const cur_pp: u6 = if (opt.cleric) max_pp else rand.range(u6, 0, @as(u7, max_pp) + 1);
             moves[i] = m;
-            pp[i] = if (showdown) cur_pp else (pp_ups << 6) | cur_pp;
+            pp[i] = PP.init(cur_pp, pp_ups);
         }
 
         return .{

@@ -95,6 +95,8 @@ pub const gen1 = struct {
     pub const Set = data.Set;
     /// Representation of a Generation I Pokémon's move slot while active in battle.
     pub const MoveSlot = data.MoveSlot;
+    /// Bitfield helpers for a Generation I & II move PP byte.
+    pub const PP = data.PP;
     /// Details required to detect desyncs based on the move last selected/executed by players.
     pub const MoveDetails = data.MoveDetails;
     /// Bitfield representation of a Generation I & II Pokémon's major status condition.
@@ -188,6 +190,7 @@ pub const gen2 = struct {
     pub const Gender = data.Gender;
     pub const DVs = data.DVs;
     pub const MoveSlot = data.MoveSlot;
+    pub const PP = data.PP;
     pub const Status = data.Status;
     pub const TriAttack = data.TriAttack;
     pub const Volatiles = data.Volatiles;

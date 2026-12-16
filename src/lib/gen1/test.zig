@@ -33,6 +33,7 @@ const move = helpers.move;
 const NULL = data.NULL;
 const Player = common.Player;
 const Pokemon = helpers.Pokemon;
+const PP = data.PP;
 const print = std.debug.print;
 const Rational = rational.Rational;
 const Result = common.Result;
@@ -828,24 +829,24 @@ test "PP deduction" {
     defer t.deinit();
     try t.start();
 
-    try expectEqual(32, t.actual.p1.active.move(1).pp);
-    try expectEqual(32, t.actual.p1.stored().pp[0]);
-    try expectEqual(32, t.actual.p2.active.move(1).pp);
-    try expectEqual(32, t.actual.p2.stored().pp[0]);
+    try expectEqual(PP.init(32, 3), t.actual.p1.active.move(1).pp);
+    try expectEqual(PP.init(32, 3), t.actual.p1.stored().pp[0]);
+    try expectEqual(PP.init(32, 3), t.actual.p2.active.move(1).pp);
+    try expectEqual(PP.init(32, 3), t.actual.p2.stored().pp[0]);
 
     try expectEqual(Result.Default, try t.battle.actual.update(move(1), move(1), &NULL));
 
-    try expectEqual(31, t.actual.p1.active.move(1).pp);
-    try expectEqual(31, t.actual.p1.stored().pp[0]);
-    try expectEqual(31, t.actual.p2.active.move(1).pp);
-    try expectEqual(31, t.actual.p2.stored().pp[0]);
+    try expectEqual(PP.init(31, 3), t.actual.p1.active.move(1).pp);
+    try expectEqual(PP.init(31, 3), t.actual.p1.stored().pp[0]);
+    try expectEqual(PP.init(31, 3), t.actual.p2.active.move(1).pp);
+    try expectEqual(PP.init(31, 3), t.actual.p2.stored().pp[0]);
 
     try expectEqual(Result.Default, try t.battle.actual.update(move(1), move(1), &NULL));
 
-    try expectEqual(30, t.actual.p1.active.move(1).pp);
-    try expectEqual(30, t.actual.p1.stored().pp[0]);
-    try expectEqual(30, t.actual.p2.active.move(1).pp);
-    try expectEqual(30, t.actual.p2.stored().pp[0]);
+    try expectEqual(PP.init(30, 3), t.actual.p1.active.move(1).pp);
+    try expectEqual(PP.init(30, 3), t.actual.p1.stored().pp[0]);
+    try expectEqual(PP.init(30, 3), t.actual.p2.active.move(1).pp);
+    try expectEqual(PP.init(30, 3), t.actual.p2.stored().pp[0]);
 }
 
 test "accuracy (normal)" {
@@ -1242,8 +1243,8 @@ test "Endless Battle Clause (initial)" {
     );
     defer t.deinit();
 
-    t.actual.p1.get(1).pp[0] = 0;
-    t.actual.p2.get(1).pp[0] = 0;
+    t.actual.p1.get(1).pp[0] = PP.init(0, 3);
+    t.actual.p2.get(1).pp[0] = PP.init(0, 3);
 
     try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1) });
     try t.log.expected.switched(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1) });
@@ -4618,6 +4619,82 @@ test "Disable effect" {
         try expectEqual(result, try t2.update(forced, move(2)));
         try t2.verify();
     }
+    // DisableEffect checks total PP with PP.MASK, then tests each rolled slot's raw PP byte
+    // without PP.MASK; AnyMoveToSelect also omits PP.MASK when a move is disabled (softlocking
+    // instead of offering Struggle when another 0-PP move has PP Up bits)
+    if (!showdown) {
+        const DISABLE_DURATION_1 = MIN;
+        const DISABLE_DURATION_5 = 4;
+        var t2 = Test(.{ HIT, 0, DISABLE_DURATION_1, HIT, 1, DISABLE_DURATION_5 }).init(
+            &.{.{ .species = .Golduck, .moves = &.{.Disable} }},
+            &.{.{ .species = .Vaporeon, .moves = &.{ .Splash, .Haze } }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).pp[0] = PP.init(0, 3);
+        t2.actual.p2.get(1).pp[1] = PP.init(2, 3);
+        try t2.start();
+
+        // Slot 1 has 0 masked PP (0xC0) but non-zero raw PP, so Disable can select it
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.start(.{ P2.ident(1), .Disable, Move.Splash });
+        try t2.log.expected.end(.{ P2.ident(1), .Disable });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Haze, P2.ident(1) });
+        try t2.log.expected.activate(.{ P2.ident(1), .Haze });
+        try t2.log.expected.clearallboost(.{});
+        try t2.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t2.update(move(1), move(2)));
+        try t2.expectProbability(35, 1024); // (140/256) * (1/2) * (1/8)
+
+        // Disabling slot 2 leaves only 0-PP slot 1 with PP Up bits (0xC0) -> softlock with desyncs
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.start(.{ P2.ident(1), .Disable, Move.Haze });
+        try t2.log.expected.cant(.{ P2.ident(1), .Disable, Move.Haze });
+        try t2.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t2.update(move(1), move(2)));
+        try t2.expectProbability(245, 1024); // (140/256) * (1/2) * (7/8)
+
+        const n = t2.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqual(@intFromBool(!desyncs), n);
+        if (!desyncs) try expectEqualSlices(Choice, &[_]Choice{move(0)}, choices[0..n]);
+
+        try t2.verify();
+    }
+    // DisableEffect fails when all moves have 0 masked PP even with PP Up bits (0xC0), and
+    // AnyMoveToSelect masks with PP.MASK when no move is disabled (offering Struggle)
+    if (!showdown) {
+        var t2 = Test(.{ HIT, 1, 2, 3, 0, ~CRIT, MIN_DMG, HIT }).init(
+            &.{.{ .species = .Golduck, .moves = &.{.Disable} }},
+            &.{.{ .species = .Vaporeon, .moves = &.{.Splash} }},
+        );
+        defer t2.deinit();
+
+        t2.actual.p2.get(1).pp[0] = PP.init(0, 3);
+        try t2.start();
+
+        const n = t2.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{move(0)}, choices[0..n]);
+
+        try t2.log.expected.move(.{ P1.ident(1), Move.Disable, P2.ident(1) });
+        try t2.log.expected.fail(.{ P2.ident(1), .None });
+        try t2.log.expected.move(.{ P2.ident(1), Move.Struggle, P1.ident(1) });
+        t2.expected.p1.get(1).hp -= 33;
+        try t2.log.expected.damage(.{ P1.ident(1), t2.expected.p1.get(1), t2.set(.P1, 1), .None });
+        t2.expected.p2.get(1).hp -= 16;
+        try t2.log.expected.damage(.{
+            P2.ident(1),
+            t2.expected.p2.get(1),
+            t2.set(.P2, 1),
+            .Recoil,
+        });
+        try t2.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t2.update(move(1), move(0)));
+        // (140/256) * (255/256) * (224/256) * (1/39)
+        try t2.expectProbability(20825, 1703936);
+
+        try t2.verify();
+    }
 }
 
 // Move.Mist
@@ -5659,7 +5736,7 @@ test "Rage effect" {
 
         try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(forced, move(1)));
         try t.expectProbability(8755, 425984); // (255/256) * (206/256) * (1/39)
-        try expectEqual(31, t.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(31, 3), t.actual.p1.active.move(1).pp);
 
         try t.verify();
     }
@@ -6585,7 +6662,7 @@ test "Bide effect" {
 
         try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(forced, move(2)));
         try t.expectProbability(255, 512); // (255/256) * (1/2)
-        try expectEqual(14, t.actual.p1.get(1).pp[0]);
+        try expectEqual(PP.init(14, 3), t.actual.p1.get(1).pp[0]);
 
         try t.verify();
     }
@@ -6903,8 +6980,8 @@ test "MirrorMove effect" {
     try expectEqual(Move.MirrorMove, t.actual.p2.last_selected_move);
     try expectEqual(Move.MirrorMove, t.actual.p1.last_used_move);
     try expectEqual(Move.MirrorMove, t.actual.p2.last_used_move);
-    try expectEqual(31, t.actual.p1.get(1).pp[0]);
-    try expectEqual(31, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(31, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(31, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1) });
     t.expected.p2.get(1).hp -= 43;
@@ -6921,8 +6998,8 @@ test "MirrorMove effect" {
     try t.expectProbability(157020925, 362924736512);
     try expectEqual(Move.Peck, t.actual.p1.last_used_move);
     try expectEqual(Move.Peck, t.actual.p2.last_used_move);
-    try expectEqual(31, t.actual.p1.get(1).pp[0]);
-    try expectEqual(30, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(31, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(30, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1), Move.MirrorMove });
@@ -6938,8 +7015,8 @@ test "MirrorMove effect" {
     try t.expectProbability(1847305, 4253024256);
     try expectEqual(Move.Peck, t.actual.p1.last_used_move);
     try expectEqual(Move.Swift, t.actual.p2.last_used_move);
-    try expectEqual(30, t.actual.p1.get(1).pp[0]);
-    try expectEqual(30, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(30, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(30, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
     try t.log.expected.move(.{ P1.ident(1), Move.Swift, P2.ident(1), Move.MirrorMove });
@@ -6956,8 +7033,8 @@ test "MirrorMove effect" {
 
     try expectEqual(Move.Swift, t.actual.p1.last_used_move);
     try expectEqual(Move.Swift, t.actual.p2.last_used_move);
-    try expectEqual(29, t.actual.p1.get(1).pp[0]);
-    try expectEqual(29, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(29, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(29, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Fly, ID{} });
     try t.log.expected.laststill(.{});
@@ -6973,8 +7050,8 @@ test "MirrorMove effect" {
     try t.expectProbability(211, 9984); // (211/256) * (1/39)
     try expectEqual(Move.Swift, t.actual.p1.last_used_move);
     try expectEqual(Move.Swift, t.actual.p2.last_used_move);
-    try expectEqual(29, t.actual.p1.get(1).pp[0]);
-    try expectEqual(28, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(29, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(28, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
     try t.log.expected.lastmiss(.{});
@@ -6989,8 +7066,8 @@ test "MirrorMove effect" {
     try t.expectProbability(7, 128); // (14/256)
     try expectEqual(Move.Fly, t.actual.p1.last_used_move);
     try expectEqual(Move.MirrorMove, t.actual.p2.last_used_move);
-    try expectEqual(29, t.actual.p1.get(1).pp[0]);
-    try expectEqual(28, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(29, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(28, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.move(.{ P1.ident(1), Move.Peck, P2.ident(1) });
     try t.log.expected.lastmiss(.{});
@@ -7002,8 +7079,8 @@ test "MirrorMove effect" {
 
     try expectEqual(Result.Default, try t.update(move(2), forced));
     try t.expectProbability(7, 128); // (14/256)
-    try expectEqual(29, t.actual.p1.get(1).pp[0]);
-    try expectEqual(27, t.actual.p2.get(1).pp[0]);
+    try expectEqual(PP.init(29, 3), t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(27, 3), t.actual.p2.get(1).pp[0]);
 
     try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
     try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
@@ -7015,7 +7092,7 @@ test "MirrorMove effect" {
     try t.expectProbability(1, 1);
     try expectEqual(Move.MirrorMove, t.actual.p1.last_used_move);
     try expectEqual(Move.None, t.actual.p2.last_used_move);
-    try expectEqual(28, t.actual.p1.get(1).pp[0]);
+    try expectEqual(PP.init(28, 3), t.actual.p1.get(1).pp[0]);
 
     try t.verify();
 
@@ -7049,8 +7126,8 @@ test "MirrorMove effect" {
         try expectEqual(Result.Default, try u.update(move(1), move(0)));
         // (255/256) ** 2 * (206/256) * (211/256) * (1/39) ** 2
         try u.expectProbability(157020925, 362924736512);
-        try expectEqual(if (showdown) 31 else 32, u.actual.p1.active.move(1).pp);
-        try expectEqual(if (showdown) 31 else 32, u.actual.p1.get(1).pp[0]);
+        try expectEqual(PP.init(if (showdown) 31 else 32, 3), u.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(if (showdown) 31 else 32, 3), u.actual.p1.get(1).pp[0]);
         try u.verify();
     }
 }
@@ -8271,8 +8348,8 @@ test "Infinite Metronome" {
         try expectEqual(Result.Default, try t.update(move(1), move(1)));
         try t.expectProbability(1, 705911761); // (1/163) ** 4
 
-        try expectEqual(16, t.actual.p1.active.move(1).pp);
-        try expectEqual(16, t.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(16, 3), t.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(16, 3), t.actual.p1.active.move(1).pp);
 
         try t.log.expected.move(.{ P2.ident(1), Move.SkullBash, P1.ident(1), Move.SkullBash });
         try t.log.expected.lastmiss(.{});
@@ -8285,8 +8362,8 @@ test "Infinite Metronome" {
         try expectEqual(Result.Default, try t.update(forced, forced));
         try t.expectProbability(7, 128);
 
-        try expectEqual(15, t.actual.p1.active.move(1).pp);
-        try expectEqual(15, t.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(15, 3), t.actual.p1.active.move(1).pp);
+        try expectEqual(PP.init(15, 3), t.actual.p1.active.move(1).pp);
 
         try t.verify();
     }
@@ -8426,23 +8503,23 @@ test "Mimic infinite PP bug" {
         try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
         try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
-        try expectEqual(15, battle.side(.P2).active.move(1).pp);
-        try expectEqual(15, battle.side(.P2).get(1).pp[0]);
-        try expectEqual(8, battle.side(.P2).active.move(2).pp);
-        try expectEqual(8, battle.side(.P2).get(1).pp[1]);
+        try expectEqual(PP.init(15, 3), battle.side(.P2).active.move(1).pp);
+        try expectEqual(PP.init(15, 3), battle.side(.P2).get(1).pp[0]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).active.move(2).pp);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(1).pp[1]);
 
         for (0..15) |_| {
             try expectEqual(Result.Default, try battle.update(move(1), move(1), &NULL));
         }
-        try expectEqual(0, battle.side(.P2).active.move(1).pp);
-        try expectEqual(0, battle.side(.P2).get(1).pp[0]);
-        try expectEqual(8, battle.side(.P2).active.move(2).pp);
-        try expectEqual(8, battle.side(.P2).get(1).pp[1]);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).active.move(1).pp);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).get(1).pp[0]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).active.move(2).pp);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(1).pp[1]);
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
-        try expectEqual(0, battle.side(.P2).get(2).pp[0]);
-        try expectEqual(8, battle.side(.P2).get(2).pp[1]);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).get(2).pp[0]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(2).pp[1]);
 
         try expect(battle.state.rng.exhausted());
     }
@@ -8462,23 +8539,23 @@ test "Mimic infinite PP bug" {
         try expectEqual(Result.Default, try battle.update(.{}, .{}, &NULL));
 
         try expectEqual(Result.Default, try battle.update(move(1), move(2), &NULL));
-        try expectEqual(8, battle.side(.P2).active.move(1).pp);
-        try expectEqual(8, battle.side(.P2).get(1).pp[0]);
-        try expectEqual(15, battle.side(.P2).active.move(2).pp);
-        try expectEqual(15, battle.side(.P2).get(1).pp[1]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).active.move(1).pp);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(1).pp[0]);
+        try expectEqual(PP.init(15, 3), battle.side(.P2).active.move(2).pp);
+        try expectEqual(PP.init(15, 3), battle.side(.P2).get(1).pp[1]);
 
         for (0..15) |_| {
             try expectEqual(Result.Default, try battle.update(move(1), move(2), &NULL));
         }
-        try expectEqual(8, battle.side(.P2).active.move(1).pp);
-        try expectEqual(8, battle.side(.P2).get(1).pp[0]);
-        try expectEqual(0, battle.side(.P2).active.move(2).pp);
-        try expectEqual(0, battle.side(.P2).get(1).pp[1]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).active.move(1).pp);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(1).pp[0]);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).active.move(2).pp);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).get(1).pp[1]);
 
         try expectEqual(Result.Default, try battle.update(move(1), swtch(2), &NULL));
 
-        try expectEqual(8, battle.side(.P2).get(2).pp[0]);
-        try expectEqual(0, battle.side(.P2).get(2).pp[1]);
+        try expectEqual(PP.init(8, 3), battle.side(.P2).get(2).pp[0]);
+        try expectEqual(PP.init(0, 3), battle.side(.P2).get(2).pp[1]);
 
         try expect(battle.state.rng.exhausted());
     }
@@ -9690,7 +9767,7 @@ test "Freeze top move selection glitch" {
         // last_selected_move is still Amnesia but desync occurs as Psychic gets chosen
         const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(2)));
-        if (!desyncs) try expectEqual(63, t.actual.p1.get(1).pp[0]);
+        if (!desyncs) try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[0]);
         try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
         try t.verify();
     }
@@ -9736,7 +9813,7 @@ test "Freeze top move selection glitch" {
         try t.log.expected.turn(.{3});
 
         try expectEqual(Result.Default, try t.update(forced, move(2)));
-        try expectEqual(31, t.actual.p1.get(1).pp[1]);
+        try expectEqual(PP.init(31, 3), t.actual.p1.get(1).pp[1]);
         try t.expectProbability(927, 53248); // (216/256) * (206/256) * (1/39)
         try t.verify();
     }
@@ -9806,7 +9883,7 @@ test "Freeze top move selection glitch" {
 
         if (!desyncs) {
             // Slot 1 PP deducted (16 -> 15); last_used_move is Fissure in -Dshowdown, None on cart
-            try expectEqual(15, t.actual.p1.get(1).pp[0]);
+            try expectEqual(PP.init(15, 3), t.actual.p1.get(1).pp[0]);
             try expectEqual(
                 if (showdown) Move.Fissure else Move.None,
                 t.actual.p1.last_used_move,
@@ -9901,7 +9978,7 @@ test "Freeze top move selection glitch" {
         } else if (!desyncs) {
             // (1/2) * (255/256) * (206/256) * (1/39) * (81/256) * (206/256) * (1/39)
             try t.expectProbability(24347655, 362924736512);
-            try expectEqual(30, t.actual.p1.get(1).pp[0]);
+            try expectEqual(PP.init(30, 3), t.actual.p1.get(1).pp[0]);
         } else {
             try t.expectProbability(8755, 851968); // (1/2) * (255/256) * (206/256) * (1/39)
         }
@@ -10368,7 +10445,7 @@ test "Defrost move forcing" {
     else
         t.expectProbability(18955, 851968);
     if (!desyncs) {
-        try expectEqual(23, t.actual.p2.get(1).pp[0]);
+        try expectEqual(PP.init(23, 3), t.actual.p2.get(1).pp[0]);
         n = t.battle.actual.choices(.P2, .Move, &choices);
         try expectEqualSlices(Choice, &[_]Choice{ swtch(2), move(1), move(2) }, choices[0..n]);
     }
@@ -10870,7 +10947,7 @@ test "Hyper Beam automatic selection glitch" {
         // Missing should cause Hyper Beam to be automatically selected and underflow
         try expectEqual(Result.Default, try t.update(forced, move(1)));
         try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
-        try expectEqual(63, t.actual.p1.get(1).pp[1]);
+        try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[1]);
 
         try t.verify();
     }
@@ -10926,7 +11003,7 @@ test "Hyper Beam automatic selection glitch" {
         try expectEqual(result, try t.update(forced, move(1)));
         if (!desyncs) {
             try t.expectProbability(88165, 27262976); // (40/256) * (229/256) * (231/256) * (1/39)
-            try expectEqual(63, t.actual.p1.get(1).pp[1]);
+            try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[1]);
         } else {
             try t.expectProbability(5, 32); // (40/256)
         }
@@ -11412,7 +11489,7 @@ test "Struggle bypassing / Switch PP underflow" {
 
         try expectEqual(Result.Default, try t.update(forced, swtch(2)));
         try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
-        try expectEqual(63, t.actual.p1.get(1).pp[0]);
+        try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[0]);
 
         try t.verify();
     }
@@ -11454,7 +11531,7 @@ test "Struggle bypassing / Switch PP underflow" {
 
         try expectEqual(Result.Default, try t.update(forced, swtch(2)));
         try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
-        try expectEqual(63, t.actual.p1.get(1).pp[1]);
+        try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[1]);
 
         try t.verify();
     }
@@ -11502,7 +11579,46 @@ test "Struggle bypassing / Switch PP underflow" {
 
         try expectEqual(Result.Default, try t.update(forced, swtch(2)));
         try t.expectProbability(17, 125184); // (1/163) * (221/256) * (1/39)
-        try expectEqual(63, t.actual.p1.get(1).pp[0]);
+        try expectEqual(PP.init(63, 3), t.actual.p1.get(1).pp[0]);
+
+        try t.verify();
+    }
+    // Underflow borrows from PP Up bits in DecrementPP (0xC0 -> 0xBF)
+    if (!showdown) {
+        var t = Test(.{ MIN_WRAP, ~CRIT, MIN_DMG, HIT, MIN_WRAP, ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Victreebel, .moves = &.{ .Wrap, .VineWhip } },
+                .{ .species = .Seel, .moves = &.{.Bubble} },
+            },
+            &.{
+                .{ .species = .Kadabra, .moves = &.{.Splash} },
+                .{ .species = .MrMime, .moves = &.{.Splash} },
+            },
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).pp[0] = PP.init(1, 3);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 22;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
+        try expectEqual(PP.init(0, 3), t.actual.p1.get(1).pp[0]);
+
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 16;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, swtch(2)));
+        try t.expectProbability(153, 8192); // (216/256) * (221/256) * (1/39)
+        try expectEqual(PP.init(63, 2), t.actual.p1.get(1).pp[0]);
 
         try t.verify();
     }
@@ -11646,7 +11762,7 @@ test "Partial trapping move Mirror Move glitch" {
         const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, swtch(2)));
         if (!desyncs) {
-            try expectEqual(30, t.actual.p1.get(1).pp[1]);
+            try expectEqual(PP.init(30, 3), t.actual.p1.get(1).pp[1]);
             try t.expectProbability(18779, 1277952); // (178/256) * (211/256) * (1/39)
         } else {
             try t.expectProbability(1, 1);
@@ -12157,7 +12273,7 @@ test "Transform + Mirror Move/Metronome PP error" {
 
         try expectEqual(Result.Default, try t.update(move(1), move(1)));
         try t.expectProbability(255, 256);
-        try expectEqual(16, t.actual.p1.get(1).pp[2]);
+        try expectEqual(PP.init(16, 3), t.actual.p1.get(1).pp[2]);
 
         try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
         try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
@@ -12168,7 +12284,39 @@ test "Transform + Mirror Move/Metronome PP error" {
 
         try expectEqual(Result.Default, try t.update(move(3), move(1)));
         try t.expectProbability(65025, 131072); // (1/2) * (255/256) ** 2
-        try expectEqual(17, t.actual.p1.get(1).pp[2]);
+        try expectEqual(PP.init(17, 3), t.actual.p1.get(1).pp[2]);
+        try t.verify();
+    }
+    // IncrementMovePP carries into PP Up bits (0x3F -> 0x40) on cartridge
+    if (!showdown) {
+        var t = Test(.{ HIT, TIE_2, HIT, HIT }).init(
+            &.{.{ .species = .Mew, .moves = &.{ .Transform, .IceBeam, .Psychic } }},
+            &.{.{ .species = .Spearow, .moves = &.{ .Growl, .Leer, .MirrorMove } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).pp[2] = PP.init(63, 0);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Transform, P2.ident(1) });
+        try t.log.expected.transform(.{ P1.ident(1), P2.ident(1) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(255, 256);
+        try expectEqual(PP.init(63, 0), t.actual.p1.get(1).pp[2]);
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
+        try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
+        try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Growl, P2.ident(1), Move.MirrorMove });
+        try t.log.expected.boost(.{ P2.ident(1), .Attack, -1 });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(1)));
+        try t.expectProbability(65025, 131072); // (1/2) * (255/256) ** 2
+        try expectEqual(PP.init(0, 1), t.actual.p1.get(1).pp[2]);
         try t.verify();
     }
     // Struggle (pkmn/engine#15)
@@ -12202,7 +12350,7 @@ test "Transform + Mirror Move/Metronome PP error" {
         try expectEqual(Result.Default, try t.update(move(1), move(0)));
         try t.expectProbability(1445, 65536); // (255/256) * (221/256) * (1/39)
         try expectEqual(5, t.actual.p1.active.move(3).pp);
-        try expectEqual(16, t.actual.p1.get(1).pp[2]);
+        try expectEqual(PP.init(16, 3), t.actual.p1.get(1).pp[2]);
 
         try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
         try t.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1), Move.MirrorMove });
@@ -12224,7 +12372,7 @@ test "Transform + Mirror Move/Metronome PP error" {
         else
             t.expectProbability(2088025, 8589934592);
         try expectEqual(if (showdown) 4 else 5, t.actual.p1.active.move(3).pp);
-        try expectEqual(17, t.actual.p1.get(1).pp[2]);
+        try expectEqual(PP.init(17, 3), t.actual.p1.get(1).pp[2]);
         try t.verify();
     }
     // Struggle softlock

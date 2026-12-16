@@ -23,6 +23,7 @@ const Move = data.Move;
 const MoveSlot = data.MoveSlot;
 const Player = common.Player;
 const PointerType = util.PointerType;
+const PP = data.PP;
 const Result = common.Result;
 const Set = data.Set;
 const showdown = pkmn.options.showdown;
@@ -243,7 +244,8 @@ fn selectMove(state: anytype, player: Player, choice: Choice, foe_choice: Choice
     if (choice.data == 0) {
         const struggle = ok: {
             for (side.active.moves, 0..) |move, i| {
-                if (move.pp > 0 and volatiles.disable_move != i + 1) break :ok false;
+                if (move.id == .None) break;
+                if (PP.value(move.pp) > 0 and volatiles.disable_move != i + 1) break :ok false;
             }
             break :ok true;
         };
@@ -296,7 +298,7 @@ fn saveMove(state: anytype, player: Player, choice: Choice) void {
         assert(side.active.volatiles.disable_move != choice.data);
         const move = side.active.move(choice.data);
         // You cannot *select* a move with 0 PP, though a 0 PP move can be used automatically
-        assert(move.pp != 0);
+        assert(PP.value(move.pp) != 0);
 
         setSelectedMove(state, player, move.id);
         state.lastMove(player).index = @intCast(choice.data);
@@ -1020,15 +1022,15 @@ fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
     assert(!volatiles.Rage and !volatiles.Thrashing and !volatiles.MultiHit);
     if (volatiles.Bide) return;
 
-    var move_slot = active.move(mslot);
-    assert(move_slot.pp > 0 or auto);
-    move_slot.pp -%= 1;
+    const active_slot = active.move(mslot);
+    assert(PP.value(active_slot.pp) > 0 or auto);
+    active_slot.pp = if (showdown) (active_slot.pp -% 1) & PP.MASK else active_slot.pp -% 1;
     if (volatiles.Transform) return;
 
     const stored_pp = &side.stored().pp[mslot - 1];
-    assert(stored_pp.* > 0 or auto);
-    stored_pp.* -%= 1;
-    assert(active.move(mslot).pp == stored_pp.*);
+    assert(PP.value(stored_pp.*) > 0 or auto);
+    stored_pp.* = if (showdown) (stored_pp.* -% 1) & PP.MASK else stored_pp.* -% 1;
+    assert(active_slot.pp == stored_pp.*);
 }
 
 fn incrementPP(side: *Side, set: *const Set, player: Player, mslot: u4, options: anytype) void {
@@ -1040,7 +1042,7 @@ fn incrementPP(side: *Side, set: *const Set, player: Player, mslot: u4, options:
     const struggle = showdown and side.last_selected_move == .Struggle;
     if (!struggle) {
         const move_slot = active.move(mslot);
-        move_slot.pp +%= 1;
+        move_slot.pp = if (showdown) (move_slot.pp +% 1) & PP.MASK else move_slot.pp +% 1;
     } else if (!volatiles.Transform) return;
 
     // GLITCH: No check for Transform means an empty/incorrect stored slot can get incremented
@@ -1051,7 +1053,8 @@ fn incrementPP(side: *Side, set: *const Set, player: Player, mslot: u4, options:
     if (volatiles.Transform and !options.chance.pp(player, n)) return;
 
     assert(mslot > 0 and mslot <= 4);
-    side.stored().pp[mslot - 1] +%= n;
+    const stored_pp = &side.stored().pp[mslot - 1];
+    stored_pp.* = if (showdown) (stored_pp.* +% n) & PP.MASK else stored_pp.* +% n;
 }
 
 // Pokémon Showdown does hit/multi/crit/damage instead of crit/damage/hit/multi
@@ -2100,9 +2103,9 @@ fn checkEBC(state: anytype, teams: *const Teams) bool {
 
             const no_pp = no_pp: {
                 if (j == 0) {
-                    for (side.active.moves) |m| if (m.pp != 0) break :no_pp false;
+                    for (side.active.moves) |m| if (PP.value(m.pp) != 0) break :no_pp false;
                 } else {
-                    for (pokemon.pp) |pp| if (pp != 0) break :no_pp false;
+                    for (pokemon.pp) |pp| if (PP.value(pp) != 0) break :no_pp false;
                 }
                 break :no_pp true;
             };
@@ -2377,14 +2380,15 @@ pub const Effects = struct {
             }
         }
 
+        // DisableEffect tests total PP with PP.MASK, then tests the rolled slot's raw PP byte
+        // without PP.MASK (so PP Up bits or bit-6 carry make a 0-PP slot selectable on cartridge).
         var n: u4 = 0;
-        var any = false;
+        var total_pp: u8 = 0;
         for (foe.active.moves) |m| {
-            if (m.pp > 0) {
-                any = true;
-                if (m.id != .None) n += 1;
-            }
+            total_pp |= m.pp;
+            if (m.id != .None and m.pp != 0) n += 1;
         }
+        const any = PP.value(total_pp) != 0;
 
         // GLITCH: Transform + Mirror Move / Metronome can leave PP > 0 only in empty slots
         // (softlocking DisableEffect's non-empty slot loop)
@@ -2392,7 +2396,7 @@ pub const Effects = struct {
 
         // Technically this is still considered simply a "miss" on the cartridge,
         // but diverging from Pokémon Showdown here would mostly just be pedantic
-        if (n == 0) {
+        if (!any or n == 0) {
             // DisableEffect rolls BattleRandom for a non-empty slot before checking total PP
             if (!showdown) {
                 _ = try Rolls.moveSlot(state, player, &foe.active.moves, 0, true, options);
@@ -3544,7 +3548,7 @@ pub const Rolls = struct {
     }
 
     fn moveSlotValid(m: MoveSlot, check_pp: u4) bool {
-        return m.id != .None and (check_pp == 0 or m.pp > 0);
+        return m.id != .None and (check_pp == 0 or m.pp != 0);
     }
 };
 
@@ -3641,15 +3645,19 @@ pub fn choices(state: anytype, player: Player, request: Choice.Type, out: []Choi
                 const m = active.moves[slot - 1];
                 if (m.id == .None) break;
                 out[n] = .{ .type = .Move, .data = @intCast(slot) };
-                n += @intFromBool(m.pp != 0) & @intFromBool(disable_move != slot);
+                n += @intFromBool(PP.value(m.pp) != 0) & @intFromBool(disable_move != slot);
             }
             // Struggle (Pokémon Showdown would use 'move 1' here)
             if (n == before) {
-                // GLITCH: Transform + Mirror Move / Metronome PP softlock
+                // GLITCH: AnyMoveToSelect checks all 4 PP slots (including empty ones after
+                // Transform + Mirror Move / Metronome) and omits PP.MASK when a move is disabled
+                // (so PP Up bits on another 0-PP move open the move menu with no selectable move).
                 if (pkmn.options.desyncs) {
-                    while (slot <= 4) : (slot += 1) {
-                        if (active.moves[slot - 1].pp != 0) return n;
+                    var other: u8 = 0;
+                    for (active.moves, 1..) |m, s| {
+                        if (s != disable_move) other |= m.pp;
                     }
+                    if ((if (disable_move == 0) other & PP.MASK else other) != 0) return n;
                 }
                 out[n] = .{ .type = .Move, .data = 0 };
                 n += 1;
