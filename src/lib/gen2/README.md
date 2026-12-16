@@ -8,28 +8,28 @@ The following information is required to simulate a Generation II Pokémon battl
 
 | pkmn                           | Pokémon Crystal (pret)            | Pokémon Showdown                      |
 | ------------------------------ | --------------------------------- | ------------------------------------- |
-| `battle.seed`                  | `Random{Add,Sub}`                 | `battle.seed`                         |
-| `battle.turn`                  |                                   | `battle.turn`                         |
+| `state.rng`                    | `Random{Add,Sub}`                 | `battle.seed`                         |
+| `state.turn`                   |                                   | `battle.turn`                         |
 | `field.weather.id`             | `BattleWeather`                   | `field.weather`                       |
 | `field.weather.duration`       | `WeatherCount`                    | `field.weatherState.duration`         |
 | `side.{active,pokemon}`        | `BattleMon`                       | `side.active`                         |
-| `side.team`                    | `PartyMons`/`PartySpecies`        | `side.pokemon`                        |
+| `team.sets`                    | `PartyMons`/`PartySpecies`        | `side.pokemon`                        |
 | `side.conditions`              | `PlayerScreens`                   | `side.sideConditions`                 |
-| `conditions.data.safeguard`    | `PlayerSafeguardCount`            | `sideConditions.safeguard.duration`   |
-| `conditions.data.light_screen` | `PlayerLightScreenCount`          | `sideConditions.lightscreen.duration` |
-| `conditions.data.reflect`      | `PlayerReflectCount`              | `sideConditions.reflect.duration`     |
-| `pokemon.stats`                | `TODO unmodified`                 | `pokemon.baseStoredStats`             |
-| `pokemon.position`             | `TODO`                            | `pokemon.position`                    |
-| `pokemon.moves`                | `party_struct.{Moves,PP}`         | `pokemon.baseMoveSlots`               |
-| `{pokemon,active}.hp`          | `{party,battle}_struct.HP`        | `pokemon.hp`                          |
-| `{pokemon,active}.status`      | `{party,battle}_struct.Status`    | `pokemon.status`                      |
-| `{pokemon,active}.level`       | `TODO unmodified`                 | `pokemon.level`                       |
-| `{pokemon,active}.happiness`   | `{box,battle}_struct.Happiness`   | `pokemon.happiness`                   |
-| `{pokemon,active}.ivs.gender`  | `{box,battle}_struct.DVs`         | `pokemon.gender`                      |
-| `{pokemon,active}.ivs.type`    | `{box,battle}_struct.DVs`         | `pokemon.hpType`                      |
-| `{pokemon,active}.ivs.power`   | `{box,battle}_struct.DVs`         | `pokemon.hpPower`                     |
-| `{pokemon,active}.item`        | `{box,battle}_struct.Item`        | `pokemon.item`                        |
-| `pokemon.species`              | `party_struct.Species`            | `pokemon.baseSpecies`                 |
+| `conditions.safeguard`         | `PlayerSafeguardCount`            | `sideConditions.safeguard.duration`   |
+| `conditions.light_screen`      | `PlayerLightScreenCount`          | `sideConditions.lightscreen.duration` |
+| `conditions.reflect`           | `PlayerReflectCount`              | `sideConditions.reflect.duration`     |
+| `set.stats`                    | `TODO unmodified`                 | `pokemon.baseStoredStats`             |
+| `side.order`                   | `TODO`                            | `pokemon.position`                    |
+| `set.moves`/`pokemon.pp`       | `party_struct.{Moves,PP}`         | `pokemon.baseMoveSlots`               |
+| `pokemon.hp`                   | `{party,battle}_struct.HP`        | `pokemon.hp`                          |
+| `pokemon.status`               | `{party,battle}_struct.Status`    | `pokemon.status`                      |
+| `set.level`                    | `TODO unmodified`                 | `pokemon.level`                       |
+| `set.happiness`                | `{box,battle}_struct.Happiness`   | `pokemon.happiness`                   |
+| `set.dvs.gender`               | `{box,battle}_struct.DVs`         | `pokemon.gender`                      |
+| `set.dvs.type`                 | `{box,battle}_struct.DVs`         | `pokemon.hpType`                      |
+| `set.dvs.pow`                  | `{box,battle}_struct.DVs`         | `pokemon.hpPower`                     |
+| `pokemon.item`                 | `{box,battle}_struct.Item`        | `pokemon.item`                        |
+| `set.species`                  | `party_struct.Species`            | `pokemon.baseSpecies`                 |
 | `active.species`               | `battle_struct.Species`           | `pokemon.species`                     |
 | `active.stats`                 | `TODO modified`                   | `pokemon.storedStats`                 |
 | `active.boosts`                | `PlayerStatLevels`                | `pokemon.boosts`                      |
@@ -53,13 +53,13 @@ The following information is required to simulate a Generation II Pokémon battl
 | `volatiles.switching`          | `PlayerIsSwitching`               | `pokemon.switchFlag`                  |
 | `volatiles.frozen`             | `PlayerJustGotFrozen`             | `volatiles.frozen`                    |
 |                                |                                   |                                       |
-| `active.last_used_move`        | `PlayerUsedMove`                  | `side.lastMove`                       |
+| `side.last_used_move`          | `PlayerUsedMove`                  | `side.lastMove`                       |
 
 - Pokémon Showdown doesn't implement the correct Generation II RNG and as such its `seed` is
   different
-- `battle.turn` only needs to be tracked to be compatible with the Pokémon Showdown protocol
+- `state.turn` only needs to be tracked to be compatible with the Pokémon Showdown protocol
 - Battle results (win, lose, draw) or request states are communicated via the return code of
-  `Battle.update`
+  `Battle.update` / `State.update`
 - Nicknames (`BattleMonNick`/`pokemon.name`) aren't handled by the pkmn engine as they're expected
   to be handled by driver code if required
 
@@ -67,21 +67,25 @@ The following information is required to simulate a Generation II Pokémon battl
 
 wPlayerMinimized
 
-### `Battle` / `Side`
+### `Battle` / `Teams` / `State` / `Side`
 
-`Battle` and `Side` are analogous to the classes of the
+Like Generation I, `Battle` splits into immutable `Teams` (`p1` and `p2` `Team`s of 6 `Set`s,
+288 bytes) and mutable `State` (`sides`, `turn`, `field`, `rng`, 224 bytes). `Battle` and `Side`
+are analogous to the classes of the
 [same](https://github.com/smogon/pokemon-showdown/blob/master/sim/battle.ts)
-[name](https://github.com/smogon/pokemon-showdown/blob/master/sim/side.ts) in Pokémon Showdown and
-store general information about the battle. Unlike in Pokémon Showdown there is a distinction
-between the data structure for the "active" Pokémon and its party members (see below).
+[name](https://github.com/smogon/pokemon-showdown/blob/master/sim/side.ts) in Pokémon Showdown.
+Unlike in Pokémon Showdown there is a distinction between immutable party definitions (`Set`),
+mutable party state (`Pokemon`), and the active Pokémon (`ActivePokemon`).
 
-### `Pokemon` / `ActivePokemon`
+### `Set` / `Pokemon` / `ActivePokemon`
 
 Similar to the cartridge, to save space different information is stored depending on whether a
 [Pokémon](https://pkmn.cc/bulba/Pok%c3%a9mon_data_structure_%28Generation_II%29) is actively
 participating in battle vs. is switched out (pret's [`battle_struct` vs.
-`party_struct`](https://pkmn.cc/pokecrystal/macros/ram.asm)). In Pokémon Showdown, all the Pokemon
-are represented by the same
+`party_struct`](https://pkmn.cc/pokecrystal/macros/ram.asm)), with immutable party fields (`stats`,
+`dvs`, `moves`, `types`, `species`, `level`, `happiness`) stored in `Set` (24 bytes) and mutable
+party fields (`hp`, `pp`, `status`, `item`) stored in `Pokemon` (8 bytes). In Pokémon Showdown, all
+the Pokemon are represented by the same
 [`Pokemon`](https://github.com/smogon/pokemon-showdown/blob/master/sim/pokemon.ts) class, and static
 party information is saved in fields beginning with "`stored`" or "`base`".
 
@@ -169,9 +173,9 @@ sentinel value to indicate `null`.
 
 `Species` just serves as an identifier for a unique [Pokémon
 species](https://pkmn.cc/bulba/Pokémon_species_data_structure_(Generation_II)) as the base
-stats of a species are already accounted for in the computed stats in the `Pokemon` structure and
+stats of a species are already accounted for in the computed stats in the `Set` structure and
 nothing in battle requires these to be recomputed. Similarly, Type is unnecessary to include as it
-is also already present in the `Pokemon` struct. `Species.None` exists as a special sentinel value
+is also already present in the `Set` struct. `Species.None` exists as a special sentinel value
 to indicate `null`.
 
 ### `Type` / `Types` / `Effectiveness`

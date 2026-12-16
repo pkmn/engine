@@ -32,29 +32,31 @@ The following information is required to simulate a Generation I Pokémon battle
 
 | pkmn                                 | Pokémon Red (pret)                 | Pokémon Showdown                       |
 | ------------------------------------ | ---------------------------------- | -------------------------------------- |
-| `battle.seed`                        | `Random{Add,Sub}`                  | `battle.seed`                          |
-| `battle.turn`                        | -                                  | `battle.turn`                          |
-| `battle.last_damage`                 | `Damage`                           | `battle.lastDamage`                    |
+| `state.rng`                          | `Random{Add,Sub}`                  | `battle.seed`                          |
+| `state.turn`                         | -                                  | `battle.turn`                          |
+| `state.last_damage`                  | `Damage`                           | `battle.lastDamage`                    |
+| `state.last_moves.index`             | `PlayerMoveListIndex`              | -                                      |
+| `state.last_moves.counterable`       | -                                  | `side.lastMove`                        |
+| `state.last_moves.counter`           | -                                  | `side.lastSelectedMove`                |
+| `state.last_moves.quick_attack`      | -                                  | -                                      |
+| `state.last_moves.overwritten`       | -                                  | -                                      |
+| `state.desyncs.{active,party}_pp`    | `EnemyMon{,1..6}PP`                | -                                      |
+| `state.desyncs.charge`               | -                                  | -                                      |
 | `side.{active,pokemon}`              | `PlayerMonNumber`/`BattleMon`      | `side.active`                          |
-| `side.team`                          | `PartyMons`                        | `side.pokemon`                         |
+| `team.sets`                          | `PartyMons`                        | `side.pokemon`                         |
 | `side.last_used_move`                | `PlayerUsedMove`                   | `pokemon.lastMove`                     |
 | `side.last_selected_move`            | `PlayerSelectedMove`               | `side.lastSelectedMove`                |
-| `battle.last_moves.index`            | `PlayerMoveListIndex`              | -                                      |
-| `battle.last_moves.counterable`      | -                                  | `side.lastMove`                        |
-| `battle.last_moves.counter`          | -                                  | `side.lastSelectedMove`                |
-| `battle.last_moves.quick_attack`     | -                                  | -                                      |
-| `battle.last_moves.overwritten`      | -                                  | -                                      |
 | `side.order`                         | -                                  | `pokemon.position`                     |
-| `{pokemon,active}.moves`             | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
+| `set.moves`/`pokemon.pp`/`active.moves` | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
 | `pokemon.hp`                         | `{party,battle}_struct.HP`         | `pokemon.hp`                           |
-| `{pokemon,active}.status`            | `{party,battle}_struct.Status`     | `pokemon.status`                       |
-| `{pokemon,active}.level`             | `PlayerMonUnmodifiedLevel`         | `pokemon.level`                        |
-| `pokemon.species`                    | `party_struct.Species`             | `pokemon.baseSpecies`                  |
-| `pokemon.stats`                      | `box_struct.Stats`                 | `pokemon.baseStoredStats`              |
+| `pokemon.status`                     | `{party,battle}_struct.Status`     | `pokemon.status`                       |
+| `set.level`                          | `PlayerMonUnmodifiedLevel`         | `pokemon.level`                        |
+| `set.species`                        | `party_struct.Species`             | `pokemon.baseSpecies`                  |
+| `set.stats`                          | `box_struct.Stats`                 | `pokemon.baseStoredStats`              |
 | `active.stats`                       | `battle_struct.Stats`              | `pokemon.modifiedStats`                |
 | `volatiles.transform`                | `PlayerMonUnmodified*`             | `pokemon.storedStats`                  |
 | `active.species`                     | `battle_struct.Species`            | `pokemon.species`                      |
-| `{pokemon,active}.types`             | `{party,battle}_struct.Type`       | `pokemon.types`                        |
+| `{set,active}.types`                 | `{party,battle}_struct.Type`       | `pokemon.types`                        |
 | `active.boosts`                      | `PlayerMon*Mod`                    | `pokemon.boosts`                       |
 | `active.volatiles`                   | `PlayerBattleStatus{1,2,3}`        | `pokemon.volatiles`                    |
 | `volatiles.state`                    | `PlayerBideAccumulatedDamage`      | `volatiles.bide.totalDamage`           |
@@ -67,20 +69,21 @@ The following information is required to simulate a Generation I Pokémon battle
 
 - Pokémon Showdown [doesn't implement the correct Generation I RNG](#rng) and as such its `seed` is
   different
-- `battle.turn` only needs to be tracked to be compatible with the Pokémon Showdown protocol
+- `state.turn` only needs to be tracked to be compatible with the Pokémon Showdown protocol
 - Pokémon Showdown tracks several last used move variables (`Battle.lastMove`, `Side.lastMove`, and
   `Pokemon.lastMove`), none of which accurately match the `PlayerUsedMove` variable from the
   cartridge (`Side.lastMove` should be what's used, but is used by Pokémon Showdown only for Counter
   and isn't set and cleared in the correct locations. `Pokemon.lastMove` matches `PlayerUsedMove`
   more often so is what the engine attempts to model, despite the implications for Counter)
-- `battle.last_moves` doesn't map precisely to cartridge concepts because it's used to track desyncs
-  which instead are represented on the cartridge as discrepancies between the two separate battle
-  states that exist in the link battle.
+- `state.last_moves` and `state.desyncs` don't map cleanly to single-console cartridge concepts
+  because they track link-battle desyncs caused by discrepancies between the two separate battle
+  states in a link battle. `state.desyncs` is omitted (0 bytes) when `-Ddesyncs=false` or
+  `-Dshowdown` is enabled.
 - Pokémon Showdown doesn't implement the [partial-trapping move Mirror Move
   glitch](https://glitchcity.wiki/Partial_trapping_move_Mirror_Move_link_battle_glitch) and as such
   doesn't need to keep track of a player's last selected move index (`PlayerMoveListIndex`)
 - Battle results (win, lose, draw) and request states are communicated via the return value of
-  `Battle.update`
+  `Battle.update` / `State.update`
 - Nicknames (`BattleMonNick`/`pokemon.name`) aren't handled by the pkmn engine as they're expected
   to be handled by driver code if required
 - Pokémon Red's `LastSwitchInEnemyMonHP`, `InHandlePlayerMonFainted`, `PlayerNumHits`,
@@ -90,7 +93,7 @@ The following information is required to simulate a Generation I Pokémon battle
 - Pokémon Red's `PlayerMove*` tracks information that's stored in the `Move` class
 - Pokémon Red's `PlayerStatsToDouble`/`PlayerStatsToHalve` are constants which are always 0
 - pkmn doesn't store the DVs/stat experience of Pokémon as they're expected to already be accounted
-  for in the `Pokemon` `stats` and never need to be referenced in-battle (though a `DVs` struct
+  for in the `Set` `stats` and never need to be referenced in-battle (though a `DVs` struct
   exists to simplify generating legal test data)
 - Instead of storing unmodified stats like Pokémon Red or Pokémon Showdown, pkmn simply tracks the
   identity of the Pokémon that has been transformed into in the `active.volatiles.transform` field
@@ -98,37 +101,45 @@ The following information is required to simulate a Generation I Pokémon battle
   accuracy overwrite mechanics for certain moves (this glitch is present on the device but isn't
   correctly implemented by Pokémon Showdown currently)
 
-### `Battle` / `Side`
+### `Battle` / `Teams` / `State` / `Side`
 
-`Battle` and `Side` are analogous to the classes of the
+`Battle` pairs an immutable `Teams` (`p1` and `p2` `Team`s of 6 `Set`s, which never change during a
+battle) with a mutable `State` (`sides`, `turn`, `last_damage`, `last_moves`, `rng`, and—when
+`-Ddesyncs` is enabled—`desyncs`). Callers performing tree search or rollouts can keep one shared
+`Teams` and copy/update only the smaller `State` (`192` bytes without `-Ddesyncs`, `256` bytes with
+`-Ddesyncs`). `Battle` and `Side` are analogous to the classes of the
 [same](https://github.com/smogon/pokemon-showdown/blob/master/sim/battle.ts)
-[name](https://github.com/smogon/pokemon-showdown/blob/master/sim/side.ts) in Pokémon Showdown and
-store general information about the battle. Unlike in Pokémon Showdown there is a distinction
-between the data structure for the "active" Pokémon and its party members (see below).
+[name](https://github.com/smogon/pokemon-showdown/blob/master/sim/side.ts) in Pokémon Showdown.
+Unlike in Pokémon Showdown there is a distinction between the data structures for immutable team
+definitions (`Set`), mutable party state (`Pokemon`), and the active Pokémon (`ActivePokemon`).
 
-Due to layout constraints, details about the last moves for a side are stored in what would
-otherwise be the padding bytes of `Battle` (the `last_moves` field) instead of in `Side`.
+Due to layout constraints, details about the last moves for each side are stored in what would
+otherwise be the padding bytes of `State` (the `last_moves` field) instead of in `Side`.
 
-### `Pokemon` / `ActivePokemon`
+### `Set` / `Pokemon` / `ActivePokemon`
 
 Similar to the cartridge, to save space different information is stored depending on whether a
 [Pokémon](https://pkmn.cc/bulba/Pok%c3%a9mon_data_structure_%28Generation_I%29) is actively
 participating in battle vs. is switched out (pret's [`battle_struct` vs.
-`party_struct`](https://pkmn.cc/pokered/macros/ram.asm)). In Pokémon Showdown, all the Pokémon in a
-battle are represented by the same
+`party_struct`](https://pkmn.cc/pokered/macros/ram.asm)), and immutable party attributes (`stats`,
+`moves`, `species`, `types`, `level`) are further separated into `Set` (in `Teams`) so mutable
+per-party state (`Pokemon`) is only 8 bytes (`hp`, `pp`, `status`). In Pokémon Showdown, all the
+Pokémon in a battle are represented by the same
 [`Pokemon`](https://github.com/smogon/pokemon-showdown/blob/master/sim/pokemon.ts) class, and static
 party information is saved in fields beginning with "`stored`" or "`base`".
 
 #### `MoveSlot`
 
-A `MoveSlot` is a data-type for a `(move, current pp)` pair. A pared down version of Pokémon
-Showdown's `Pokemon.moveSlot`, it also stores data from the cartridge's `battle_struct::Move` macro
-and can be used to replace the `PlayerMove*` data. Like the cartridge (`battle_struct::PP`), bits
-0–5 of the PP byte store the current PP (`0`–`63`); PP Up bits don't need to be stored as max PP is
-never relevant in Generation I, so bit 6 is instead used when Desync Clause Mod is disabled (`!mod`)
-as a `desync` flag tracking whether the opponent's stale copy (`wEnemyMonPP`, which
-`ExecuteEnemyMove` never decrements) disagrees with the owner's PP on zero vs. non-zero for
-`Disable` desync detection.
+A `MoveSlot` is a data-type for a `(move, current pp)` pair on `ActivePokemon`. A pared down version
+of Pokémon Showdown's `Pokemon.moveSlot`, it also stores data from the cartridge's
+`battle_struct::Move` macro and can be used to replace the `PlayerMove*` data. On cartridge, each PP
+byte (in both `MoveSlot.pp` and `Pokemon.pp`) stores the raw 8-bit cartridge byte
+`(pp_ups << 6) | pp`—bits 0–5 for current PP (`0`–`63`) and bits 6–7 for applied PP Ups—matching
+`battle_struct::PP` / `party_struct::PP` so 8-bit borrow/carry (`DecrementPP` / `IncrementMovePP`)
+and PP Up interactions with `Disable` and `AnyMoveToSelect` behave identically to hardware. Under
+`-Dshowdown`, PP is stored as plain `0`–`63` (max PP Ups assumed). Opponent-side PP tracking
+(`wEnemyMonPP` / `wEnemyMon1..6PP`) for `Disable` desync detection lives in `State.desyncs` when
+`-Ddesyncs` is enabled.
 
 #### `Status`
 
@@ -227,12 +238,12 @@ places to determine which protocol messages to print.
 
 `Species` just serves as an identifier for a unique [Pokémon
 species](https://pkmn.cc/bulba/Pokémon_species_data_structure_(Generation_I)) as the base stats of a
-species are already accounted for in the computed stats in the `Pokemon` structure and nothing in
-battle requires these to be recomputed. Similarly, Type is unnecessary to include as it's also
-already present in the `Pokemon` struct. `Species.None` exists as a special sentinel value to
-indicate `null`. `Species.Data` is only included for testing and isn't necessary for the actual
-engine implementation, outside of `Species.CHANCES` which is required as the base speed / 2 of the
-species is necessary for computing critical hit probability.
+species are already accounted for in the computed stats in the `Set` structure and nothing in battle
+requires these to be recomputed. Similarly, Type is unnecessary to include as it's also already
+present in the `Set` struct. `Species.None` exists as a special sentinel value to indicate `null`.
+`Species.Data` is only included for testing and isn't necessary for the actual engine
+implementation, outside of `Species.CHANCES` which is required as the base speed / 2 of the species
+is necessary for computing critical hit probability.
 
 ### `Type` / `Types` / `Effectiveness`
 
@@ -290,35 +301,47 @@ how much overhead the preceding representations have after taking into considera
 padding](https://en.wikipedia.org/wiki/Data_structure_alignment) and
 [denormalization](https://en.wikipedia.org/wiki/Denormalization):
 
-- **`Pokemon`**: 5× stats (`50`) + 4× move slot (`60`) + HP (`10`) + status (`4`) + species (`8`) +
-  types (`8`) + level (`7`)
+- **`Set`**: 5× stats (`50`) + 4× move (`32`) + species (`8`) + types (`8`) + level (`7`)
+- **`Team`**: 6× `Set`
+- **`Teams`**: 2× `Team`
+- **`Pokemon`**: HP (`10`) + 4× PP (`28`) + status (`4`)
 - **`ActivePokemon`**: 4× stats (`40`) + 4× move slot (`60`) + 6× boosts (`24`) + volatile data
   (`35`) + volatiles (`17`) + species (`8`) + types (`8`) + disabled (`14`) + transform (`4`)
   - the active Pokémon's stats/species/move slots/types may change in the case of Transform
   - the active Pokémon's types may change due to Conversion
-  - the active Pokémon's level and current and max HP can always be referred to the `Pokemon`
-    struct
+  - the active Pokémon's level and max HP can always be referred to the `Set` struct (and current
+    HP to `Pokemon`)
 - **`Side`**: `ActivePokemon` + 6× `Pokemon` + active (`3`) + last used (`8`) + last selected
   (`8`) + counterable (`1`) + counter (`1`) + quick attack (`1`) + overwritten (`1`) + last move
   index (`3`)
   - `order` doesn't need to be stored as the party can always be rearranged as switches occur
-- **`Battle`**: 2× `Side` + seed (9× `8` + `4`) + turn (`10`) + last damage (`10`)
+- **`Desync`**: 4× active enemy PP (`32`) + 6×4× party enemy PP (`192`) + charge (`1`)
+- **`State`**: 2× `Side` + seed (9× `8` + `4`) + turn (`10`) + last damage (`10`) (+ 2× `Desync`
+  when `-Ddesyncs` is enabled)
+- **`Battle`**: `Teams` + `State`
 - **`Type.CHART`**: attacking types (`15`) × defending types (`15`) × effectiveness (`2`)[^2]
 - **`Type.PRECEDENCE`**: 29× attacking type (`4`) + defending type (`4`) pairs
 - **`Moves.DATA`**: 165× base power (`6`) + effect (`7`) + accuracy (`4`) + type (`4`) + target
   (`3`)
 - **`Species.CHANCES`**: 151× crit chance (`6`)
 
-| Data              | Actual bits | Minimum bits | Overhead |
-| ----------------- | ----------- | ------------ | -------- |
-| `Pokemon`         | 192         | 147          | 30.6%    |
-| `ActivePokemon`   | 256         | 210          | 21.9%    |
-| `Side`            | 1472        | 1118         | 31.7%    |
-| `Battle`          | 3072        | 2332         | 31.7%    |
-| `Type.CHART`      | 1800        | 450          | 300.0%   |
-| `Type.PRECEDENCE` | 232         | 232          | 0.0%     |
-| `Moves.DATA`      | 5280        | 3960         | 33.3%    |
-| `Species.CHANCES` | 1208        | 906          | 33.3%    |
+| Data                         | Actual bits | Minimum bits | Overhead |
+| ---------------------------- | ----------- | ------------ | -------- |
+| `Set`                        | 144         | 105          | 37.1%    |
+| `Team`                       | 864         | 630          | 37.1%    |
+| `Teams`                      | 1728        | 1260         | 37.1%    |
+| `Pokemon`                    | 64          | 42           | 52.4%    |
+| `ActivePokemon`              | 256         | 210          | 21.9%    |
+| `Side`                       | 704         | 488          | 44.3%    |
+| `Desync`                     | 256         | 225          | 13.8%    |
+| `State` (`-Ddesyncs=false`)  | 1536        | 1072         | 43.3%    |
+| `State` (`-Ddesyncs=true`)   | 2048        | 1522         | 34.6%    |
+| `Battle` (`-Ddesyncs=false`) | 3264        | 2332         | 40.0%    |
+| `Battle` (`-Ddesyncs=true`)  | 3776        | 2782         | 35.7%    |
+| `Type.CHART`                 | 1800        | 450          | 300.0%   |
+| `Type.PRECEDENCE`            | 232         | 232          | 0.0%     |
+| `Moves.DATA`                 | 5280        | 3960         | 33.3%    |
+| `Species.CHANCES`            | 1208        | 906          | 33.3%    |
 
 In the case of `Type.CHART`/`Type.PRECEDENCE`/`Moves.DATA`/`Species.CHANCES`, technically only the
 values which are used by any given simulation are required, which could be as low as 1 in both
@@ -356,54 +379,107 @@ data in the browser for ease of debugging.
 
 ### `Battle`
 
-| Start   | End     | Data                | Description                                            |
-| ------- | ------- | ------------------- | ------------------------------------------------------ |
-| 0       | 184     | [`sides[0]`](#side) | Player 1's side                                        |
-| 184     | 368     | [`sides[1]`](#side) | Player 2's side                                        |
-| 368     | 370     | `turn`              | The current turn number                                |
-| 370     | 372     | `last_damage`       | The last damage dealt by either side                   |
-| 372     | 374-376 | `last_moves`        | Details about the last move selected/used by each side |
-| 374-376 | 384     | `rng`               | The RNG state                                          |
+| Start | End     | Data              | Description                                                               |
+| ----- | ------- | ----------------- | ------------------------------------------------------------------------- |
+| 0     | 216     | [`teams`](#teams) | Immutable team definitions for both players                               |
+| 216   | 408–472 | [`state`](#state) | Mutable battle state (`408` without `-Ddesyncs`, `472` with `-Ddesyncs`)  |
+
+### `Teams`
+
+| Start | End | Data          | Description               |
+| ----- | --- | ------------- | ------------------------- |
+| 0     | 108 | [`p1`](#team) | Player 1's immutable team |
+| 108   | 216 | [`p2`](#team) | Player 2's immutable team |
+
+### `Team`
+
+| Start | End | Data              | Description                   |
+| ----- | --- | ----------------- | ----------------------------- |
+| 0     | 18  | [`sets[0]`](#set) | The player's first Pokémon    |
+| 18    | 36  | [`sets[1]`](#set) | The player's second Pokémon   |
+| 36    | 54  | [`sets[2]`](#set) | The player's third Pokémon    |
+| 54    | 72  | [`sets[3]`](#set) | The player's fourth Pokémon   |
+| 72    | 90  | [`sets[4]`](#set) | The player's fifth Pokémon    |
+| 90    | 108 | [`sets[5]`](#set) | The player's sixth Pokémon    |
+
+### `Set`
+
+| Start | End | Data            | Description                           |
+| ----- | --- | --------------- | ------------------------------------- |
+| 0     | 2   | `stats.hp`      | The Pokémon's computed max HP stat    |
+| 2     | 4   | `stats.atk`     | The Pokémon's unmodified Attack stat  |
+| 4     | 6   | `stats.def`     | The Pokémon's unmodified Defense stat |
+| 6     | 8   | `stats.spe`     | The Pokémon's unmodified Speed stat   |
+| 8     | 10  | `stats.spc`     | The Pokémon's unmodified Special stat |
+| 10    | 14  | `moves`         | The Pokémon's four original move IDs  |
+| 14    | 15  | `species`       | The Pokémon's stored species          |
+| 15    | 16  | `type1`/`type2` | The Pokémon's stored types            |
+| 16    | 17  | `level`         | The Pokémon's level                   |
+| 17    | 18  | -               | *Zero padding*                        |
+
+### `State`
+
+| Start   | End     | Data                    | Description                                                        |
+| ------- | ------- | ----------------------- | ------------------------------------------------------------------ |
+| 0       | 88      | [`sides[0]`](#side)     | Player 1's side                                                    |
+| 88      | 176     | [`sides[1]`](#side)     | Player 2's side                                                    |
+| 176     | 178     | `turn`                  | The current turn number                                            |
+| 178     | 180     | `last_damage`           | The last damage dealt by either side                               |
+| 180     | 182–184 | `last_moves`            | Details about the last move selected/used by each side             |
+| 182–184 | 192     | `rng`                   | The RNG state                                                      |
+| 192     | 224     | [`desyncs[0]`](#desync) | Player 1's opponent-side desync state (only when `-Ddesyncs`)      |
+| 224     | 256     | [`desyncs[1]`](#desync) | Player 2's opponent-side desync state (only when `-Ddesyncs`)      |
 
 - the current `turn` is 2 bytes, written in native-endianness
 - `last_moves` layout depends on whether or not Pokémon Showdown compatibility mode is enabled
   (`-Dshowdown`). In either case it stores the last selected move index and last executed move for
   each player (required to detect desyncs). In the case of the move index, 0 is used as an empty
   value and 1-4 represent actual moves:
-  - if `showdown` is enabled byte 372 is used to store the last selected move index of `side[0]` and
-    byte 373 stores four flags: bit 0 indicates whether `side[0]`'s last executed move is
-    counterable, bit 1 indicates whether the opponent perceives `side[0]`'s last selected move as
-    Counter, bit 2 indicates whether the opponent perceives `side[0]`'s last selected move as Quick
-    Attack, and bit 3 indicates whether `side[0]`'s own move data was overwritten to be counterable;
-    bytes 374 and 375 store the same information for `side[1]`
-  - otherwise the first 4 bits of byte 372 store the last selected move index of `side[0]`, bit 4
-    stores whether `side[0]`'s last executed move is counterable, bit 5 stores whether the opponent
-    perceives `side[0]`'s last selected move as Counter, bit 6 stores whether the opponent perceives
-    `side[0]`'s last selected move as Quick Attack, and bit 7 stores whether `side[0]`'s own move
-    data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten without being reloaded by
+  - if `showdown` is enabled byte 180 is used to store the last selected move index of `sides[0]`
+    and byte 181 stores four flags: bit 0 indicates whether `sides[0]`'s last executed move is
+    counterable, bit 1 indicates whether the opponent perceives `sides[0]`'s last selected move as
+    Counter, bit 2 indicates whether the opponent perceives `sides[0]`'s last selected move as Quick
+    Attack, and bit 3 indicates whether `sides[0]`'s own move data was overwritten to be
+    counterable; bytes 182 and 183 store the same information for `sides[1]`
+  - otherwise the first 4 bits of byte 180 store the last selected move index of `sides[0]`, bit 4
+    stores whether `sides[0]`'s last executed move is counterable, bit 5 stores whether the opponent
+    perceives `sides[0]`'s last selected move as Counter, bit 6 stores whether the opponent
+    perceives `sides[0]`'s last selected move as Quick Attack, and bit 7 stores whether `sides[0]`'s
+    own move data (`wPlayerMovePower`/`wPlayerMoveType`) was overwritten without being reloaded by
     `GetCurrentMove` (by confusion self-hit—used both for Rage's 40 BP glitch and Counter
-    desyncs—or, for Counter desyncs only, by Bide unleash or preserved across `SKIP_TURN`), with the
-    same information for `side[1]` stored in byte 373
+    desyncs—or, for Counter desyncs only, by Bide unleash, executing Struggle, or preserved across
+    `SKIP_TURN` / Struggle selection), with the same information for `sides[1]` stored in byte 181
 - the `rng` depends on whether or not Pokémon Showdown compatibility mode is enabled (`-Dshowdown`):
-  - if `showdown` is enabled, the RNG state begins on byte 376 and consists of a 64-bit seed,
+  - if `showdown` is enabled, the RNG state begins on byte 184 and consists of a 64-bit seed,
     written in native-endianness
-  - otherwise the RNG state begins on byte 374 and consists of the 9 bytes of the seed followed by
+  - otherwise the RNG state begins on byte 182 and consists of the 9 bytes of the seed followed by
     the index pointing to which byte of the seed is currently being used
+- `desyncs` is present only when `-Ddesyncs` is enabled (`State` is 256 bytes); when `-Ddesyncs=false`
+  or `-Dshowdown` is set, `desyncs` is a zero-length array (`State` is 192 bytes)
+
+### `Desync`
+
+| Start | End | Data        | Description                                                                        |
+| ----- | --- | ----------- | ---------------------------------------------------------------------------------- |
+| 0     | 4   | `active_pp` | Opponent's view of the active Pokémon's PP (`wEnemyMonPP`), raw 8-bit bytes        |
+| 4     | 28  | `party_pp`  | Opponent's view of stored party PP (`wEnemyMon1..6PP`), 6×4 raw 8-bit bytes        |
+| 28    | 29  | `charge`    | Whether active entered `ChargeEffect` with mismatched player/enemy selected moves  |
+| 29    | 32  | -           | *Zero padding*                                                                     |
 
 ### `Side`
 
 | Start | End | Data                       | Description                             |
 | ----- | --- | -------------------------- | --------------------------------------- |
-| 0     | 24  | [`pokemon[0]`](#pokemon)   | The player's first Pokémon              |
-| 24    | 48  | [`pokemon[1]`](#pokemon)   | The player's second Pokémon             |
-| 48    | 72  | [`pokemon[2]`](#pokemon)   | The player's third Pokémon              |
-| 72    | 96  | [`pokemon[3]`](#pokemon)   | The player's fourth Pokémon             |
-| 96    | 120 | [`pokemon[4]`](#pokemon)   | The player's fifth Pokémon              |
-| 120   | 144 | [`pokemon[5]`](#pokemon)   | The player's sixth Pokémon              |
-| 144   | 176 | [`active`](#activepokemon) | The player's active Pokémon             |
-| 176   | 182 | `order`                    | The current order of the player's party |
-| 182   | 183 | `last_selected_move`       | The last move the player selected       |
-| 183   | 184 | `last_used_move`           | The last move the player used           |
+| 0     | 32  | [`active`](#activepokemon) | The player's active Pokémon             |
+| 32    | 40  | [`pokemon[0]`](#pokemon)   | The player's first Pokémon              |
+| 40    | 48  | [`pokemon[1]`](#pokemon)   | The player's second Pokémon             |
+| 48    | 56  | [`pokemon[2]`](#pokemon)   | The player's third Pokémon              |
+| 56    | 64  | [`pokemon[3]`](#pokemon)   | The player's fourth Pokémon             |
+| 64    | 72  | [`pokemon[4]`](#pokemon)   | The player's fifth Pokémon              |
+| 72    | 80  | [`pokemon[5]`](#pokemon)   | The player's sixth Pokémon              |
+| 80    | 86  | `order`                    | The current order of the player's party |
+| 86    | 87  | `last_selected_move`       | The last move the player selected       |
+| 87    | 88  | `last_used_move`           | The last move the player used           |
 
 - `order` is a 6 byte array where `order[i]` represents the "slot" of `pokemon[i]`, where the slot
   is usually a unique value from 1 to 6 but can be 0 in situations where a player brings less than six
@@ -435,11 +511,10 @@ data in the browser for ease of debugging.
 | 30    | 31  | `moves[3].id`                      | The active Pokémon's fourth move                           |
 | 31    | 32  | `moves[3].pp`                      | The PP of the active Pokémon's fourth move                 |
 
-- the active Pokémon's `stats.hp` is always identical to the corresponding stored Pokémon's `stats.hp`
+- the active Pokémon's `stats.hp` is always identical to the corresponding stored `Set`'s `stats.hp`
 - `boosts` and `types` includes bytes which store two 4-bit fields each
-- each `moves[i].pp` byte stores the 6-bit current PP (`0`–`63`) in bits 0–5 and, without Desync
-  Clause Mod (`!mod`), a 1-bit `desync` flag in bit 6 tracking whether `wEnemyMonPP` disagrees on
-  zero vs. non-zero PP (`Disable` desync detection)
+- each `moves[i].pp` byte stores plain `0`–`63` PP under `-Dshowdown`, or the raw 8-bit cartridge
+  byte `(pp_ups << 6) | pp` (current PP in bits 0–5, PP Ups in bits 6–7) on cartridge
 
 #### `Volatiles`
 
@@ -476,26 +551,12 @@ data in the browser for ease of debugging.
 
 ### `Pokemon`
 
-| Start | End | Data            | Description                                |
-| ----- | --- | --------------- | ------------------------------------------ |
-| 0     | 2   | `stats.hp`      | The Pokémon's computed max HP stat         |
-| 2     | 4   | `stats.atk`     | The Pokémon's unmodified Attack stat       |
-| 4     | 6   | `stats.def`     | The Pokémon's unmodified Defense stat      |
-| 6     | 8   | `stats.spe`     | The Pokémon's unmodified Speed stat        |
-| 8     | 10  | `stats.spc`     | The Pokémon's unmodified Special stat      |
-| 10    | 11  | `moves[0].id`   | The Pokémon's first stored move            |
-| 11    | 12  | `moves[0].pp`   | The PP of the Pokémon's first stored move  |
-| 12    | 13  | `moves[1].id`   | The Pokémon's second stored move           |
-| 13    | 14  | `moves[1].pp`   | The PP of the Pokémon's second stored move |
-| 14    | 15  | `moves[2].id`   | The Pokémon's third stored move            |
-| 15    | 16  | `moves[2].pp`   | The PP of the Pokémon's third stored move  |
-| 16    | 17  | `moves[3].id`   | The Pokémon's fourth stored move           |
-| 17    | 18  | `moves[3].pp`   | The PP of the Pokémon's fourth stored move |
-| 18    | 20  | `hp`            | The Pokémon's current HP                   |
-| 20    | 21  | `status`        | The Pokémon's current status               |
-| 21    | 22  | `species`       | The Pokémon's stored species               |
-| 22    | 23  | `type1`/`type2` | The Pokémon's stored types                 |
-| 23    | 24  | `level`         | The Pokémon's level                        |
+| Start | End | Data     | Description                                                   |
+| ----- | --- | -------- | ------------------------------------------------------------- |
+| 0     | 2   | `hp`     | The Pokémon's current HP                                      |
+| 2     | 6   | `pp`     | The remaining PP for each of the Pokémon's four stored moves  |
+| 6     | 7   | `status` | The Pokémon's current status                                  |
+| 7     | 8   | -        | *Zero padding*                                                |
 
 
 ### `Action`
@@ -677,22 +738,31 @@ called out in the `|rule|` section at the beginning of a battle's log):
   to sleep at a time (usage of the move fails).
 - **Freeze Clause Mod**: players are prevented from freezing more than one of their opponent's
   Pokémon at a time (usage of the move fails).
-- **Desync Clause Mod**: When an action would cause a link-battle desync, the battle instead follows
-  the perspective of the acting player (`smogon/pokemon-showdown#12159`: Psywave rolls `[1, max)`
-  and fails on level 0/1/171 softlocks, Bide preserves the low byte of accumulated damage when a
-  foe faints (Pokémon Showdown preserves all of it), Counter uses the Counter user's
-  `wEnemySelectedMove`/`wEnemyMove` perspective, Mirror Move + partial trapping restarts the
-  trapping move on target switch, thawing before selecting a move executes `lastSelectedMove` or
-  Glitch Move `0x00`, freezing a recharging target clears `Recharging` (Pokémon Showdown leaves it
-  set), an invulnerable user fails `Transform` (Pokémon Showdown lets it succeed), a slower
-  flinch on a `Rage` user persists to the next turn (Pokémon Showdown clears it at end of turn),
-  `Disable` checks the target's actual remaining PP rather than desyncing against the opponent's
-  never-decremented `wEnemyMonPP`, and turn-order priority checks compare both sides' own
-  `last_selected_move` rather than desyncing when skipped move selection causes `wPlayerSelectedMove`
-  and `wEnemySelectedMove` to disagree on `Quick Attack` or `Counter`).
-  However, for [**division by
-  zero**](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), Pokémon Showdown
-  silently patches the damage calculation to divide by 1 instead of 0.
+- **Desync Clause Mod** (`-Ddesyncs=false`, also implied by `-Doption=mod` and `-Dshowdown`): When
+  an action would cause a link-battle desync, freeze, or softlock, the battle instead follows the
+  perspective of the acting player (`smogon/pokemon-showdown#12159`) or patches the freeze/softlock,
+  and the 64-byte `State.desyncs` array is dropped:
+  - **Psywave**: rolls `[1, max)` instead of `[0, max)` and fails cleanly on level 0/1/171 infinite
+    loops.
+  - **Bide**: preserves the low byte of accumulated damage when a foe faints (Pokémon Showdown
+    preserves all of it).
+  - **Counter**: uses the Counter user's `wEnemySelectedMove`/`wEnemyMove` perspective.
+  - **Mirror Move + partial trapping**: restarts the trapping move on target switch.
+  - **Thawing before selecting a move**: executes `last_selected_move` or Glitch Move `0x00`.
+  - **Freezing a recharging target**: clears `Recharging` (Pokémon Showdown leaves it set).
+  - **Invulnerable `Transform`**: fails for an invulnerable user (Pokémon Showdown lets it succeed).
+  - **Flinch on `Rage` / `Recharging`**: a slower flinch on a `Rage` user persists to the next turn
+    (Pokémon Showdown clears it at end of turn).
+  - **`Disable`**: checks the target's actual remaining PP rather than desyncing against the
+    opponent's never-decremented `wEnemyMonPP`, and fails cleanly if only empty slots have PP.
+  - **Move selection softlocks**: falls back to Struggle instead of softlocking `AnyMoveToSelect`
+    when only empty slots or PP Up bits are non-zero.
+  - **Turn-order priority**: compares both sides' own `last_selected_move` rather than desyncing
+    when skipped move selection causes `wPlayerSelectedMove` and `wEnemySelectedMove` to disagree on
+    `Quick Attack` or `Counter`.
+  - **Division by zero**: rather than freezing on [division by
+    zero](https://pkmn.cc/bulba/List_of_glitches_(Generation_I)#Division_by_0), patches the damage
+    calculation to divide by 1 instead of 0.
 - **Endless Battle Clause**: Prematurely ends the battle in a tie after 1000 turns or in certain
   situations where it's trivially detectable that no progress can be made.
 - **Switch Priority Clause Mod**: When both player switch out their Pokémon at the same time the

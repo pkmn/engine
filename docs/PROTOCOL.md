@@ -44,18 +44,27 @@ following debug information to be provided to it by a binary with `-Dloh` enable
 
 #### Header
 
-Debug logs must start with a header which contains a byte to indicate whether `-Dshowdown`
-compatibility mode was enabled, a byte indicating the
+Debug logs must start with a header which contains a flags byte encoding the `-Dshowdown` /
+`-Ddesyncs` layout mode, a byte indicating the
 [generation](https://bulbapedia.bulbagarden.net/wiki/Generation), and the initial battle state:
 
 
 | Start | End | Description                                                                                                                        |
 | ----- | --- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | 1   | Whether Pokémon Showdown compatibility is enabled                                                                                  |
+| 0     | 1   | Mode flags (see below)                                                                                                             |
 | 1     | 2   | A number denoting the Pokémon generation                                                                                           |
 | 2     | 4   | Two native-endian signed bytes encoding $N$, the fixed size of each log buffer, with negative numbers implying variable size       |
 | 4     | 8   | Four native-endian signed bytes encoding $X$, the fixed size of an extra data buffer, with negative numbers implying variable size |
-| 8     | B+8 | The $B$ serialized bytes of the initial battle state as defined by its respective layout                                           |
+| 8     | B+8 | The $B$ serialized bytes of the initial `Battle` (`Teams` + `State`) as defined by its respective layout                           |
+
+Byte 0 encodes two flag bits:
+
+- **bit 0**: whether Pokémon Showdown compatibility (`-Dshowdown`) is enabled
+- **bit 1**: whether full cartridge desync checking (`-Ddesyncs=false`) is disabled (when
+  `-Dshowdown` is not set)
+
+Thus `0x00` (`0b00`) = cartridge with desyncs, `0x01` (`0b01`) = `-Dshowdown`, and `0x02` (`0b10`) =
+cartridge without desyncs.
 
 #### Frame
 
