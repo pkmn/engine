@@ -10243,6 +10243,251 @@ test "Freeze top move selection glitch" {
         try expectEqual(Result.Default, try t.update(forced, move(2)));
         try t.verify();
     }
+    // Mismatched ChargeEffect moves in the same invulnerability group (Razor Wind vs Solar Beam)
+    // stay in sync through the charge turn and desync on release
+    if (desyncs) {
+        var t = Test(.{ ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.RazorWind} },
+                .{
+                    .species = .Slowbro,
+                    .status = Status.init(.FRZ),
+                    .moves = &.{.SolarBeam},
+                },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Ember } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(1), Move.RazorWind });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, P2.ident(1), Move.RazorWind });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        // Thawing enters ChargeEffect on both devices with matching CHARGING_UP/INVULNERABLE bits
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 17;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        try t.log.expected.move(.{ P1.ident(2), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(2), Move.RazorWind });
+        try t.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try expect(t.actual.p1.active.volatiles.Charging);
+        try expect(t.battle.actual.desync(.P1).charge);
+
+        // Releasing the mismatched charge move desyncs
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try expectEqual(Result.Error, try t.update(forced, move(1)));
+        try t.verify();
+    }
+    // Deferred ChargeEffect sets counterable from perceived move (Solar Beam = false while
+    // Razor Wind = true): full paralysis clears desync.charge, then Counter still desyncs
+    if (desyncs) {
+        const PAR_CANT = MIN;
+        // zig fmt: off
+        var t = Test(.{
+            ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT, HIT, PAR_CANT, PAR_CANT, ~CRIT,
+        }).init(
+        // zig fmt: on
+            &.{
+                .{ .species = .Snorlax, .moves = &.{.RazorWind} },
+                .{
+                    .species = .Slowbro,
+                    .status = Status.init(.FRZ),
+                    .moves = &.{.SolarBeam},
+                },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Ember, .ThunderWave, .Counter } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(2).pp[0] = 0;
+        try t.start();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(1), Move.RazorWind });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, P2.ident(1), Move.RazorWind });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 17;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        try t.log.expected.move(.{ P1.ident(2), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(2), Move.RazorWind });
+        try t.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try expect(!t.battle.actual.lastMove(.P1).counterable);
+
+        // Full paralysis clears Charging and desync.charge while preserving last_damage = 17
+        try t.log.expected.move(.{ P2.ident(1), Move.ThunderWave, P1.ident(2) });
+        t.expected.p1.get(2).status = Status.init(.PAR);
+        try t.log.expected.status(.{ P1.ident(2), t.expected.p1.get(2).status, .None });
+        try t.log.expected.cant(.{ P1.ident(2), .Paralysis });
+        try t.log.expected.turn(.{6});
+        try expectEqual(Result.Default, try t.update(forced, move(3)));
+        try expect(!t.battle.actual.desync(.P1).charge);
+
+        // Struggle preserves Razor Wind's counterable wPlayerMove* while enemy holds Solar Beam
+        try t.log.expected.cant(.{ P1.ident(2), .Paralysis });
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(2) });
+        try expectEqual(Result.Error, try t.update(move(0), move(4)));
+        try t.verify();
+    }
+    // Knocking out a deferred-Charge mon before release avoids the desync and switchIn clears it
+    if (desyncs) {
+        var t = Test(.{ ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Snorlax, .moves = &.{ .RazorWind, .Splash } },
+                .{
+                    .species = .Slowbro,
+                    .hp = 20,
+                    .status = Status.init(.FRZ),
+                    .moves = &.{.SolarBeam},
+                },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Ember } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(1), Move.RazorWind });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.RazorWind, P2.ident(1), Move.RazorWind });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 17;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        try t.log.expected.move(.{ P1.ident(2), Move.RazorWind, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(2), Move.RazorWind });
+        try t.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try expect(t.battle.actual.desync(.P1).charge);
+
+        // Mew KOs Slowbro before release -> no desync; replacing clears desync.charge
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.faint(.{ P1.ident(2), true });
+        try expectEqual(Result{ .p1 = .Switch, .p2 = .Pass }, try t.update(forced, move(2)));
+
+        try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1) });
+        try t.log.expected.turn(.{6});
+        try expectEqual(Result.Default, try t.update(swtch(2), .{}));
+        try expect(!t.battle.actual.desync(.P1).charge);
+        try t.verify();
+    }
+    // Mismatched ChargeEffect moves in different invulnerability groups (Fly vs Razor Wind)
+    // desync immediately on the charge turn
+    if (desyncs) {
+        var t = Test(.{ ~CRIT, MIN_DMG, ~HIT, ~CRIT, MIN_DMG, HIT }).init(
+            &.{
+                .{ .species = .Pidgeot, .moves = &.{.Fly} },
+                .{
+                    .species = .Slowbro,
+                    .status = Status.init(.FRZ),
+                    .moves = &.{.RazorWind},
+                },
+            },
+            &.{.{ .species = .Mew, .moves = &.{ .Splash, .Ember } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Fly, ID{} });
+        try t.log.expected.laststill(.{});
+        try t.log.expected.prepare(.{ P1.ident(1), Move.Fly });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Fly, P2.ident(1), Move.Fly });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Ember, P1.ident(2) });
+        try t.log.expected.resisted(.{P1.ident(2)});
+        t.expected.p1.get(2).hp -= 17;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.curestatus(.{ P1.ident(2), t.expected.p1.get(2).status, .Message });
+        t.expected.p1.get(2).status = 0;
+        try expectEqual(Result.Error, try t.update(forced, move(2)));
+        try t.verify();
+    }
 }
 
 test "Toxic counter glitches" {

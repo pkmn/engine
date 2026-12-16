@@ -359,6 +359,7 @@ fn switchIn(
     if (pkmn.options.desyncs) {
         const d = state.desync(player);
         d.active_pp = d.party_pp[side.order[0] - 1];
+        d.charge = false;
     }
 
     statusModify(incoming.status, &active.stats);
@@ -595,10 +596,25 @@ fn executeMove(
         // On cartridge, ExecutePlayerMove calls GetCurrentMove (reading wPlayerSelectedMove) while
         // ExecuteEnemyMove skips GetCurrentMove when CHARGING_UP and otherwise reads
         // wEnemySelectedMove (perceived). Rage continuations (skip_pp) also skip GetCurrentMove.
-        if (pkmn.options.desyncs and !skip_pp and !side.active.volatiles.Charging and
-            perceived != side.last_selected_move)
-        {
-            return .Error;
+        if (pkmn.options.desyncs and !skip_pp) {
+            if (side.active.volatiles.Charging) {
+                if (state.desync(player).charge) return .Error;
+            } else if (perceived != side.last_selected_move) {
+                if (!sameChargeGroup(side.last_selected_move, perceived)) return .Error;
+                // Both devices enter ChargeEffect before DisplayUsedMoveText with matching
+                // CHARGING_UP/INVULNERABLE bits, deferring the move mismatch until release (or
+                // Counter if only one of the two Charge moves is Normal-type).
+                state.desync(player).charge = true;
+                try options.log.move(.{
+                    state.active(player),
+                    side.last_selected_move,
+                    ID{},
+                    Move.None,
+                });
+                setCounterable(state, player, Move.get(perceived), false);
+                try Effects.charge(state, player, options);
+                return null;
+            }
         }
         switch (try canMove(state, teams, player, mslot, auto, skip_pp, .None, residual, options)) {
             .done => return null,
@@ -608,6 +624,12 @@ fn executeMove(
     }
 
     return doMove(state, teams, player, mslot, auto, residual, options);
+}
+
+fn sameChargeGroup(a: Move, b: Move) bool {
+    if (a == .None or a == .SKIP_TURN or b == .None or b == .SKIP_TURN) return false;
+    if (Move.get(a).effect != .Charge or Move.get(b).effect != .Charge) return false;
+    return (a == .Fly or a == .Dig) == (b == .Fly or b == .Dig);
 }
 
 const BeforeMove = enum { done, skip_can, skip_pp, ok, err };
@@ -670,7 +692,7 @@ fn beforeMove(
     }
 
     if (Status.is(stored.status, .PAR) and try Rolls.paralyzed(state, player, options)) {
-        clearInterrupted(volatiles, player, options);
+        clearInterrupted(state, player, options);
         // GLITCH: Invulnerable is not cleared, resulting in permanent Fly/Dig invulnerability
         try log.cant(.{ ident, .Paralysis });
         return .done;
@@ -775,7 +797,7 @@ fn handleConfusion(
     if (!try Rolls.confused(state, player, options)) return .ok;
 
     assert(!volatiles.MultiHit and !volatiles.Flinch);
-    clearInterrupted(volatiles, player, options);
+    clearInterrupted(state, player, options);
     volatiles.Invulnerable = false;
     {
         // This feels (and is) disgusting but the cartridge literally just overwrites the
@@ -803,12 +825,14 @@ fn handleConfusion(
     return .done;
 }
 
-fn clearInterrupted(volatiles: *data.Volatiles, player: Player, options: anytype) void {
+fn clearInterrupted(state: anytype, player: Player, options: anytype) void {
+    var volatiles = &state.side(player).active.volatiles;
     if (!volatiles.Rage) volatiles.state = 0;
     volatiles.Bide = false;
     volatiles.Thrashing = false;
     volatiles.Charging = false;
     volatiles.Binding = false;
+    if (pkmn.options.desyncs) state.desync(player).charge = false;
 
     options.chance.observe(.attacking, player, .None);
     options.chance.observe(.binding, player, .None);
