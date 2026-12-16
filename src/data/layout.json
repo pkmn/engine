@@ -1,37 +1,54 @@
 [
   {
     "sizes": {
-      "Battle": 384,
-      "Side": 184,
-      "Pokemon": 24,
+      "Battle": 472,
+      "Teams": 216,
+      "Team": 108,
+      "Set": 18,
+      "State": 256,
+      "Side": 88,
+      "Pokemon": 8,
       "ActivePokemon": 32,
+      "Desync": 32,
       "Actions": 16,
       "Durations": 8,
       "Summaries": 12
     },
     "offsets": {
       "Battle": {
-        "sides": 0,
-        "turn": 368,
-        "last_damage": 370,
-        "last_moves": 372,
-        "rng": 374
+        "teams": 0,
+        "state": 216
       },
-      "Side": {
-        "pokemon": 0,
-        "active": 144,
-        "order": 176,
-        "last_selected_move": 182,
-        "last_used_move": 183
+      "Teams": {
+        "p1": 0,
+        "p2": 108
       },
-      "Pokemon": {
+      "Set": {
         "stats": 0,
         "moves": 10,
-        "hp": 18,
-        "status": 20,
-        "species": 21,
-        "types": 22,
-        "level": 23
+        "species": 14,
+        "types": 15,
+        "level": 16
+      },
+      "State": {
+        "sides": 0,
+        "turn": 176,
+        "last_damage": 178,
+        "last_moves": 180,
+        "rng": 182,
+        "desyncs": 192
+      },
+      "Side": {
+        "active": 0,
+        "pokemon": 32,
+        "order": 80,
+        "last_selected_move": 86,
+        "last_used_move": 87
+      },
+      "Pokemon": {
+        "hp": 0,
+        "pp": 2,
+        "status": 6
       },
       "ActivePokemon": {
         "stats": 0,
@@ -41,6 +58,11 @@
         "disabled": 15,
         "volatiles": 16,
         "moves": 24
+      },
+      "Desync": {
+        "active_pp": 0,
+        "party_pp": 4,
+        "charge": 28
       },
       "Stats": {
         "hp": 0,

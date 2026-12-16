@@ -50,18 +50,22 @@ pub fn build(b: *std.Build) !void {
     options.addOption(?bool, "calc", calc);
     options.addOption(?bool, "desyncs", desyncs);
 
+    var mod = showdown;
     if (extra) |opts| {
         for (opts) |opt| {
             if (std.mem.indexOfScalar(u8, opt, '=')) |i| {
-                options.addOption(?bool, opt[0..i], if (std.mem.eql(u8, opt[i + 1 ..], "true"))
+                const val = if (std.mem.eql(u8, opt[i + 1 ..], "true"))
                     true
                 else if (std.mem.eql(u8, opt[i + 1 ..], "false"))
                     false
                 else {
                     std.log.err("Invalid option: {s}\n", .{opt});
                     return error.InvalidOption;
-                });
+                };
+                if (std.mem.eql(u8, opt[0..i], "mod")) mod = val;
+                options.addOption(?bool, opt[0..i], val);
             } else {
+                if (std.mem.eql(u8, opt, "mod")) mod = true;
                 options.addOption(?bool, opt, true);
             }
         }
@@ -179,6 +183,12 @@ pub fn build(b: *std.Build) !void {
         const header = b.addInstallFileWithDir(path, .header, "pkmn.h");
         b.getInstallStep().dependOn(&header.step);
 
+        const cflags = if (showdown)
+            " -DPKMN_SHOWDOWN"
+        else if (!(desyncs orelse !mod))
+            " -DPKMN_DESYNCS=0"
+        else
+            "";
         const content = b.fmt(
             \\prefix=${{pcfiledir}}/../..
             \\includedir=${{prefix}}/include
@@ -188,9 +198,9 @@ pub fn build(b: *std.Build) !void {
             \\URL: https://github.com/{1s}
             \\Description: {2s}
             \\Version: {3s}
-            \\Cflags: -I${{includedir}}
+            \\Cflags: -I${{includedir}}{4s}
             \\Libs: -L${{libdir}} -l{0s}
-        , .{ name, repository.next().?, description, version });
+        , .{ name, repository.next().?, description, version, cflags });
 
         const pc = b.fmt("lib{s}.pc", .{name});
         const write_file = b.addWriteFiles();

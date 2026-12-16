@@ -41,5 +41,5 @@ export const pkmn_gen1_battle_options_chance_durations =
 export const pkmn_gen1_battle_options_calc_summaries =
     c.gen(1).battle_options_calc_summaries;
 
-export const pkmn_gen1_battle_update = c.gen(1).battle_update;
-export const pkmn_gen1_battle_choices = c.gen(1).battle_choices;
+export const pkmn_gen1_update = c.gen(1).update;
+export const pkmn_gen1_choices = c.gen(1).choices;

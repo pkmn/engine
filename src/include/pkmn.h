@@ -53,6 +53,7 @@ typedef struct {
     bool log;
     bool chance;
     bool calc;
+    bool desyncs;
 } pkmn_options;
 /** Compile time options set when libpkmn was built. */
 extern const pkmn_options PKMN_OPTIONS;
@@ -150,8 +151,23 @@ float64_t pkmn_rational_numerator(const pkmn_rational *rational);
 /** Returns the denominator of the rational. */
 float64_t pkmn_rational_denominator(const pkmn_rational *rational);
 
-/** The size in bytes of a Generation I battle. */
-#define PKMN_GEN1_BATTLE_SIZE 384
+/** The size in bytes of Generation I teams (immutable). */
+#define PKMN_GEN1_TEAMS_SIZE 216
+/** The size in bytes of Generation I per-player desync state. */
+#define PKMN_GEN1_DESYNC_SIZE 32
+/**
+ * The size in bytes of a Generation I battle and its mutable state. Defaults to
+ * the maximum size (including cartridge desync state) so one header works with
+ * both libpkmn and libpkmn-showdown; define PKMN_SHOWDOWN or PKMN_DESYNCS=0
+ * when linking against a library built without -Ddesyncs for compact sizes.
+ */
+#if defined(PKMN_SHOWDOWN) || (defined(PKMN_DESYNCS) && !PKMN_DESYNCS)
+#define PKMN_GEN1_STATE_SIZE 192
+#define PKMN_GEN1_BATTLE_SIZE 408
+#else
+#define PKMN_GEN1_STATE_SIZE 256
+#define PKMN_GEN1_BATTLE_SIZE 472
+#endif
 /** The size in bytes of Generation I battle options. */
 #define PKMN_GEN1_BATTLE_OPTIONS_SIZE 128
 /** The size in bytes of Generation I chance actions. */
@@ -184,8 +200,15 @@ extern const size_t PKMN_GEN1_MAX_LOGS;
  */
 extern const size_t PKMN_GEN1_LOGS_SIZE;
 
+/** Generation I Pokémon Teams (immutable; see src/lib/gen1/README.md#layout for details). */
+PKMN_OPAQUE(PKMN_GEN1_TEAMS_SIZE, 2) pkmn_gen1_teams;
+/** Generation I Pokémon Battle state (mutable; see src/lib/gen1/README.md#layout for details). */
+PKMN_OPAQUE(PKMN_GEN1_STATE_SIZE, 8) pkmn_gen1_state;
 /** Generation I Pokémon Battle (see src/lib/gen1/README.md#layout for details). */
-PKMN_OPAQUE(PKMN_GEN1_BATTLE_SIZE, 8) pkmn_gen1_battle;
+typedef struct {
+  pkmn_gen1_teams teams;
+  pkmn_gen1_state state;
+} pkmn_gen1_battle;
 /** Generation I Pokémon Battle options (fully opaque - uses getters to access). */
 PKMN_OPAQUE(PKMN_GEN1_BATTLE_OPTIONS_SIZE, 8) pkmn_gen1_battle_options;
 /** Generation I Pokémon chance actions (see src/lib/gen1/README.md#layout for details). */
@@ -266,12 +289,13 @@ pkmn_gen1_calc_summaries* pkmn_gen1_battle_options_calc_summaries(
 
 /**
  * Returns the result of applying Player 1's choice c1 and Player 2's choice c2
- * to the Generation I battle. If the options argument is not NULL and the
- * relevant additional features are enabled it will be used to track additional
- * information about what happened during the update.
+ * to the Generation I battle state given the immutable teams. If the options
+ * argument is not NULL and the relevant additional features are enabled it will
+ * be used to track additional information about what happened during the update.
  */
-pkmn_result pkmn_gen1_battle_update(
-  pkmn_gen1_battle *battle,
+pkmn_result pkmn_gen1_update(
+  pkmn_gen1_state *state,
+  const pkmn_gen1_teams *teams,
   pkmn_choice c1,
   pkmn_choice c2,
   pkmn_gen1_battle_options *options);
@@ -283,14 +307,15 @@ pkmn_result pkmn_gen1_battle_update(
  * speculatively and contain garbage data.
  *
  * This function may return 0 due to how the Transform + Mirror Move/Metronome
- * PP error interacts with Disable, in which case there are no possible choices
- * for the player to make (i.e. on the cartridge a soft-lock occurs).
+ * PP error or PP Up + Disable interacts with AnyMoveToSelect, in which case
+ * there are no possible choices for the player to make (i.e. on the cartridge a
+ * soft-lock occurs).
  *
  * This function will always return a number of choices > 0 if
  * PKMN_OPTIONS.showdown is true.
  */
-uint8_t pkmn_gen1_battle_choices(
-  const pkmn_gen1_battle *battle,
+uint8_t pkmn_gen1_choices(
+  const pkmn_gen1_state *state,
   pkmn_player player,
   pkmn_choice_kind request,
   pkmn_choice out[],

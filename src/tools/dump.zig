@@ -97,6 +97,22 @@ pub fn main(init: std.process.Init) !void {
                     );
                     try w.print(
                         "      \"{s}\": {d},\n",
+                        .{ "Teams", @sizeOf(pkmn.gen1.Teams) },
+                    );
+                    try w.print(
+                        "      \"{s}\": {d},\n",
+                        .{ "Team", @sizeOf(pkmn.gen1.Team) },
+                    );
+                    try w.print(
+                        "      \"{s}\": {d},\n",
+                        .{ "Set", @sizeOf(pkmn.gen1.Set) },
+                    );
+                    try w.print(
+                        "      \"{s}\": {d},\n",
+                        .{ "State", @sizeOf(pkmn.gen1.State(pkmn.gen1.PRNG)) },
+                    );
+                    try w.print(
+                        "      \"{s}\": {d},\n",
                         .{ "Side", @sizeOf(pkmn.gen1.Side) },
                     );
                     try w.print(
@@ -106,6 +122,10 @@ pub fn main(init: std.process.Init) !void {
                     try w.print(
                         "      \"{s}\": {d},\n",
                         .{ "ActivePokemon", @sizeOf(pkmn.gen1.ActivePokemon) },
+                    );
+                    try w.print(
+                        "      \"{s}\": {d},\n",
+                        .{ "Desync", @sizeOf(pkmn.gen1.Desync) },
                     );
                     try w.print(
                         "      \"{s}\": {d},\n",
@@ -125,11 +145,19 @@ pub fn main(init: std.process.Init) !void {
                 {
                     try print(w, "Battle", pkmn.gen1.Battle(pkmn.gen1.PRNG), false);
                     try w.writeAll(",\n");
+                    try print(w, "Teams", pkmn.gen1.Teams, false);
+                    try w.writeAll(",\n");
+                    try print(w, "Set", pkmn.gen1.Set, false);
+                    try w.writeAll(",\n");
+                    try print(w, "State", pkmn.gen1.State(pkmn.gen1.PRNG), false);
+                    try w.writeAll(",\n");
                     try print(w, "Side", pkmn.gen1.Side, false);
                     try w.writeAll(",\n");
                     try print(w, "Pokemon", pkmn.gen1.Pokemon, false);
                     try w.writeAll(",\n");
                     try print(w, "ActivePokemon", pkmn.gen1.ActivePokemon, false);
+                    try w.writeAll(",\n");
+                    try print(w, "Desync", pkmn.gen1.Desync, false);
                     try w.writeAll(",\n");
                     try print(w, "Stats", pkmn.gen1.Stats(u16), false);
                     try w.writeAll(",\n");

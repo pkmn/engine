@@ -12,12 +12,13 @@ pub fn gen(comptime num: comptime_int) type {
         pub const LOGS_SIZE = size(g.LOGS_SIZE);
 
         pub fn update(
-            battle: *g.Battle(g.PRNG),
+            state: *g.State(g.PRNG),
+            teams: *const g.Teams,
             c1: pkmn.Choice,
             c2: pkmn.Choice,
             options_: ?[*]u8,
         ) callconv(.c) pkmn.Result {
-            if (!pkmn.options.log) return battle.update(c1, c2, &g.NULL) catch unreachable;
+            if (!pkmn.options.log) return state.update(teams, c1, c2, &g.NULL) catch unreachable;
             return (if (options_) |o| result: {
                 const buf = @as([*]u8, @ptrCast(o))[0..g.LOGS_SIZE];
                 var writer: pkmn.protocol.Writer = .{ .buffer = buf };
@@ -27,12 +28,12 @@ pub fn gen(comptime num: comptime_int) type {
                     g.chance.NULL,
                     g.calc.NULL,
                 );
-                break :result battle.update(c1, c2, &opts);
-            } else battle.update(c1, c2, &g.NULL)) catch unreachable;
+                break :result state.update(teams, c1, c2, &opts);
+            } else state.update(teams, c1, c2, &g.NULL)) catch unreachable;
         }
 
         pub fn choices(
-            battle: *g.Battle(g.PRNG),
+            state: *const g.State(g.PRNG),
             player: u8,
             request: u8,
             buf: [*]u8,
@@ -41,7 +42,7 @@ pub fn gen(comptime num: comptime_int) type {
             assert(request < @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
 
             const n = CHOICES_SIZE;
-            return battle.choices(
+            return state.choices(
                 @fromBackingInt(@intCast(player)),
                 @fromBackingInt(@intCast(request)),
                 @ptrCast(buf[0..n]),

@@ -10,11 +10,13 @@ pub const OPTIONS: extern struct {
     log: bool,
     chance: bool,
     calc: bool,
+    desyncs: bool,
 } = .{
     .showdown = pkmn.options.showdown,
     .log = pkmn.options.log,
     .chance = pkmn.options.chance,
     .calc = pkmn.options.calc,
+    .desyncs = pkmn.options.desyncs,
 };
 
 pub const MAX_CHOICES = pkmn.MAX_CHOICES;
@@ -175,20 +177,33 @@ pub fn gen(comptime num: comptime_int) type {
             return &options.calc.summaries;
         }
 
-        pub fn battle_update(
-            battle: *g.Battle(g.PRNG),
+        comptime {
+            if (num == 1) {
+                assert(@sizeOf(g.Teams) == 216);
+                assert(@alignOf(g.Teams) <= 2);
+                assert(@sizeOf(g.Desync) == 32);
+                assert(@sizeOf(g.State(g.PRNG)) == if (pkmn.options.desyncs) 256 else 192);
+                assert(@alignOf(g.State(g.PRNG)) <= 8);
+                assert(@sizeOf(g.Battle(g.PRNG)) == if (pkmn.options.desyncs) 472 else 408);
+                assert(@alignOf(g.Battle(g.PRNG)) <= 8);
+            }
+        }
+
+        pub fn update(
+            state: *g.State(g.PRNG),
+            teams: *const g.Teams,
             c1: pkmn.Choice,
             c2: pkmn.Choice,
             opts: ?*battle_options,
         ) callconv(.c) pkmn.Result {
             if ((pkmn.options.log or pkmn.options.chance or pkmn.options.calc) and opts != null) {
-                return battle.update(c1, c2, opts.?) catch return @fromBackingInt(ERROR);
+                return state.update(teams, c1, c2, opts.?) catch return @fromBackingInt(ERROR);
             }
-            return battle.update(c1, c2, &g.NULL) catch unreachable;
+            return state.update(teams, c1, c2, &g.NULL) catch unreachable;
         }
 
-        pub fn battle_choices(
-            battle: *const g.Battle(g.PRNG),
+        pub fn choices(
+            state: *const g.State(g.PRNG),
             player: u8,
             request: u8,
             out: [*]u8,
@@ -198,7 +213,7 @@ pub fn gen(comptime num: comptime_int) type {
             assert(request < @typeInfo(pkmn.Choice.Type).@"enum".field_names.len);
 
             assert(!pkmn.options.showdown or n > 0);
-            return battle.choices(
+            return state.choices(
                 @fromBackingInt(@intCast(player)),
                 @fromBackingInt(@intCast(request)),
                 @ptrCast(out[0..n]),
