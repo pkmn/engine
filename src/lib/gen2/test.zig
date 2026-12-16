@@ -83,8 +83,8 @@ test "start (first fainted)" {
     );
     defer t.deinit();
 
-    try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2) });
-    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2) });
+    try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+    try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
     try t.log.expected.turn(.{1});
 
     try expectEqual(Result.Default, try t.battle.actual.update(.{}, .{}, &t.options));
@@ -134,7 +134,7 @@ test "switching (order)" {
         &@as([6]Pokemon, @splat(.{ .species = .Abra, .moves = &.{.Teleport} })),
         &@as([6]Pokemon, @splat(.{ .species = .Gastly, .moves = &.{.Lick} })),
     );
-    battle.turn = 1;
+    battle.state.turn = 1;
     const p1 = battle.side(.P1);
     const p2 = battle.side(.P2);
 
@@ -158,8 +158,8 @@ test "switching (order)" {
     const expected: FixedLog = .{ .writer = &expected_writer };
     const actual: FixedLog = .{ .writer = &actual_writer };
 
-    try expected.switched(.{ P1.ident(3), &p1.pokemon[2] });
-    try expected.switched(.{ P2.ident(2), &p2.pokemon[1] });
+    try expected.switched(.{ P1.ident(3), &p1.pokemon[2], &battle.team(.P1).sets[2] });
+    try expected.switched(.{ P2.ident(2), &p2.pokemon[1], &battle.team(.P2).sets[1] });
     try expected.turn(.{7});
 
     var options = pkmn.battle.options(actual, chance.NULL, calc.NULL);
@@ -169,8 +169,8 @@ test "switching (order)" {
 }
 
 fn expectOrder(p1: anytype, o1: []const u8, p2: anytype, o2: []const u8) !void {
-    for (o1, 0..) |o, i| try expectEqual(o, p1.pokemon[i].position);
-    for (o2, 0..) |o, i| try expectEqual(o, p2.pokemon[i].position);
+    try expectEqualSlices(u8, o1, &p1.order);
+    try expectEqualSlices(u8, o2, &p2.order);
 }
 
 test "switching (reset)" {
@@ -1399,7 +1399,7 @@ fn Test(comptime rolls: anytype) type {
         const Self = @This();
 
         battle: struct {
-            expected: data.Battle(rng.FixedRNG(2, rolls.len)),
+            expected: [2]data.Side,
             actual: data.Battle(rng.FixedRNG(2, rolls.len)),
         },
         writer: struct {
@@ -1426,15 +1426,15 @@ fn Test(comptime rolls: anytype) type {
         pub fn init(pokemon1: []const Pokemon, pokemon2: []const Pokemon) *Self {
             var t = std.testing.allocator.create(Self) catch unreachable;
 
-            t.battle.expected = Battle.fixed(rolls, pokemon1, pokemon2);
-            t.battle.actual = t.battle.expected;
+            t.battle.actual = Battle.fixed(rolls, pokemon1, pokemon2);
+            t.battle.expected = t.battle.actual.state.sides;
             t.writer.expected = .init(std.testing.allocator);
             t.writer.actual = .init(std.testing.allocator);
             t.log.expected = .{ .writer = &t.writer.expected.writer };
             t.log.actual = .{ .writer = &t.writer.actual.writer };
 
-            t.expected.p1 = t.battle.expected.side(.P1);
-            t.expected.p2 = t.battle.expected.side(.P2);
+            t.expected.p1 = &t.battle.expected[0];
+            t.expected.p2 = &t.battle.expected[1];
             t.actual.p1 = t.battle.actual.side(.P1);
             t.actual.p2 = t.battle.actual.side(.P2);
 
@@ -1450,6 +1450,16 @@ fn Test(comptime rolls: anytype) type {
             std.testing.allocator.destroy(self);
         }
 
+        // Teams are immutable, so looking up sets through `expected`'s un-reordered side is safe
+        // for `expected` log entries (which always use original 1-based ident slots). Use
+        // `battle.actual.team(player).get(actual.p1, slot)` for post-switch `actual` slots.
+        pub fn set(self: *const Self, player: Player, slot: u8) *const data.Set {
+            return self.battle.actual.team(player).get(
+                &self.battle.expected[@backingInt(player)],
+                slot,
+            );
+        }
+
         pub fn start(self: *Self) !void {
             var expected_buf: [24]u8 = undefined;
             var actual_buf: [24]u8 = undefined;
@@ -1460,8 +1470,8 @@ fn Test(comptime rolls: anytype) type {
             const expected: FixedLog = .{ .writer = &expected_writer };
             const actual: FixedLog = .{ .writer = &actual_writer };
 
-            try expected.switched(.{ P1.ident(1), self.actual.p1.get(1) });
-            try expected.switched(.{ P2.ident(1), self.actual.p2.get(1) });
+            try expected.switched(.{ P1.ident(1), self.actual.p1.get(1), self.set(.P1, 1) });
+            try expected.switched(.{ P2.ident(1), self.actual.p2.get(1), self.set(.P2, 1) });
             try expected.turn(.{1});
 
             var options =
@@ -1474,7 +1484,7 @@ fn Test(comptime rolls: anytype) type {
         }
 
         pub fn update(self: *Self, c1: Choice, c2: Choice) !Result {
-            if (self.battle.actual.turn == 0) try self.start();
+            if (self.battle.actual.state.turn == 0) try self.start();
 
             self.options.chance.reset();
             const result = self.battle.actual.update(c1, c2, &self.options);
@@ -1496,7 +1506,7 @@ fn Test(comptime rolls: anytype) type {
 
         pub fn verify(self: *Self) !void {
             try self.validate();
-            try expect(self.battle.actual.rng.exhausted());
+            try expect(self.battle.actual.state.rng.exhausted());
         }
 
         fn validate(self: *Self) !void {
