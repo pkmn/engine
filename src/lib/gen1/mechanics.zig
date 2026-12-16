@@ -232,8 +232,16 @@ fn selectMove(state: anytype, player: Player, choice: Choice, foe_choice: Choice
         // MirrorMove; desync occurs in beforeMove (disabled) or executeMove (GetCurrentMove)
         // unless stopped first by confusion self-hit or full paralysis
         if (foe_choice.type == .Switch) {
-            const last = side.active.move(state.lastMove(player).index);
-            if (last.id == .Metronome) side.last_selected_move = last.id;
+            const last_move = state.lastMove(player);
+            const last = side.active.move(last_move.index);
+            if (last.id == .Metronome) {
+                // MainInBattleLoop overwrites wPlayerSelectedMove with METRONOME without calling
+                // GetCurrentMove, leaving wPlayerMovePower/Type intact (e.g. Wrap/Bind = Normal)
+                if (pkmn.options.desyncs and selectedMoveCounterable(side, last_move)) {
+                    last_move.overwritten = true;
+                }
+                side.last_selected_move = last.id;
+            }
         }
         return result;
     }

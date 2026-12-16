@@ -9868,6 +9868,62 @@ test "Counter glitches" {
 
         try t.verify();
     }
+    // Metronome -> Wrap + foe switch resets wPlayerSelectedMove to METRONOME without calling
+    // GetCurrentMove, preserving Wrap's counterable wPlayerMovePower/Type across full paralysis
+    if (desyncs) {
+        const wrap = comptime metronome(.Wrap);
+        var t = Test(.{
+            // zig fmt: off
+            PAR_CAN, wrap, 1, ~CRIT, MIN_DMG, HIT,
+            PAR_CANT,
+            HIT,
+            ~CRIT, HIT,
+        // zig fmt: on
+        }).init(
+            &.{
+                .{
+                    .species = .Haunter,
+                    .status = Status.init(.PAR),
+                    .moves = &.{.Metronome},
+                },
+                .{ .species = .Wartortle, .moves = &.{.Splash} },
+            },
+            &.{
+                .{ .species = .Alakazam, .moves = &.{.Splash} },
+                .{ .species = .Dragonair, .moves = &.{ .DragonRage, .Counter } },
+            },
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1), Move.Metronome });
+        t.expected.p2.get(1).hp -= 12;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
+        try t.log.expected.cant(.{ P1.ident(1), .Paralysis });
+        try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(forced, swtch(2)));
+
+        try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
+        try t.log.expected.move(.{ P2.ident(2), Move.DragonRage, P1.ident(2) });
+        t.expected.p1.get(2).hp -= 40;
+        try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+        try t.log.expected.turn(.{4});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(1)));
+
+        try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1) });
+        try t.log.expected.move(.{ P2.ident(2), Move.Counter, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 80;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.turn(.{5});
+        try expectEqual(Result.Default, try t.update(swtch(2), move(2)));
+        try t.verify();
+    }
 }
 
 test "Freeze top move selection glitch" {
