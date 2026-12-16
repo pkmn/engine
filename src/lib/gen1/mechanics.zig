@@ -7,6 +7,7 @@ const pkmn = @import("../pkmn.zig");
 const protocol = @import("../common/protocol.zig");
 const rng = @import("../common/rng.zig");
 const std = @import("std");
+const util = @import("../common/util.zig");
 
 const assert = std.debug.assert;
 const Boost = protocol.Boost;
@@ -21,12 +22,16 @@ const ID = common.ID;
 const Move = data.Move;
 const MoveSlot = data.MoveSlot;
 const Player = common.Player;
+const PointerType = util.PointerType;
 const Result = common.Result;
+const Set = data.Set;
 const showdown = pkmn.options.showdown;
 const Side = data.Side;
 const Species = data.Species;
 const Stats = data.Stats;
 const Status = data.Status;
+const Team = data.Team;
+const Teams = data.Teams;
 const Type = data.Type;
 
 // Fixed-point Q16 ceil multipliers for Gen 1's stage ratios; exact for values in 0..=1020.
@@ -68,40 +73,46 @@ const GLITCH_MOVE: Move.Data = .{
     .target = .Other,
 };
 
-pub fn update(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result {
-    assert(c1.type != .Pass or c2.type != .Pass or battle.turn == 0);
-    if (battle.turn == 0) return start(battle, options);
+pub fn update(
+    state: anytype,
+    teams: *const Teams,
+    c1: Choice,
+    c2: Choice,
+    options: anytype,
+) !Result {
+    assert(c1.type != .Pass or c2.type != .Pass or state.turn == 0);
+    if (state.turn == 0) return start(state, teams, options);
 
-    var p1 = battle.side(.P1);
-    var p2 = battle.side(.P2);
-    if (p1.stored().hp == 0 or p2.stored().hp == 0) return replace(battle, c1, c2, options);
+    var p1 = state.side(.P1);
+    var p2 = state.side(.P2);
+    if (p1.stored().hp == 0 or p2.stored().hp == 0) return replace(state, teams, c1, c2, options);
 
-    const s1 = selectMove(battle, .P1, c1, c2);
-    const s2 = selectMove(battle, .P2, c2, c1);
+    const s1 = selectMove(state, .P1, c1, c2);
+    const s2 = selectMove(state, .P2, c2, c1);
 
     // On cartridge, SwitchPlayerMon / SwitchEnemyMon run during move selection before turn order;
     // Pokémon Showdown defers voluntary switches to doTurn
     if (!showdown) {
-        if (c1.type == .Switch) try switchIn(battle, .P1, c1.data, false, options);
-        if (c2.type == .Switch) try switchIn(battle, .P2, c2.data, false, options);
+        if (c1.type == .Switch) try switchIn(state, teams, .P1, c1.data, false, options);
+        if (c2.type == .Switch) try switchIn(state, teams, .P2, c2.data, false, options);
     }
 
-    const first = (try turnOrder(battle, c1, c2, options)) orelse return .Error;
+    const first = (try turnOrder(state, c1, c2, options)) orelse return .Error;
     if (first == .P1) {
-        if (try doTurn(battle, .P1, c1, s1, .P2, c2, s2, options)) |r| return r;
+        if (try doTurn(state, teams, .P1, c1, s1, .P2, c2, s2, options)) |r| return r;
     } else {
-        if (try doTurn(battle, .P2, c2, s2, .P1, c1, s1, options)) |r| return r;
+        if (try doTurn(state, teams, .P2, c2, s2, .P1, c1, s1, options)) |r| return r;
     }
 
     if (p1.active.volatiles.attacks == 0) p1.active.volatiles.Binding = false;
     if (p2.active.volatiles.attacks == 0) p2.active.volatiles.Binding = false;
 
-    return endTurn(battle, options);
+    return endTurn(state, teams, options);
 }
 
-fn start(battle: anytype, options: anytype) !Result {
-    const p1 = battle.side(.P1);
-    const p2 = battle.side(.P2);
+fn start(state: anytype, teams: *const Teams, options: anytype) !Result {
+    const p1 = state.side(.P1);
+    const p2 = state.side(.P2);
 
     const p1_slot = findFirstAlive(p1);
     assert(!showdown or p1_slot == 1);
@@ -111,29 +122,35 @@ fn start(battle: anytype, options: anytype) !Result {
     assert(!showdown or p2_slot == 1);
     if (p2_slot == 0) return .Win;
 
-    try switchIn(battle, .P1, p1_slot, true, options);
-    try switchIn(battle, .P2, p2_slot, true, options);
+    try switchIn(state, teams, .P1, p1_slot, true, options);
+    try switchIn(state, teams, .P2, p2_slot, true, options);
 
-    return endTurn(battle, options);
+    return endTurn(state, teams, options);
 }
 
-fn replace(battle: anytype, c1: Choice, c2: Choice, options: anytype) !Result {
-    const r1 = battle.side(.P1).stored().hp == 0;
-    const r2 = battle.side(.P2).stored().hp == 0;
+fn replace(
+    state: anytype,
+    teams: *const Teams,
+    c1: Choice,
+    c2: Choice,
+    options: anytype,
+) !Result {
+    const r1 = state.side(.P1).stored().hp == 0;
+    const r2 = state.side(.P2).stored().hp == 0;
     assert(r1 or r2);
     assert(if (r1) c1.type == .Switch else c1.type == .Pass);
     assert(if (r2) c2.type == .Switch else c2.type == .Pass);
 
     // Pokémon Showdown orders double faint replacements by Speed (rolling a speed tie if equal)
-    if (showdown and r1 and r2 and try speedOrder(battle, options) == .P2) {
-        try switchIn(battle, .P2, c2.data, false, options);
-        try switchIn(battle, .P1, c1.data, false, options);
+    if (showdown and r1 and r2 and try speedOrder(state, options) == .P2) {
+        try switchIn(state, teams, .P2, c2.data, false, options);
+        try switchIn(state, teams, .P1, c1.data, false, options);
     } else {
-        if (r1) try switchIn(battle, .P1, c1.data, false, options);
-        if (r2) try switchIn(battle, .P2, c2.data, false, options);
+        if (r1) try switchIn(state, teams, .P1, c1.data, false, options);
+        if (r2) try switchIn(state, teams, .P2, c2.data, false, options);
     }
 
-    return endTurn(battle, options);
+    return endTurn(state, teams, options);
 }
 
 fn findFirstAlive(side: *const Side) u8 {
@@ -143,11 +160,11 @@ fn findFirstAlive(side: *const Side) u8 {
 
 const SelectMove = enum { ok, skip, desync };
 
-fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choice) SelectMove {
+fn selectMove(state: anytype, player: Player, choice: Choice, foe_choice: Choice) SelectMove {
     if (pkmn.options.calc and choice.type == .Pass) return .ok;
     assert(choice.type != .Pass);
 
-    var side = battle.side(player);
+    var side = state.side(player);
     var volatiles = &side.active.volatiles;
     const stored = side.stored();
 
@@ -162,14 +179,14 @@ fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choic
         // other. Defer desync until .FlinchedCheck (or turn end if not erased by faint/new flinch).
         if (!pkmn.options.mod and volatiles.Flinch) {
             @branchHint(.unlikely);
-            const foe_volatiles = &battle.foe(player).active.volatiles;
+            const foe_volatiles = &state.foe(player).active.volatiles;
             if (!foe_volatiles.Recharging and !foe_volatiles.Rage) {
                 volatiles.Flinch = false;
                 result = .desync;
             }
         }
-        if (showdown and battle.foe(player).active.volatiles.Binding) result = .skip;
-        setPerceived(battle, player);
+        if (showdown and state.foe(player).active.volatiles.Binding) result = .skip;
+        setPerceived(state, player);
         return result;
     }
     var result: SelectMove = .ok;
@@ -177,14 +194,14 @@ fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choic
     if (!showdown) {
         if (!pkmn.options.mod and volatiles.Flinch) {
             @branchHint(.unlikely);
-            const foe_volatiles = &battle.foe(player).active.volatiles;
+            const foe_volatiles = &state.foe(player).active.volatiles;
             if (foe_volatiles.Recharging or foe_volatiles.Rage) result = .desync;
         }
         volatiles.Flinch = false;
     }
     if (volatiles.Thrashing or volatiles.Charging) {
-        if (showdown and battle.foe(player).active.volatiles.Binding) result = .skip;
-        setPerceived(battle, player);
+        if (showdown and state.foe(player).active.volatiles.Binding) result = .skip;
+        setPerceived(state, player);
         return result;
     }
 
@@ -194,30 +211,30 @@ fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choic
     // pre-move select
     if (Status.is(stored.status, .FRZ) or Status.is(stored.status, .SLP) or volatiles.Bide) {
         assert(choice.data == @intFromBool(showdown));
-        if (showdown and volatiles.Bide and battle.foe(player).active.volatiles.Binding) {
+        if (showdown and volatiles.Bide and state.foe(player).active.volatiles.Binding) {
             result = .skip;
         }
-        setPerceived(battle, player);
+        setPerceived(state, player);
         return result;
     }
     if (volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
-        setPerceived(battle, player);
+        setPerceived(state, player);
         // GLITCH: MainInBattleLoop checks only METRONOME (missing MIRROR_MOVE), leaving
         // wPlayerSelectedMove as the trapping move while wEnemySelectedMove (perceived) becomes
         // MirrorMove; desync occurs in beforeMove (disabled) or executeMove (GetCurrentMove)
         // unless stopped first by confusion self-hit or full paralysis
         if (foe_choice.type == .Switch) {
-            const last = side.active.move(battle.lastMove(player).index);
+            const last = side.active.move(state.lastMove(player).index);
             if (last.id == .Metronome) side.last_selected_move = last.id;
         }
         return result;
     }
 
-    if (battle.foe(player).active.volatiles.Binding) {
+    if (state.foe(player).active.volatiles.Binding) {
         assert(choice.data == @intFromBool(showdown));
         // executeMove returns early on SKIP_TURN before beforeMove checks skip_turn
-        setSkipTurn(battle, player);
+        setSkipTurn(state, player);
         return result;
     }
 
@@ -232,30 +249,30 @@ fn selectMove(battle: anytype, player: Player, choice: Choice, foe_choice: Choic
         };
         assert(struggle);
     }
-    saveMove(battle, player, choice);
+    saveMove(state, player, choice);
 
     return result;
 }
 
-fn setSelectedMove(battle: anytype, player: Player, id: Move) void {
-    battle.side(player).last_selected_move = id;
-    const last = battle.lastMove(player);
+fn setSelectedMove(state: anytype, player: Player, id: Move) void {
+    state.side(player).last_selected_move = id;
+    const last = state.lastMove(player);
     last.counter = id == .Counter;
     if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
 }
 
-fn setSkipTurn(battle: anytype, player: Player) void {
-    const side = battle.side(player);
-    const last = battle.lastMove(player);
+fn setSkipTurn(state: anytype, player: Player) void {
+    const side = state.side(player);
+    const last = state.lastMove(player);
     // Setting CANNOT_MOVE does not touch wPlayerMovePower/wPlayerMoveType; snapshot whether the
     // existing buffer was counterable before clobbering last_selected_move (Counter desync only)
     if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = true;
-    setSelectedMove(battle, player, .SKIP_TURN);
+    setSelectedMove(state, player, .SKIP_TURN);
 }
 
-fn setPerceived(battle: anytype, player: Player) void {
-    const side = battle.side(player);
-    const last = battle.lastMove(player);
+fn setPerceived(state: anytype, player: Player) void {
+    const side = state.side(player);
+    const last = state.lastMove(player);
     // LinkBattleExchangeData sends STRUGGLE / NO_ACTION when wPlayerSelectedMove matches them,
     // and otherwise sends wPlayerMoveListIndex so the opponent loads wEnemyMonMoves[index - 1].
     if (side.last_selected_move == .Struggle or side.last_selected_move == .SKIP_TURN) {
@@ -269,30 +286,38 @@ fn setPerceived(battle: anytype, player: Player) void {
     if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
 }
 
-fn saveMove(battle: anytype, player: Player, choice: Choice) void {
-    const side = battle.side(player);
+fn saveMove(state: anytype, player: Player, choice: Choice) void {
+    const side = state.side(player);
 
     assert(choice.type == .Move);
     if (choice.data == 0) {
-        setSelectedMove(battle, player, .Struggle);
+        setSelectedMove(state, player, .Struggle);
     } else {
         assert(side.active.volatiles.disable_move != choice.data);
         const move = side.active.move(choice.data);
         // You cannot *select* a move with 0 PP, though a 0 PP move can be used automatically
         assert(move.pp != 0);
 
-        setSelectedMove(battle, player, move.id);
-        battle.lastMove(player).index = @intCast(choice.data);
+        setSelectedMove(state, player, move.id);
+        state.lastMove(player).index = @intCast(choice.data);
     }
     // MoveSelectionMenu calls GetCurrentMove on the player's device, reloading wPlayerMove*
-    if (!showdown) battle.lastMove(player).overwritten = false;
+    if (!showdown) state.lastMove(player).overwritten = false;
 }
 
-fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: anytype) !void {
-    var side = battle.side(player);
-    var foe = battle.foe(player);
+fn switchIn(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    slot: u8,
+    initial: bool,
+    options: anytype,
+) !void {
+    var side = state.side(player);
+    var foe = state.foe(player);
     var active = &side.active;
     const incoming = side.get(slot);
+    const set = teams.get(player).get(side, slot);
 
     assert(incoming.hp != 0);
     assert(slot != 1 or initial);
@@ -305,25 +330,27 @@ fn switchIn(battle: anytype, player: Player, slot: u8, initial: bool, options: a
     side.order[0] = side.order[slot - 1];
     side.order[slot - 1] = out;
 
-    battle.lastMove(player).index = 1;
+    state.lastMove(player).index = 1;
 
     side.last_used_move = .None;
     foe.last_used_move = .None;
 
-    active.stats = incoming.stats;
-    active.species = incoming.species;
-    active.types = incoming.types;
+    active.stats = set.stats;
+    active.species = set.species;
+    active.types = set.types;
     active.boosts = .{};
     active.disabled = .None;
     active.volatiles = .{};
-    active.moves = incoming.moves;
+    for (&active.moves, set.moves, incoming.pp) |*m, id, pp| {
+        m.* = .{ .id = id, .pp = pp };
+    }
 
     statusModify(incoming.status, &active.stats);
     options.chance.switched(player, slot);
 
     foe.active.volatiles.Binding = false;
 
-    try options.log.switched(.{ battle.active(player), incoming });
+    try options.log.switched(.{ state.active(player), incoming, set });
 }
 
 fn priorityOrder(p1_qa: bool, p1_ctr: bool, p2_qa: bool, p2_ctr: bool) ?Player {
@@ -332,7 +359,7 @@ fn priorityOrder(p1_qa: bool, p1_ctr: bool, p2_qa: bool, p2_ctr: bool) ?Player {
     return null;
 }
 
-fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !?Player {
+fn turnOrder(state: anytype, c1: Choice, c2: Choice, options: anytype) !?Player {
     if (pkmn.options.calc) {
         assert(c1.type != .Pass or c2.type != .Pass);
         if (c1.type == .Pass) return .P2;
@@ -347,26 +374,26 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !?Player
         if ((c1.type == .Switch) != (c2.type == .Switch)) {
             return if (c1.type == .Switch) .P1 else .P2;
         }
-        return try speedOrder(battle, options);
+        return try speedOrder(state, options);
     }
 
-    const m1 = battle.side(.P1).last_selected_move;
-    const m2 = battle.side(.P2).last_selected_move;
+    const m1 = state.side(.P1).last_selected_move;
+    const m2 = state.side(.P2).last_selected_move;
     if (pkmn.options.mod) {
         return priorityOrder(
             m1 == .QuickAttack,
             m1 == .Counter,
             m2 == .QuickAttack,
             m2 == .Counter,
-        ) orelse try speedOrder(battle, options);
+        ) orelse try speedOrder(state, options);
     }
 
     // On cartridge, MainInBattleLoop compares each device's own wPlayerSelectedMove against its
     // wEnemySelectedMove (which LinkBattleExchangeData / SelectEnemyMove may overwrite from
     // wPlayerMoveListIndex when move selection is skipped). If the two devices disagree on
     // whether to roll BattleRandom for a speed tie or on who moves first, the link battle desyncs.
-    const last1 = battle.lastMove(.P1);
-    const last2 = battle.lastMove(.P2);
+    const last1 = state.lastMove(.P1);
+    const last2 = state.lastMove(.P2);
     const o1 = priorityOrder(
         m1 == .QuickAttack,
         m1 == .Counter,
@@ -379,10 +406,10 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !?Player
         m2 == .QuickAttack,
         m2 == .Counter,
     );
-    if (o1 == o2) return o1 orelse try speedOrder(battle, options);
+    if (o1 == o2) return o1 orelse try speedOrder(state, options);
 
-    const spe1 = battle.side(.P1).active.stats.spe;
-    const spe2 = battle.side(.P2).active.stats.spe;
+    const spe1 = state.side(.P1).active.stats.spe;
+    const spe2 = state.side(.P2).active.stats.spe;
     if (spe1 == spe2) return null;
 
     const faster: Player = if (spe1 > spe2) .P1 else .P2;
@@ -390,15 +417,16 @@ fn turnOrder(battle: anytype, c1: Choice, c2: Choice, options: anytype) !?Player
     return if (first == (o2 orelse faster)) first else null;
 }
 
-fn speedOrder(battle: anytype, options: anytype) !Player {
-    const spe1 = battle.side(.P1).active.stats.spe;
-    const spe2 = battle.side(.P2).active.stats.spe;
-    if (spe1 == spe2) return if (try Rolls.speedTie(battle, options)) .P1 else .P2;
+fn speedOrder(state: anytype, options: anytype) !Player {
+    const spe1 = state.side(.P1).active.stats.spe;
+    const spe2 = state.side(.P2).active.stats.spe;
+    if (spe1 == spe2) return if (try Rolls.speedTie(state, options)) .P1 else .P2;
     return if (spe1 > spe2) .P1 else .P2;
 }
 
 fn doTurn(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     player_choice: Choice,
     player_select: SelectMove,
@@ -408,31 +436,32 @@ fn doTurn(
     options: anytype,
 ) !?Result {
     assert(player_choice.type != .Pass);
-    assert(battle.side(player).stored().hp > 0 and battle.side(foe_player).stored().hp > 0);
+    assert(state.side(player).stored().hp > 0 and state.side(foe_player).stored().hp > 0);
 
     var residual = true;
     if (player_choice.type == .Switch) {
         // Pokémon Showdown defers voluntary switches to doTurn rather than before turnOrder
-        if (showdown) try switchIn(battle, player, player_choice.data, false, options);
+        if (showdown) try switchIn(state, teams, player, player_choice.data, false, options);
     } else {
         // A cartridge multi-hit move breaking Substitute on hit 2+ and KOing on hit 3+ does not
         // saturate higher rolls (a higher roll can break Substitute on hit 1 and leave foe alive)
-        const foe_sub = !showdown and battle.side(foe_player).active.volatiles.Substitute;
+        const foe_sub = !showdown and state.side(foe_player).active.volatiles.Substitute;
         if (try executeMove(
-            battle,
+            state,
+            teams,
             player,
             player_choice,
             player_select,
             &residual,
             options,
         )) |r| return r;
-        if (try checkFaint(battle, foe_player, !foe_sub, options)) |r| return r;
+        if (try checkFaint(state, teams, foe_player, !foe_sub, options)) |r| return r;
     }
-    if (residual) try handleResidual(battle, player, options);
-    if (try checkFaint(battle, player, false, options)) |r| {
+    if (residual) try handleResidual(state, teams, player, options);
+    if (try checkFaint(state, teams, player, false, options)) |r| {
         if (!pkmn.options.mod and r.type == .None and foe_select == .desync) {
             @branchHint(.unlikely);
-            if (!battle.side(foe_player).active.volatiles.Flinch) return .Error;
+            if (!state.side(foe_player).active.volatiles.Flinch) return .Error;
         }
         return r;
     }
@@ -443,30 +472,31 @@ fn doTurn(
     var second_select = foe_select;
     const calc = pkmn.options.calc and foe_choice.type == .Pass;
     if (foe_choice.type == .Switch) {
-        if (showdown) try switchIn(battle, foe_player, foe_choice.data, false, options);
+        if (showdown) try switchIn(state, teams, foe_player, foe_choice.data, false, options);
     } else if (!calc) {
         // A fresh mid-turn Flinch proc from the faster move sets FLINCHED on both devices,
         // resolving any MainInBattleLoop asymmetry before the second Pokémon acts.
         if (!pkmn.options.mod and second_select == .desync) {
             @branchHint(.unlikely);
-            if (battle.side(foe_player).active.volatiles.Flinch) second_select = .ok;
+            if (state.side(foe_player).active.volatiles.Flinch) second_select = .ok;
         }
-        const player_sub = !showdown and battle.side(player).active.volatiles.Substitute;
+        const player_sub = !showdown and state.side(player).active.volatiles.Substitute;
         if (try executeMove(
-            battle,
+            state,
+            teams,
             foe_player,
             foe_choice,
             second_select,
             &residual,
             options,
         )) |r| return r;
-        if (try checkFaint(battle, player, !player_sub, options)) |r| return r;
+        if (try checkFaint(state, teams, player, !player_sub, options)) |r| return r;
     }
-    if (residual) try handleResidual(battle, foe_player, options);
-    if (try checkFaint(battle, foe_player, false, options)) |r| {
+    if (residual) try handleResidual(state, teams, foe_player, options);
+    if (try checkFaint(state, teams, foe_player, false, options)) |r| {
         if (!pkmn.options.mod and r.type == .None and player_select == .desync) {
             @branchHint(.unlikely);
-            if (!battle.side(player).active.volatiles.Flinch) return .Error;
+            if (!state.side(player).active.volatiles.Flinch) return .Error;
         }
         return r;
     }
@@ -477,8 +507,8 @@ fn doTurn(
         (player_select == .desync or second_select == .desync))
     {
         @branchHint(.unlikely);
-        if ((player_select == .desync and !battle.side(player).active.volatiles.Flinch) or
-            (second_select == .desync and !battle.side(foe_player).active.volatiles.Flinch))
+        if ((player_select == .desync and !state.side(player).active.volatiles.Flinch) or
+            (second_select == .desync and !state.side(foe_player).active.volatiles.Flinch))
         {
             return .Error;
         }
@@ -487,15 +517,16 @@ fn doTurn(
     // Flinch is bugged on Pokémon Showdown because it gets implemented with a duration which causes
     // it to get removed in the non-existent "residual" phase instead of during move selection
     if (showdown) {
-        battle.side(.P1).active.volatiles.Flinch = false;
-        battle.side(.P2).active.volatiles.Flinch = false;
+        state.side(.P1).active.volatiles.Flinch = false;
+        state.side(.P2).active.volatiles.Flinch = false;
     }
 
     return null;
 }
 
 fn executeMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     choice: Choice,
     select: SelectMove,
@@ -504,10 +535,10 @@ fn executeMove(
 ) !?Result {
     assert(choice.type == .Move);
 
-    var side = battle.side(player);
+    var side = state.side(player);
     if (side.last_selected_move == .SKIP_TURN) {
-        if (!showdown and battle.foe(player).active.volatiles.Binding) {
-            try options.log.cant(.{ battle.active(player), .Bound });
+        if (!showdown and state.foe(player).active.volatiles.Binding) {
+            try options.log.cant(.{ state.active(player), .Bound });
         }
         return null;
     }
@@ -522,11 +553,11 @@ fn executeMove(
     if (mslot == 0 and side.last_selected_move != .Struggle) {
         // choice.data == 0 only happens with Struggle on Pokémon Showdown
         assert(!showdown);
-        mslot = @intCast(battle.lastMove(player).index);
+        mslot = @intCast(state.lastMove(player).index);
         auto = true;
     } else if (showdown and side.last_selected_move != .Struggle) {
         // Pokémon Showdown tracks the last selected move slot separately from the choice index
-        mslot = @intCast(battle.lastMove(player).index);
+        mslot = @intCast(state.lastMove(player).index);
     }
 
     const perceived = if (!showdown and auto)
@@ -536,7 +567,7 @@ fn executeMove(
 
     var skip_can = false;
     var skip_pp = false;
-    switch (try beforeMove(battle, player, perceived, select, residual, options)) {
+    switch (try beforeMove(state, teams, player, perceived, select, residual, options)) {
         .done => return null,
         .skip_can => skip_can = true,
         .skip_pp => skip_pp = true,
@@ -553,20 +584,21 @@ fn executeMove(
         {
             return .Error;
         }
-        switch (try canMove(battle, player, mslot, auto, skip_pp, .None, residual, options)) {
+        switch (try canMove(state, teams, player, mslot, auto, skip_pp, .None, residual, options)) {
             .done => return null,
             .ok => {},
             .err => return .Error,
         }
     }
 
-    return doMove(battle, player, mslot, auto, residual, options);
+    return doMove(state, teams, player, mslot, auto, residual, options);
 }
 
 const BeforeMove = enum { done, skip_can, skip_pp, ok, err };
 
 fn beforeMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     perceived: Move,
     select: SelectMove,
@@ -574,10 +606,10 @@ fn beforeMove(
     options: anytype,
 ) !BeforeMove {
     var log = options.log;
-    var side = battle.side(player);
-    const foe = battle.foe(player);
+    var side = state.side(player);
+    const foe = state.foe(player);
     const stored = side.stored();
-    const ident = battle.active(player);
+    const ident = state.active(player);
     var volatiles = &side.active.volatiles;
 
     if (Status.is(stored.status, .SLP)) {
@@ -614,29 +646,29 @@ fn beforeMove(
     }
 
     if (volatiles.Confusion) {
-        const result = try handleConfusion(battle, player, options);
+        const result = try handleConfusion(state, teams, player, options);
         if (result != .ok) return result;
     }
     if (!showdown) {
         if (try disabled(side, perceived, ident, options)) |r| return r;
     }
 
-    if (Status.is(stored.status, .PAR) and try Rolls.paralyzed(battle, player, options)) {
+    if (Status.is(stored.status, .PAR) and try Rolls.paralyzed(state, player, options)) {
         clearInterrupted(volatiles, player, options);
         // GLITCH: Invulnerable is not cleared, resulting in permanent Fly/Dig invulnerability
         try log.cant(.{ ident, .Paralysis });
         return .done;
     }
     if (volatiles.Bide) {
-        try handleBide(battle, player, residual, options);
+        try handleBide(state, teams, player, residual, options);
         return .done;
     }
     if (volatiles.Thrashing) {
-        try handleThrashing(battle, player, options);
+        try handleThrashing(state, player, options);
         return .skip_can;
     }
     if (volatiles.Binding) {
-        try handleBinding(battle, player, options);
+        try handleBinding(state, teams, player, options);
         return .done;
     }
 
@@ -687,10 +719,15 @@ fn handleDisable(side: *Side, player: Player, ident: ID, options: anytype) !void
     }
 }
 
-fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMove {
-    const side = battle.side(player);
-    const foe = battle.foe(player);
-    const ident = battle.active(player);
+fn handleConfusion(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    options: anytype,
+) !BeforeMove {
+    const side = state.side(player);
+    const foe = state.foe(player);
+    const ident = state.active(player);
     var volatiles = &side.active.volatiles;
 
     assert(volatiles.confusion > 0);
@@ -719,7 +756,7 @@ fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMov
     }
 
     try options.log.activate(.{ ident, .Confusion });
-    if (!try Rolls.confused(battle, player, options)) return .ok;
+    if (!try Rolls.confused(state, player, options)) return .ok;
 
     assert(!volatiles.MultiHit and !volatiles.Flinch);
     clearInterrupted(volatiles, player, options);
@@ -731,20 +768,20 @@ fn handleConfusion(battle: anytype, player: Player, options: anytype) !BeforeMov
         const def = foe.active.stats.def;
         foe.active.stats.def = side.active.stats.def;
         defer foe.active.stats.def = def;
-        if (!calcDamage(battle, player, player.foe(), null, false, options)) return .err;
+        if (!calcDamage(state, teams, player, player.foe(), null, false, options)) return .err;
     }
 
-    const uncapped = battle.last_damage;
+    const uncapped = state.last_damage;
     // Skipping adjustDamage / randomizeDamage / checkHit
-    _ = try applyDamage(battle, player, player.foe(), .Confusion, options);
+    _ = try applyDamage(state, teams, player, player.foe(), .Confusion, options);
     // Pokémon Showdown thinks that confusion damage is uncapped ¯\_(ツ)_/¯
     if (showdown) {
-        battle.last_damage = uncapped;
+        state.last_damage = uncapped;
     } else {
         // HandleSelfConfusionDamage overwrites MovePower=40, MoveType=NORMAL on both sides without
         // restoring them (which also doubles Rage's BP from 20 to 40 on subsequent Rage turns)
-        battle.lastMove(player).counterable = true;
-        battle.lastMove(player).overwritten = true;
+        state.lastMove(player).counterable = true;
+        state.lastMove(player).overwritten = true;
     }
 
     return .done;
@@ -761,10 +798,16 @@ fn clearInterrupted(volatiles: *data.Volatiles, player: Player, options: anytype
     options.chance.observe(.binding, player, .None);
 }
 
-fn handleBide(battle: anytype, player: Player, residual: *bool, options: anytype) !void {
-    const side = battle.side(player);
-    const foe = battle.foe(player);
-    const ident = battle.active(player);
+fn handleBide(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    residual: *bool,
+    options: anytype,
+) !void {
+    const side = state.side(player);
+    const foe = state.foe(player);
+    const ident = state.active(player);
     var volatiles = &side.active.volatiles;
 
     assert(!volatiles.Thrashing and !volatiles.Rage);
@@ -773,9 +816,9 @@ fn handleBide(battle: anytype, player: Player, residual: *bool, options: anytype
         // Pokémon Showdown doesn't implement Bide potentially overflowing in the event of
         // OHKO-move damage, but we can fake this incorrect behavior by simply saturating the
         // addition because 65535 is sufficient to faint any Pokémon anyway
-        volatiles.state +|= battle.last_damage;
+        volatiles.state +|= state.last_damage;
     } else {
-        volatiles.state +%= battle.last_damage;
+        volatiles.state +%= state.last_damage;
     }
 
     volatiles.attacks = decrement(.attacking, player, options, volatiles.attacks);
@@ -791,40 +834,40 @@ fn handleBide(battle: anytype, player: Player, residual: *bool, options: anytype
 
     // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
     if (!showdown) {
-        battle.lastMove(player).counterable = true;
-        if (!pkmn.options.mod) battle.lastMove(player).overwritten = true;
+        state.lastMove(player).counterable = true;
+        if (!pkmn.options.mod) state.lastMove(player).overwritten = true;
     }
 
-    battle.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
+    state.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
     volatiles.state = 0;
 
-    if (battle.last_damage == 0) {
+    if (state.last_damage == 0) {
         try options.log.fail(.{ ident, .None });
         return;
     }
 
     const sub = showdown and foe.active.volatiles.Substitute;
-    _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-    if (foe.stored().hp > 0 and !sub) try buildRage(battle, player.foe(), options);
+    _ = try applyDamage(state, teams, player.foe(), player.foe(), .None, options);
+    if (foe.stored().hp > 0 and !sub) try buildRage(state, teams, player.foe(), options);
 
     // For reasons passing understanding, Pokémon Showdown still inflicts residual damage to Bide's
     // user even if the above damage has caused the foe to faint. It's simpler to always run
     // residual here regardless of whether the foe fainted and opt-out of the default flow
     if (showdown) {
         residual.* = false;
-        try handleResidual(battle, player, options);
+        try handleResidual(state, teams, player, options);
     }
 }
 
-fn handleThrashing(battle: anytype, player: Player, options: anytype) !void {
-    var side = battle.side(player);
+fn handleThrashing(state: anytype, player: Player, options: anytype) !void {
+    var side = state.side(player);
     var volatiles = &side.active.volatiles;
-    const ident = battle.active(player);
+    const ident = state.active(player);
 
     try options.log.move(.{
         ident,
         side.last_selected_move,
-        battle.active(player.foe()),
+        state.active(player.foe()),
         side.last_selected_move,
     });
 
@@ -836,7 +879,7 @@ fn handleThrashing(battle: anytype, player: Player, options: anytype) !void {
 
         volatiles.Thrashing = false;
         volatiles.Confusion = true;
-        volatiles.confusion = Rolls.confusionDuration(battle, player, options);
+        volatiles.confusion = Rolls.confusionDuration(state, player, options);
 
         // On Pokémon Showdown this could leak information to the opponent that thrashing has ended
         // (the engine's protocol is always from the omniscient perspective and clients can be
@@ -854,35 +897,36 @@ fn handleThrashing(battle: anytype, player: Player, options: anytype) !void {
     if (showdown) side.last_used_move = side.last_selected_move;
 }
 
-fn handleBinding(battle: anytype, player: Player, options: anytype) !void {
-    const side = battle.side(player);
+fn handleBinding(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+    const side = state.side(player);
     var volatiles = &side.active.volatiles;
 
     volatiles.attacks = decrement(.binding, player, options, volatiles.attacks);
     try options.chance.binding(player, if (volatiles.attacks == 0) .ended else .continuing);
 
     try options.log.move(.{
-        battle.active(player),
+        state.active(player),
         side.last_selected_move,
-        battle.active(player.foe()),
+        state.active(player.foe()),
         side.last_selected_move,
     });
-    const sub = showdown and battle.foe(player).active.volatiles.Substitute;
-    if (showdown or battle.last_damage != 0) {
-        _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+    const sub = showdown and state.foe(player).active.volatiles.Substitute;
+    if (showdown or state.last_damage != 0) {
+        _ = try applyDamage(state, teams, player.foe(), player.foe(), .None, options);
     }
     // On cartridge, partial-trapping continuations jump to GetPlayerAnimationType /
     // GetEnemyAnimationType with wMoveMissed cleared and call HandleBuildingRage even when
     // wDamage == 0 (e.g. Wrap vs. Ghost)
-    if (battle.foe(player).stored().hp > 0 and !sub) {
-        try buildRage(battle, player.foe(), options);
+    if (state.foe(player).stored().hp > 0 and !sub) {
+        try buildRage(state, teams, player.foe(), options);
     }
 }
 
 const CanMove = enum { done, ok, err };
 
 fn canMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     mslot: u4,
     auto: bool,
@@ -891,8 +935,8 @@ fn canMove(
     residual: *bool,
     options: anytype,
 ) !CanMove {
-    var side = battle.side(player);
-    const player_ident = battle.active(player);
+    var side = state.side(player);
+    const player_ident = state.active(player);
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
@@ -904,8 +948,8 @@ fn canMove(
         reason = side.last_selected_move;
     } else if (move.effect == .Charge) {
         try options.log.move(.{ player_ident, side.last_selected_move, ID{}, from });
-        setCounterable(battle, player, move, false);
-        try Effects.charge(battle, player, options);
+        setCounterable(state, player, move, false);
+        try Effects.charge(state, player, options);
         return .done;
     }
 
@@ -917,14 +961,14 @@ fn canMove(
     } else {
         decrementPP(side, mslot, auto);
         // Subsequent Rage turns skip GetCurrentMove, preserving overwritten MovePower=40
-        setCounterable(battle, player, move, glitch);
+        setCounterable(state, player, move, glitch);
     }
 
     const target = if (move.target == .Self) player else player.foe();
-    try options.log.move(.{ player_ident, id, battle.active(target), reason });
+    try options.log.move(.{ player_ident, id, state.active(target), reason });
 
     if (move.effect.onBegin()) {
-        if (try onBegin(battle, player, move, mslot, residual, options)) |r| {
+        if (try onBegin(state, teams, player, move, mslot, residual, options)) |r| {
             assert(r.type == .Error);
             return .err;
         }
@@ -932,14 +976,14 @@ fn canMove(
     }
 
     if (move.effect == .Thrashing) {
-        Effects.thrashing(battle, player, options);
+        Effects.thrashing(state, player, options);
     } else if (move.effect == .Binding) {
         // Pokémon Showdown handles this after hit/miss checks and damage calculation, though clears
         // Recharging in onTryMove (required for the Hyper Beam automatic selection glitch)
         if (showdown) {
-            battle.foe(player).active.volatiles.Recharging = false;
+            state.foe(player).active.volatiles.Recharging = false;
         } else {
-            try Effects.binding(battle, player, options);
+            try Effects.binding(state, player, options);
         }
     }
 
@@ -957,14 +1001,14 @@ fn selectedMoveCounterable(side: *const Side, last: *const data.MoveDetails) boo
     return isCounterable(Move.get(side.last_selected_move));
 }
 
-fn setCounterable(battle: anytype, player: Player, move: Move.Data, glitch: bool) void {
+fn setCounterable(state: anytype, player: Player, move: Move.Data, glitch: bool) void {
     // The Counter desync is caused by the cartridge not calling GetCurrentMove until now, meaning
     // in cases where an early return happens the data for a player's last selected move does not
     // get reloaded and HandleCounterMove actually bases its success/failure off stale information.
     // Counter itself has 1 BP and Fighting type, so its exclusion is tracked separately via
     // lastMove(player).counter (wEnemySelectedMove != COUNTER).
-    battle.lastMove(player).counterable = !glitch and isCounterable(move);
-    if (!showdown) battle.lastMove(player).overwritten = false;
+    state.lastMove(player).counterable = !glitch and isCounterable(move);
+    if (!showdown) state.lastMove(player).overwritten = false;
 }
 
 fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
@@ -978,25 +1022,16 @@ fn decrementPP(side: *Side, mslot: u4, auto: bool) void {
 
     var move_slot = active.move(mslot);
     assert(move_slot.pp > 0 or auto);
-    decrementSlot(move_slot);
+    move_slot.pp -%= 1;
     if (volatiles.Transform) return;
 
-    move_slot = side.stored().move(mslot);
-    assert(move_slot.pp > 0 or auto);
-    decrementSlot(move_slot);
-    assert(active.move(mslot).pp == side.stored().move(mslot).pp);
-    assert(active.move(mslot).desync == side.stored().move(mslot).desync);
+    const stored_pp = &side.stored().pp[mslot - 1];
+    assert(stored_pp.* > 0 or auto);
+    stored_pp.* -%= 1;
+    assert(active.move(mslot).pp == stored_pp.*);
 }
 
-fn decrementSlot(slot: *MoveSlot) void {
-    const before = slot.pp > 0;
-    slot.pp -%= 1;
-    // ExecuteEnemyMove never decrements wEnemyMonPP, so the opponent's zero/non-zero view stays
-    // unchanged while the owner's toggles whenever PP crosses between 0 and non-zero
-    if (!pkmn.options.mod and before != (slot.pp > 0)) slot.desync = !slot.desync;
-}
-
-fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
+fn incrementPP(side: *Side, set: *const Set, player: Player, mslot: u4, options: anytype) void {
     var active = &side.active;
     const volatiles = &active.volatiles;
 
@@ -1006,72 +1041,72 @@ fn incrementPP(side: *Side, player: Player, mslot: u4, options: anytype) void {
     if (!struggle) {
         const move_slot = active.move(mslot);
         move_slot.pp +%= 1;
-        // IncrementMovePP runs on both devices, so wEnemyMonPP is guaranteed > 0 afterwards
-        if (!pkmn.options.mod) move_slot.desync = move_slot.pp == 0;
     } else if (!volatiles.Transform) return;
 
     // GLITCH: No check for Transform means an empty/incorrect stored slot can get incremented
     // (Pokémon Showdown skips incrementing stored PP if the slot was empty before Transform)
-    if (showdown and volatiles.Transform and side.stored().moves[mslot - 1].id == .None) return;
+    if (showdown and volatiles.Transform and set.moves[mslot - 1] == .None) return;
 
     const n = options.calc.overridden(player, .pp) orelse 1;
     if (volatiles.Transform and !options.chance.pp(player, n)) return;
 
     assert(mslot > 0 and mslot <= 4);
-    const stored_slot = &side.stored().moves[mslot - 1];
-    stored_slot.pp +%= n;
-    if (!pkmn.options.mod) stored_slot.desync = stored_slot.pp == 0;
+    side.stored().pp[mslot - 1] +%= n;
 }
 
 // Pokémon Showdown does hit/multi/crit/damage instead of crit/damage/hit/multi
 fn doMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     mslot: u4,
     auto: bool,
     residual: *bool,
     options: anytype,
 ) !?Result {
-    const side = battle.side(player);
+    const side = state.side(player);
     const glitch = pkmn.options.mod and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
-    // Counter reads battle.last_damage before clearing it
-    if (side.last_selected_move == .Counter) return counterDamage(battle, player, move, options);
+    // Counter reads state.last_damage before clearing it
+    if (side.last_selected_move == .Counter) {
+        return counterDamage(state, teams, player, move, options);
+    }
 
     // Due to control flow shenanigans we need to clear last_damage for Pokémon Showdown
-    if (showdown) battle.last_damage = 0;
+    if (showdown) state.last_damage = 0;
 
     // The cartridge handles set damage moves in applyDamage but we short circuit to simplify things
     if (move.effect == .SuperFang or move.effect == .SpecialDamage) {
-        return specialDamage(battle, player, move, options);
+        return specialDamage(state, teams, player, move, options);
     }
     if (move.bp == 0) {
-        return doStatusMove(battle, player, mslot, auto, move, residual, options);
+        return doStatusMove(state, teams, player, mslot, auto, move, residual, options);
     }
 
     assert(move.target != .Self);
     return if (showdown)
-        doShowdownDamage(battle, player, move, glitch, options)
+        doShowdownDamage(state, teams, player, move, glitch, options)
     else
-        doCartridgeDamage(battle, player, move, glitch, options);
+        doCartridgeDamage(state, teams, player, move, glitch, options);
 }
 
 fn doCartridgeDamage(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     move: Move.Data,
     glitch: bool,
     options: anytype,
 ) !?Result {
     var log = options.log;
-    const side = battle.side(player);
-    const foe = battle.foe(player);
-    const foe_ident = battle.active(player.foe());
+    const side = state.side(player);
+    const foe = state.foe(player);
+    const foe_ident = state.active(player.foe());
 
     // Cartridge rolls for crit on all >0 BP moves (even OHKO which can't crit)
-    const crit = try checkCriticalHit(battle, player, move, options);
-    battle.last_damage = 0;
+    const crit = try checkCriticalHit(state, teams, player, move, options);
+    state.last_damage = 0;
 
     // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
     assert(move.effect != .MultiHit or move.bp > 0);
@@ -1081,24 +1116,24 @@ fn doCartridgeDamage(
             return null;
         }
         // This can overflow after adjustDamage, but will still be sufficient to OHKO
-        battle.last_damage = 65535;
+        state.last_damage = 65535;
     } else {
         // GLITCH: HandleSelfConfusionDamage overwrites MovePower=40 without restoring it, and
         // subsequent Rage turns skip GetCurrentMove, keeping Rage at 40 BP instead of 20 BP
         var dmg_move = move;
-        if (side.active.volatiles.Rage and battle.lastMove(player).overwritten) {
+        if (side.active.volatiles.Rage and state.lastMove(player).overwritten) {
             dmg_move.bp = 40;
         }
-        if (!calcDamage(battle, player, player.foe(), dmg_move, crit, options)) {
+        if (!calcDamage(state, teams, player, player.foe(), dmg_move, crit, options)) {
             try options.chance.commit(player, .err);
             return .Error;
         }
     }
-    const effectiveness = if (glitch) Effectiveness.neutral else adjustDamage(battle, player);
-    try randomizeDamage(battle, player, options);
+    const effectiveness = if (glitch) Effectiveness.neutral else adjustDamage(state, player);
+    try randomizeDamage(state, player, options);
 
-    const zero = battle.last_damage == 0;
-    const hit_result = try moveHit(battle, player, move, options);
+    const zero = state.last_damage == 0;
+    const hit_result = try moveHit(state, player, move, options);
     assert(hit_result != .mist);
 
     if (hit_result != .hit or zero) {
@@ -1126,16 +1161,16 @@ fn doCartridgeDamage(
         } else {
             try options.chance.commit(player, if (hit_result == .hit) .hit else .miss);
             try log.lastmiss(.{});
-            try log.miss(.{battle.active(player)});
+            try log.miss(.{state.active(player)});
         }
-        try missSideEffects(battle, player, move, options);
+        try missSideEffects(state, teams, player, move, options);
         return null;
     }
     try options.chance.commit(player, .hit);
-    assert(battle.last_damage > 0);
+    assert(state.last_damage > 0);
     assert(effectiveness != 0);
 
-    const nullified = try applyHits(battle, player, move, crit, effectiveness, options);
+    const nullified = try applyHits(state, teams, player, move, crit, effectiveness, options);
 
     // Substitute being broken nullifies the move's effect completely so even
     // if an effect was intended to "always happen" it will still get skipped
@@ -1145,29 +1180,30 @@ fn doCartridgeDamage(
     // checking faint). Multi-hit setup runs inside applyHits so hit-1 Substitute breaks skip it
     // while later breaks complete the remaining hits; all other AlwaysHappenSideEffects only occur
     // on single-hit moves and run here.
-    if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, options);
+    if (move.effect.alwaysHappens()) try alwaysHappens(state, teams, player, move, options);
 
     if (foe.stored().hp == 0) return null;
 
     // On the cartridge Rage is not considered to be "special" and thus gets executed for a second
     // time here (after being executed in the "always happens" block above) but that doesn't matter
     // since its idempotent (on the cartridge, but not in the implementation below)
-    if (!move.effect.isSpecial()) return moveEffect(battle, player, move, options);
+    if (!move.effect.isSpecial()) return moveEffect(state, teams, player, move, options);
 
     return null;
 }
 
 fn doShowdownDamage(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     move: Move.Data,
     glitch: bool,
     options: anytype,
 ) !?Result {
     var log = options.log;
-    const side = battle.side(player);
-    const foe = battle.foe(player);
-    const foe_ident = battle.active(player.foe());
+    const side = state.side(player);
+    const foe = state.foe(player);
+    const foe_ident = state.active(player.foe());
 
     // Pokémon Showdown checks invulnerability, type immunity, and OHKO speed before accuracy
     var immune = false;
@@ -1178,7 +1214,7 @@ fn doShowdownDamage(
         if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
             break :outcome .ohko;
         }
-        break :outcome switch (try moveHit(battle, player, move, options)) {
+        break :outcome switch (try moveHit(state, player, move, options)) {
             .hit => .hit,
             .miss => .miss,
             .immune => .immune,
@@ -1193,86 +1229,94 @@ fn doShowdownDamage(
             .immune => try log.immune(.{ foe_ident, .None }),
             .miss => {
                 try log.lastmiss(.{});
-                try log.miss(.{battle.active(player)});
+                try log.miss(.{state.active(player)});
             },
             .hit => unreachable,
         }
-        try missSideEffects(battle, player, move, options);
+        try missSideEffects(state, teams, player, move, options);
         return null;
     }
 
     if (immune) {
         assert(move.effect == .Binding);
         // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
-        try Effects.binding(battle, player, options);
-        assert(battle.last_damage == 0 and foe.stored().hp > 0);
+        try Effects.binding(state, player, options);
+        assert(state.last_damage == 0 and foe.stored().hp > 0);
         // Pokémon Showdown logs |-damage| here instead of |-immune| because logic...
         if (foe.active.volatiles.Substitute) {
             try log.activate(.{ foe_ident, .Substitute });
         } else {
-            try log.damage(.{ foe_ident, foe.stored(), .None });
-            try buildRage(battle, player.foe(), options);
+            const foe_set = teams.get(player.foe()).stored(foe);
+            try log.damage(.{ foe_ident, foe.stored(), foe_set, .None });
+            try buildRage(state, teams, player.foe(), options);
         }
         return null;
     }
 
     // Pokémon Showdown rolls multi-hit count before critical hit and damage calculation
-    if (move.effect.isMulti()) try Effects.multiHit(battle, player, move, options);
+    if (move.effect.isMulti()) try Effects.multiHit(state, player, move, options);
 
-    const crit = move.effect != .OHKO and try checkCriticalHit(battle, player, move, options);
+    const crit = move.effect != .OHKO and try checkCriticalHit(state, teams, player, move, options);
 
     var effectiveness = Effectiveness.neutral;
     // Disassembly does a check to allow 0 BP MultiHit moves but this isn't possible in practice
     assert(move.effect != .MultiHit or move.bp > 0);
     if (move.effect == .OHKO) {
-        battle.last_damage = 65535;
+        state.last_damage = 65535;
     } else {
-        const ok = calcDamage(battle, player, player.foe(), move, crit, options);
+        const ok = calcDamage(state, teams, player, player.foe(), move, crit, options);
         assert(ok);
-        if (!glitch) effectiveness = adjustDamage(battle, player);
-        try randomizeDamage(battle, player, options);
+        if (!glitch) effectiveness = adjustDamage(state, player);
+        try randomizeDamage(state, player, options);
     }
 
-    const nullified = try applyHits(battle, player, move, crit, effectiveness, options);
+    const nullified = try applyHits(state, teams, player, move, crit, effectiveness, options);
 
     // This should be handled much earlier but Pokémon Showdown does it here... ¯\_(ツ)_/¯
-    if (move.effect == .Binding) try Effects.binding(battle, player, options);
+    if (move.effect == .Binding) try Effects.binding(state, player, options);
 
     // Substitute being broken nullifies the move's effect completely so even
     // if an effect was intended to "always happen" it will still get skipped
     if (nullified) return null;
 
-    if (move.effect.alwaysHappens()) try alwaysHappens(battle, player, move, options);
+    if (move.effect.alwaysHappens()) try alwaysHappens(state, teams, player, move, options);
 
     if (foe.stored().hp == 0) return null;
 
     // Pokémon Showdown builds Rage at the wrong time for non-MultiHit, non-Explode moves
     if (move.effect != .Explode and !move.effect.isMulti() and !foe.active.volatiles.Substitute) {
-        try buildRage(battle, player.foe(), options);
+        try buildRage(state, teams, player.foe(), options);
     }
 
     // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
     if (!move.effect.isSpecial() and move.effect != .Twineedle) {
-        return moveEffect(battle, player, move, options);
+        return moveEffect(state, teams, player, move, options);
     }
 
     return null;
 }
 
-fn missSideEffects(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+fn missSideEffects(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !void {
     if (move.effect == .JumpKick) {
         // Recoil is supposed to be damage/8 but damage will always be 0 here
-        assert(battle.last_damage == 0);
-        battle.last_damage = 1;
-        _ = try applyDamage(battle, player, player.foe(), .None, options);
+        assert(state.last_damage == 0);
+        state.last_damage = 1;
+        _ = try applyDamage(state, teams, player, player.foe(), .None, options);
     } else if (move.effect == .Explode) {
-        try Effects.explode(battle, player);
-        try buildRage(battle, player.foe(), options);
+        try Effects.explode(state, player);
+        try buildRage(state, teams, player.foe(), options);
     }
 }
 
 fn applyHits(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     move: Move.Data,
     crit: bool,
@@ -1280,9 +1324,9 @@ fn applyHits(
     options: anytype,
 ) !bool {
     var log = options.log;
-    const side = battle.side(player);
-    const foe = battle.foe(player);
-    const foe_ident = battle.active(player.foe());
+    const side = state.side(player);
+    const foe = state.foe(player);
+    const foe_ident = state.active(player.foe());
 
     // Pokémon Showdown only builds Rage for Disable/Explosion (hit/miss) when attacking into a sub
     const sub = showdown and foe.active.volatiles.Substitute;
@@ -1303,7 +1347,7 @@ fn applyHits(
                 try log.resisted(.{foe_ident});
             }
         }
-        const broke = try applyDamage(battle, player.foe(), player.foe(), .None, options);
+        const broke = try applyDamage(state, teams, player.foe(), player.foe(), .None, options);
         nullified = nullified or broke;
         if (hit == 0 and move.effect == .OHKO) try log.ohko(.{});
         hit += 1;
@@ -1312,13 +1356,13 @@ fn applyHits(
         // (before checking faint), so breaking Substitute on hit 1 zeroes MoveEffect and skips it
         // while breaking on hit 2+ leaves MultiHit set. Showdown sets MultiHit up before damage.
         if (!showdown and hit == 1 and !broke and move.effect.isMulti()) {
-            try Effects.multiHit(battle, player, move, options);
+            try Effects.multiHit(state, player, move, options);
             hits = side.active.volatiles.attacks;
         }
 
         if (foe.stored().hp == 0) break;
         if (!showdown or move.effect == .Explode or (move.effect.isMulti() and !sub)) {
-            try buildRage(battle, player.foe(), options);
+            try buildRage(state, teams, player.foe(), options);
         }
         // Pokémon Showdown ends a multi-hit attack whenever any hit breaks the target's substitute
         if (showdown and broke) break;
@@ -1331,7 +1375,7 @@ fn applyHits(
         side.active.volatiles.attacks = 0;
         // Pokémon Showdown incorrectly emits |-status| before |-hitcount| for Twineedle
         if (showdown and move.effect == .Twineedle and !nullified and foe.stored().hp > 0) {
-            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
+            try Effects.poison(state, player, Move.get(.PoisonSting), options);
         }
         try log.hitcount(.{ foe_ident, @as(u4, @intCast(hit)) });
     }
@@ -1340,7 +1384,8 @@ fn applyHits(
 }
 
 fn doStatusMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     mslot: u4,
     auto: bool,
@@ -1349,21 +1394,21 @@ fn doStatusMove(
     options: anytype,
 ) anyerror!?Result {
     assert(move.bp == 0);
-    battle.last_damage = 0;
+    state.last_damage = 0;
 
     if (move.effect == .MirrorMove) {
-        return mirrorMove(battle, player, mslot, auto, residual, options);
+        return mirrorMove(state, teams, player, mslot, auto, residual, options);
     } else if (move.effect == .Metronome) {
-        return metronome(battle, player, mslot, auto, residual, options);
+        return metronome(state, teams, player, mslot, auto, residual, options);
     }
 
     if (showdown and move.target != .Self) {
-        switch (try moveHit(battle, player, move, options)) {
+        switch (try moveHit(state, player, move, options)) {
             .hit => {},
             .mist => {
                 @branchHint(.unlikely);
-                const foe_ident = battle.active(player.foe());
-                if (!battle.foe(player).active.volatiles.Substitute) {
+                const foe_ident = state.active(player.foe());
+                if (!state.foe(player).active.volatiles.Substitute) {
                     try options.log.activate(.{ foe_ident, .Mist });
                 }
                 try options.log.fail(.{ foe_ident, .None });
@@ -1372,8 +1417,8 @@ fn doStatusMove(
             .miss => {
                 @branchHint(.unlikely);
                 try options.log.lastmiss(.{});
-                try options.log.miss(.{battle.active(player)});
-                if (move.effect == .Disable) try buildRage(battle, player.foe(), options);
+                try options.log.miss(.{state.active(player)});
+                if (move.effect == .Disable) try buildRage(state, teams, player.foe(), options);
                 return null;
             },
             .immune => unreachable,
@@ -1381,38 +1426,45 @@ fn doStatusMove(
     }
 
     if (move.effect.onEnd()) {
-        try onEnd(battle, player, move, options);
+        try onEnd(state, teams, player, move, options);
         return null;
     }
 
     assert(move.effect == .Disable);
     if (!showdown) {
-        try buildRage(battle, player.foe(), options);
-        return Effects.disable(battle, player, move, options);
+        try buildRage(state, teams, player.foe(), options);
+        return Effects.disable(state, player, move, options);
     } else {
-        const result = try Effects.disable(battle, player, move, options);
-        try buildRage(battle, player.foe(), options);
+        const result = try Effects.disable(state, player, move, options);
+        try buildRage(state, teams, player.foe(), options);
         return result;
     }
 }
 
-fn checkCriticalHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
+fn checkCriticalHit(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !bool {
     assert(move.bp > 0);
-    const side = battle.side(player);
+    const side = state.side(player);
 
     // Pokémon Showdown erroneously uses the untransformed species' base speed after Transform
-    const species = if (showdown) side.stored().species else side.active.species;
+    const species = if (showdown) teams.get(player).stored(side).species else side.active.species;
     var rate: u16 = Species.chance(species);
     // GLITCH: Focus Energy reduces critical hit rate instead of increasing it
     rate = if (side.active.volatiles.FocusEnergy) rate / 2 else @min(rate * 2, 255);
     rate = if (move.effect == .HighCritical) @min(rate * 4, 255) else rate / 2;
 
     const spurious = !showdown and (move.target == .Depends or move.effect == .OHKO);
-    return Rolls.criticalHit(battle, player, @intCast(rate), spurious, options);
+    return Rolls.criticalHit(state, player, @intCast(rate), spurious, options);
 }
 
 fn calcDamage(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     target_player: Player,
     m: ?Move.Data,
@@ -1424,13 +1476,15 @@ fn calcDamage(
     const move = m orelse Move.get(.Pound);
     assert(move.bp != 0);
 
-    const side = battle.side(player);
-    const target = battle.side(target_player);
+    const side = state.side(player);
+    const team = teams.get(player);
+    const target = state.side(target_player);
+    const target_team = teams.get(target_player);
 
     const special = move.type.special();
 
-    var atk = attack(side, crit, special);
-    var def = defense(target, crit, special, cfz);
+    var atk = attack(side, team, crit, special);
+    var def = defense(target, target_team, crit, special, cfz);
 
     // Pokémon Showdown erroneously skips this for confusion's self-hit damage, but thankfully we
     // will not overflow because the hit is only 40 BP and unboosted (the highest legal unboosted
@@ -1441,7 +1495,7 @@ fn calcDamage(
         def = @max((def / 4) & 255, if (pkmn.options.mod) 1 else 0);
     }
 
-    const lvl: u32 = side.stored().level *% @as(u8, if (crit) 2 else 1);
+    const lvl: u32 = team.stored(side).level *% @as(u8, if (crit) 2 else 1);
 
     def = if (move.effect == .Explode) @max(def / 2, 1) else def;
 
@@ -1460,25 +1514,25 @@ fn calcDamage(
     // crit roll. The alternative to doing this extra work is to *always* commit the crit roll but
     // that results in counter intuitive probabilities in the common case
     if (pkmn.options.chance and !pkmn.options.mod and move.effect != .Explode) {
-        atk = attack(side, !crit, special);
-        def = defense(target, !crit, special, false);
+        atk = attack(side, team, !crit, special);
+        def = defense(target, target_team, !crit, special, false);
         if ((atk > 255 or def > 255) and (def / 4) & 255 == 0) options.chance.glitch();
     }
 
-    battle.last_damage = @intCast(d);
+    state.last_damage = @intCast(d);
 
     return true;
 }
 
-fn attack(side: *Side, crit: bool, special: bool) u32 {
+fn attack(side: *const Side, team: *const Team, crit: bool, special: bool) u32 {
     return if (crit)
-        if (special) side.stored().stats.spc else side.stored().stats.atk
+        if (special) team.stored(side).stats.spc else team.stored(side).stats.atk
     else if (special) side.active.stats.spc else side.active.stats.atk;
 }
 
-fn defense(target: *Side, crit: bool, special: bool, cfz: bool) u32 {
+fn defense(target: *const Side, team: *const Team, crit: bool, special: bool, cfz: bool) u32 {
     return if (crit)
-        if (special) target.stored().stats.spc else target.stored().stats.def
+        if (special) team.stored(target).stats.spc else team.stored(target).stats.def
     else
     // GLITCH: not capped to MAX_STAT_VALUE, can be 999 * 2 = 1998
     if (special)
@@ -1490,13 +1544,13 @@ fn defense(target: *Side, crit: bool, special: bool, cfz: bool) u32 {
             @as(u2, if ((!showdown or !cfz) and target.active.volatiles.Reflect) 2 else 1);
 }
 
-fn adjustDamage(battle: anytype, player: Player) u16 {
-    const side = battle.side(player);
-    const foe = battle.foe(player);
+fn adjustDamage(state: anytype, player: Player) u16 {
+    const side = state.side(player);
+    const foe = state.foe(player);
     const types = foe.active.types;
     const move = Move.get(side.last_selected_move);
 
-    var d = battle.last_damage;
+    var d = state.last_damage;
     if (side.active.types.includes(move.type)) d +%= d / 2;
 
     const neutral = @backingInt(Effectiveness.Neutral);
@@ -1519,72 +1573,86 @@ fn adjustDamage(battle: anytype, player: Player) u16 {
         }
     }
 
-    battle.last_damage = d;
+    state.last_damage = d;
     return if (types.type1 == types.type2) eff1 * neutral else eff1 * eff2;
 }
 
-fn randomizeDamage(battle: anytype, player: Player, options: anytype) !void {
-    if (battle.last_damage <= 1) return;
-    const random = try Rolls.damage(battle, player, options);
-    options.calc.base(player.foe(), battle.last_damage);
-    battle.last_damage = @intCast(@as(u32, battle.last_damage) *% random / 255);
-    options.calc.final(player.foe(), battle.last_damage);
+fn randomizeDamage(state: anytype, player: Player, options: anytype) !void {
+    if (state.last_damage <= 1) return;
+    const random = try Rolls.damage(state, player, options);
+    options.calc.base(player.foe(), state.last_damage);
+    state.last_damage = @intCast(@as(u32, state.last_damage) *% random / 255);
+    options.calc.final(player.foe(), state.last_damage);
 }
 
-fn specialDamage(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
-    const side = battle.side(player);
-    const foe = battle.foe(player);
+fn specialDamage(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !?Result {
+    const side = state.side(player);
+    const foe = state.foe(player);
 
-    if (!try checkHit(battle, player, move, options)) return null;
+    if (!try checkHit(state, player, move, options)) return null;
 
-    battle.last_damage = switch (side.last_selected_move) {
+    state.last_damage = switch (side.last_selected_move) {
         .SuperFang => @max(foe.stored().hp / 2, 1),
-        .SeismicToss, .NightShade => side.stored().level,
+        .SeismicToss, .NightShade => teams.get(player).stored(side).level,
         .SonicBoom => 20,
         .DragonRage => 40,
         // GLITCH: if power = 0 then a desync occurs (mod rolls [1, max) and fails when max <= 1)
         .Psywave => power: {
-            const max: u8 = @truncate(@as(u16, side.stored().level) * 3 / 2);
+            const max: u8 = @truncate(@as(u16, teams.get(player).stored(side).level) * 3 / 2);
             // GLITCH: Psywave infinite glitch loop
             if (max <= 1) return if (pkmn.options.mod) null else .Error;
-            break :power try Rolls.psywave(battle, player, max, options);
+            break :power try Rolls.psywave(state, player, max, options);
         },
         else => unreachable,
     };
 
-    if (battle.last_damage == 0) {
+    if (state.last_damage == 0) {
         assert(!pkmn.options.mod);
         return .Error;
     }
 
     const sub = showdown and foe.active.volatiles.Substitute;
-    _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-    if (battle.foe(player).stored().hp > 0 and !sub) try buildRage(battle, player.foe(), options);
+    _ = try applyDamage(state, teams, player.foe(), player.foe(), .None, options);
+    if (state.foe(player).stored().hp > 0 and !sub) {
+        try buildRage(state, teams, player.foe(), options);
+    }
 
     return null;
 }
 
-fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
-    const foe = battle.foe(player);
+fn counterDamage(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !?Result {
+    const foe = state.foe(player);
 
     if (showdown) {
-        if (!try checkHit(battle, player, move, options)) return null;
+        if (!try checkHit(state, player, move, options)) return null;
     } else {
         // Cartridge rolls for crit on all >0 BP moves (even Counter which can't crit)
-        _ = try checkCriticalHit(battle, player, move, options);
+        _ = try checkCriticalHit(state, teams, player, move, options);
     }
 
-    if (battle.last_damage == 0) {
-        try options.log.fail(.{ battle.active(player), .None });
+    if (state.last_damage == 0) {
+        try options.log.fail(.{ state.active(player), .None });
         return null;
     }
 
-    const foe_last = battle.lastMove(player.foe());
+    const foe_last = state.lastMove(player.foe());
     const used = !foe_last.counter and foe_last.counterable;
 
     if (pkmn.options.mod) {
         if (!used) {
-            try options.log.fail(.{ battle.active(player), .None });
+            try options.log.fail(.{ state.active(player), .None });
             return null;
         }
     } else {
@@ -1592,7 +1660,7 @@ fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
             selectedMoveCounterable(foe, foe_last);
 
         if (!used and !selected) {
-            try options.log.fail(.{ battle.active(player), .None });
+            try options.log.fail(.{ state.active(player), .None });
             return null;
         }
 
@@ -1600,126 +1668,132 @@ fn counterDamage(battle: anytype, player: Player, move: Move.Data, options: anyt
         if (!used or !selected) return .Error;
     }
 
-    battle.last_damage *|= 2;
+    state.last_damage *|= 2;
 
     // Pokémon Showdown calls moveHit before Counter
-    if (!showdown and !try checkHit(battle, player, move, options)) return null;
+    if (!showdown and !try checkHit(state, player, move, options)) return null;
 
     const sub = showdown and foe.active.volatiles.Substitute;
-    _ = try applyDamage(battle, player.foe(), player.foe(), .None, options);
-    if (battle.foe(player).stored().hp > 0 and !sub) try buildRage(battle, player.foe(), options);
+    _ = try applyDamage(state, teams, player.foe(), player.foe(), .None, options);
+    if (state.foe(player).stored().hp > 0 and !sub) {
+        try buildRage(state, teams, player.foe(), options);
+    }
     return null;
 }
 
 fn applyDamage(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     target_player: Player,
     sub_player: Player,
     reason: Damage,
     options: anytype,
 ) !bool {
-    assert(showdown or battle.last_damage != 0);
+    assert(showdown or state.last_damage != 0);
 
-    var target = battle.side(target_player);
+    var target = state.side(target_player);
     // GLITCH: Substitute + Confusion glitch
     // We check if the target has a Substitute but then apply damage to the "sub player" which
     // isn't guaranteed to be the same (e.g. crash or confusion damage) or to even have a Substitute
     if (target.active.volatiles.Substitute) {
-        var subbed = battle.side(sub_player);
+        var subbed = state.side(sub_player);
         if (!subbed.active.volatiles.Substitute) return false;
-        if (battle.last_damage >= subbed.active.volatiles.substitute) {
+        if (state.last_damage >= subbed.active.volatiles.substitute) {
             subbed.active.volatiles.substitute = 0;
             subbed.active.volatiles.Substitute = false;
-            // battle.last_damage is not updated with the amount of HP the Substitute had
-            try options.log.end(.{ battle.active(sub_player), .Substitute });
+            // state.last_damage is not updated with the amount of HP the Substitute had
+            try options.log.end(.{ state.active(sub_player), .Substitute });
             if (reason != .Confusion and
-                (showdown or !battle.foe(target_player).active.volatiles.MultiHit))
+                (showdown or !state.foe(target_player).active.volatiles.MultiHit))
             {
                 options.calc.capped(sub_player);
             }
             return true;
         } else {
             // Safe to truncate since less than subbed.volatiles.substitute which is a u8
-            subbed.active.volatiles.substitute -= @intCast(battle.last_damage);
-            try options.log.activate(.{ battle.active(sub_player), .Substitute });
+            subbed.active.volatiles.substitute -= @intCast(state.last_damage);
+            try options.log.activate(.{ state.active(sub_player), .Substitute });
             return false;
         }
     }
 
     const stored = target.stored();
-    battle.last_damage = @min(battle.last_damage, stored.hp);
-    stored.hp -= battle.last_damage;
-    try options.log.damage(.{ battle.active(target_player), stored, reason });
+    const set = teams.get(target_player).stored(target);
+    state.last_damage = @min(state.last_damage, stored.hp);
+    stored.hp -= state.last_damage;
+    try options.log.damage(.{ state.active(target_player), stored, set, reason });
     return false;
 }
 
 fn mirrorMove(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     mslot: u4,
     auto: bool,
     residual: *bool,
     options: anytype,
 ) anyerror!?Result {
-    const side = battle.side(player);
-    const foe = battle.foe(player);
+    const side = state.side(player);
+    const foe = state.foe(player);
 
     // MirrorMoveCopyMove writes wEnemyUsedMove into wPlayerSelectedMove before checking for
     // failure, whereas Pokémon Showdown returns early before updating lastSelectedMove
-    if (!showdown) setSelectedMove(battle, player, foe.last_used_move);
+    if (!showdown) setSelectedMove(state, player, foe.last_used_move);
 
     if (foe.last_used_move == .None or foe.last_used_move == .MirrorMove) {
-        try options.log.fail(.{ battle.active(player), .None });
+        try options.log.fail(.{ state.active(player), .None });
         return null;
     }
 
-    if (showdown) setSelectedMove(battle, player, foe.last_used_move);
-    incrementPP(side, player, mslot, options);
+    if (showdown) setSelectedMove(state, player, foe.last_used_move);
+    incrementPP(side, teams.get(player).stored(side), player, mslot, options);
 
-    switch (try canMove(battle, player, mslot, auto, false, .MirrorMove, residual, options)) {
+    switch (try canMove(state, teams, player, mslot, auto, false, .MirrorMove, residual, options)) {
         .done => return null,
-        .ok => return doMove(battle, player, mslot, auto, residual, options),
+        .ok => return doMove(state, teams, player, mslot, auto, residual, options),
         .err => return .Error,
     }
 }
 
 fn metronome(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     mslot: u4,
     auto: bool,
     residual: *bool,
     options: anytype,
 ) anyerror!?Result {
-    const side = battle.side(player);
+    const side = state.side(player);
 
-    setSelectedMove(battle, player, try Rolls.metronome(battle, player, options));
-    incrementPP(side, player, mslot, options);
+    setSelectedMove(state, player, try Rolls.metronome(state, player, options));
+    incrementPP(side, teams.get(player).stored(side), player, mslot, options);
 
-    switch (try canMove(battle, player, mslot, auto, false, .Metronome, residual, options)) {
+    switch (try canMove(state, teams, player, mslot, auto, false, .Metronome, residual, options)) {
         .done => return null,
-        .ok => return doMove(battle, player, mslot, auto, residual, options),
+        .ok => return doMove(state, teams, player, mslot, auto, residual, options),
         .err => return .Error,
     }
 }
 
 const Hit = enum(u8) { hit, miss, immune, mist };
 
-fn checkHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !bool {
-    switch (try moveHit(battle, player, move, options)) {
+fn checkHit(state: anytype, player: Player, move: Move.Data, options: anytype) !bool {
+    switch (try moveHit(state, player, move, options)) {
         .hit => {
             if (!showdown) try options.chance.commit(player, .hit);
             return true;
         },
         .mist => {
             assert(!showdown);
-            const foe_ident = battle.active(player.foe());
+            const foe_ident = state.active(player.foe());
             try options.log.activate(.{ foe_ident, .Mist });
             try options.log.fail(.{ foe_ident, .None });
         },
         .miss => {
             try options.log.lastmiss(.{});
-            try options.log.miss(.{battle.active(player)});
+            try options.log.miss(.{state.active(player)});
         },
         .immune => unreachable,
     }
@@ -1728,9 +1802,9 @@ fn checkHit(battle: anytype, player: Player, move: Move.Data, options: anytype) 
     return false;
 }
 
-fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !Hit {
-    var side = battle.side(player);
-    const foe = battle.foe(player);
+fn moveHit(state: anytype, player: Player, move: Move.Data, options: anytype) !Hit {
+    var side = state.side(player);
+    const foe = state.foe(player);
 
     const result: Hit = result: {
         assert(!side.active.volatiles.Bide);
@@ -1762,12 +1836,12 @@ fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !
         }
 
         // GLITCH: Thrash / Petal Dance / Rage get their accuracy overwritten on subsequent hits
-        const state = side.active.volatiles.state;
+        const acc = side.active.volatiles.state;
         var overwrite = move.effect == .Rage or move.effect == .Thrashing;
-        const overwritten = overwrite and state > 0;
-        assert(!overwritten or (0 < state and state <= 255 and !side.active.volatiles.Bide));
+        const overwritten = overwrite and acc > 0;
+        assert(!overwritten or (0 < acc and acc <= 255 and !side.active.volatiles.Bide));
 
-        var accuracy: u32 = if (overwritten) state else move.accuracy;
+        var accuracy: u32 = if (overwritten) acc else move.accuracy;
         var boost = BOOSTS[@as(u4, @intCast(@as(i8, side.active.boosts.accuracy()) + 6))];
         accuracy = (accuracy * boost) >> 16;
         boost = BOOSTS[@as(u4, @intCast(@as(i8, -foe.active.boosts.evasion()) + 6))];
@@ -1779,7 +1853,7 @@ fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !
         if (overwrite) side.active.volatiles.state = @intCast(accuracy);
 
         // GLITCH: max accuracy is 255 so 1/256 chance of miss
-        if (try Rolls.hit(battle, player, @intCast(accuracy), options)) {
+        if (try Rolls.hit(state, player, @intCast(accuracy), options)) {
             // Pokémon Showdown reports miss instead of fail when Mist-blocked moves 1/256 miss
             if (!showdown or !mist) {
                 @branchHint(.likely);
@@ -1790,7 +1864,7 @@ fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !
         break :result .miss;
     };
 
-    if (!showdown or !foe.active.volatiles.Invulnerable) battle.last_damage = 0;
+    if (!showdown or !foe.active.volatiles.Invulnerable) state.last_damage = 0;
 
     side.active.volatiles.Binding = false;
     options.chance.observe(.binding, player, .None);
@@ -1799,23 +1873,24 @@ fn moveHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !
 }
 
 fn checkFaint(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     cap: bool,
     options: anytype,
 ) @TypeOf(options.log).Error!?Result {
-    const side = battle.side(player);
+    const side = state.side(player);
     if (side.stored().hp > 0) return null;
 
-    const foe = battle.foe(player);
+    const foe = state.foe(player);
     const foe_fainted = foe.stored().hp == 0;
 
     const player_out = findFirstAlive(side) == 0;
     const foe_out = foe_fainted and findFirstAlive(foe) == 0;
     const more = player_out or foe_out;
 
-    if (try faint(battle, player, !(more or foe_fainted), cap, options)) |r| return r;
-    if (foe_fainted) if (try faint(battle, player.foe(), !more, false, options)) |r| return r;
+    if (try faint(state, teams, player, !(more or foe_fainted), cap, options)) |r| return r;
+    if (foe_fainted) if (try faint(state, teams, player.foe(), !more, false, options)) |r| return r;
 
     assert(!side.active.volatiles.MultiHit);
     assert(!foe.active.volatiles.MultiHit);
@@ -1836,9 +1911,16 @@ fn checkFaint(
     return .{ .p1 = foe_choice, .p2 = .Switch };
 }
 
-fn faint(battle: anytype, player: Player, done: bool, cap: bool, options: anytype) !?Result {
-    var side = battle.side(player);
-    var foe = battle.foe(player);
+fn faint(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    done: bool,
+    cap: bool,
+    options: anytype,
+) !?Result {
+    var side = state.side(player);
+    var foe = state.foe(player);
     assert(side.stored().hp == 0);
 
     var foe_volatiles = &foe.active.volatiles;
@@ -1864,23 +1946,22 @@ fn faint(battle: anytype, player: Player, done: bool, cap: bool, options: anytyp
     // This shouldn't matter, but Pokémon Showdown decides double switching priority based on speed,
     // and resets a Pokémon's stats when it faints... only it still factors in paralysis -_-
     if (showdown) {
-        side.active.stats.spe = if (Status.is(status, .PAR))
-            @max(side.stored().stats.spe / 4, 1)
-        else
-            side.stored().stats.spe;
+        const spe = teams.get(player).stored(side).stats.spe;
+        side.active.stats.spe = if (Status.is(status, .PAR)) @max(spe / 4, 1) else spe;
     }
 
-    try options.log.faint(.{ battle.active(player), done });
+    try options.log.faint(.{ state.active(player), done });
     // We can only safely set capped if the faint occured as the direct result of an opponent's
     // move (as opposed to due to residual damage, recoil, Explosion, etc)
     if (cap) options.calc.capped(player);
     return null;
 }
 
-fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
-    var side = battle.side(player);
+fn handleResidual(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+    var side = state.side(player);
     var stored = side.stored();
-    const ident = battle.active(player);
+    const set = teams.get(player).stored(side);
+    const ident = state.active(player);
     var volatiles = &side.active.volatiles;
     // Toxic counter can reach 32 on a lethal PSN/BRN + Leech Seed turn (at maxhp == 31) before
     // faint() clears volatiles; track locally in u8 so Leech Seed heals the full 32 HP without
@@ -1889,7 +1970,7 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
 
     const brn = Status.is(stored.status, .BRN);
     if (brn or Status.is(stored.status, .PSN)) {
-        var damage = @max(stored.stats.hp / 16, 1);
+        var damage = @max(set.stats.hp / 16, 1);
         if (volatiles.Toxic) {
             toxic += 1;
             volatiles.toxic +|= 1;
@@ -1900,21 +1981,27 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
         if (!showdown or damage > 0) {
             stored.hp -= damage;
             // Pokémon Showdown uses damage [of] here but its not relevant in Generation I
-            try options.log.damage(.{ ident, stored, if (brn) Damage.Burn else Damage.Poison });
+            try options.log.damage(.{
+                ident,
+                stored,
+                set,
+                if (brn) Damage.Burn else Damage.Poison,
+            });
         }
     }
 
     if (volatiles.LeechSeed) {
-        var foe = battle.foe(player);
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
-        const foe_ident = battle.active(player.foe());
+        const foe_set = teams.get(player.foe()).stored(foe);
+        const foe_ident = state.active(player.foe());
 
         if (foe_stored.hp == 0) {
             assert(showdown);
             return;
         }
 
-        var damage = @max(stored.stats.hp / 16, 1);
+        var damage = @max(set.stats.hp / 16, 1);
 
         // GLITCH: Leech Seed + Toxic glitch
         if (volatiles.Toxic) {
@@ -1927,80 +2014,104 @@ fn handleResidual(battle: anytype, player: Player, options: anytype) !void {
         stored.hp -= amount;
 
         // As above, Pokémon Showdown uses damage [of] but its not relevant
-        if (!showdown or amount > 0) try options.log.damage(.{ ident, stored, .LeechSeed });
+        if (!showdown or amount > 0) try options.log.damage(.{ ident, stored, set, .LeechSeed });
 
         const before = foe_stored.hp;
         // Uncapped damage is added back to the foe
-        foe_stored.hp = @min(foe_stored.hp + damage, foe_stored.stats.hp);
+        foe_stored.hp = @min(foe_stored.hp + damage, foe_set.stats.hp);
         // Pokémon Showdown uses the less specific heal here instead of drain... because reasons?
-        if (foe_stored.hp > before) try options.log.heal(.{ foe_ident, foe_stored, .Silent });
+        if (foe_stored.hp > before) {
+            try options.log.heal(.{ foe_ident, foe_stored, foe_set, .Silent });
+        }
     }
 }
 
-fn endTurn(battle: anytype, options: anytype) @TypeOf(options.log).Error!Result {
-    assert(!battle.side(.P1).active.volatiles.MultiHit);
-    assert(!battle.side(.P2).active.volatiles.MultiHit);
+fn endTurn(
+    state: anytype,
+    teams: *const Teams,
+    options: anytype,
+) @TypeOf(options.log).Error!Result {
+    assert(!state.side(.P1).active.volatiles.MultiHit);
+    assert(!state.side(.P2).active.volatiles.MultiHit);
 
-    battle.turn += 1;
+    state.turn += 1;
 
-    if (pkmn.options.mod and pkmn.options.ebc and checkEBC(battle)) {
+    if (pkmn.options.mod and pkmn.options.ebc and checkEBC(state, teams)) {
         try options.log.tie(.{});
         return .Tie;
     }
 
-    if (pkmn.options.mod and battle.turn > 1000) {
+    if (pkmn.options.mod and state.turn > 1000) {
         try options.log.tie(.{});
         return .Tie;
-    } else if (battle.turn >= 65535) {
+    } else if (state.turn >= 65535) {
         return .Error;
     }
 
-    try options.log.turn(.{battle.turn});
+    try options.log.turn(.{state.turn});
 
     return .Default;
 }
 
-fn checkEBC(battle: anytype) bool {
-    for (&battle.sides, 0..) |*side, i| {
-        const foe = &battle.sides[~@as(u1, @intCast(i))];
+fn checkEBC(state: anytype, teams: *const Teams) bool {
+    for (&state.sides, 0..) |*side, i| {
+        const player: Player = @fromBackingInt(@intCast(i));
+        const team = teams.get(player);
+        const foe = state.foe(player);
+        const foe_team = teams.get(player.foe());
         for (&side.order, 0..) |id, j| {
             if (id == 0) break;
             const pokemon = &side.pokemon[id - 1];
             if (pokemon.hp == 0 or Status.is(pokemon.status, .FRZ)) continue;
-            const moves = if (j == 0) &side.active.moves else &pokemon.moves;
+            const set = &team.sets[id - 1];
 
             const transform = transform: {
-                for (moves) |m| {
-                    if (m.id == .None) break :transform true;
-                    if (m.id != .Transform) break :transform false;
+                if (j == 0) {
+                    for (side.active.moves) |m| {
+                        if (m.id == .None) break :transform true;
+                        if (m.id != .Transform) break :transform false;
+                    }
+                } else {
+                    for (set.moves) |m| {
+                        if (m == .None) break :transform true;
+                        if (m != .Transform) break :transform false;
+                    }
                 }
                 break :transform true;
             };
             if (transform and foe_transform: {
                 for (&foe.order, 0..) |fid, k| {
                     if (fid == 0) break;
-                    const fp = &foe.pokemon[fid - 1];
-                    if (fp.hp == 0) continue;
-                    for (if (k == 0) &foe.active.moves else &fp.moves) |m| {
-                        if (m.id == .None) break;
-                        if (m.id != .Transform) break :foe_transform false;
+                    if (foe.pokemon[fid - 1].hp == 0) continue;
+                    if (k == 0) {
+                        for (foe.active.moves) |m| {
+                            if (m.id == .None) break;
+                            if (m.id != .Transform) break :foe_transform false;
+                        }
+                    } else {
+                        for (foe_team.sets[fid - 1].moves) |m| {
+                            if (m == .None) break;
+                            if (m != .Transform) break :foe_transform false;
+                        }
                     }
                 }
                 break :foe_transform true;
             }) continue;
 
             const no_pp = no_pp: {
-                for (moves) |m| if (m.pp != 0) break :no_pp false;
+                if (j == 0) {
+                    for (side.active.moves) |m| if (m.pp != 0) break :no_pp false;
+                } else {
+                    for (pokemon.pp) |pp| if (pp != 0) break :no_pp false;
+                }
                 break :no_pp true;
             };
             if (no_pp and foe_ghosts: {
                 for (&foe.order, 0..) |fid, k| {
                     if (fid == 0) break;
-                    const fp = &foe.pokemon[fid - 1];
-                    if (fp.hp == 0) continue;
-                    if (!(if (k == 0) foe.active.types else fp.types).includes(.Ghost)) {
-                        break :foe_ghosts false;
-                    }
+                    if (foe.pokemon[fid - 1].hp == 0) continue;
+                    const types = if (k == 0) foe.active.types else foe_team.sets[fid - 1].types;
+                    if (!types.includes(.Ghost)) break :foe_ghosts false;
                 }
                 break :foe_ghosts true;
             }) continue;
@@ -2034,15 +2145,16 @@ fn disabled(side: *Side, perceived: Move, ident: ID, options: anytype) !?BeforeM
     return null;
 }
 
-fn buildRage(battle: anytype, who: Player, options: anytype) !void {
-    const side = battle.side(who);
+fn buildRage(state: anytype, teams: *const Teams, who: Player, options: anytype) !void {
+    const side = state.side(who);
     if (side.active.volatiles.Rage and side.active.boosts.atk() < 6) {
-        try Effects.boost(battle, who, Move.get(.Rage), options);
+        try Effects.boost(state, teams, who, Move.get(.Rage), options);
     }
 }
 
 fn onBegin(
-    battle: anytype,
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     move: Move.Data,
     mslot: u8,
@@ -2050,82 +2162,95 @@ fn onBegin(
     options: anytype,
 ) !?Result {
     switch (move.effect) {
-        .Confusion => try Effects.confusion(battle, player, move, options),
-        .Conversion => try Effects.conversion(battle, player, options),
-        .FocusEnergy => try Effects.focusEnergy(battle, player, options),
-        .Haze => try Effects.haze(battle, player, options),
-        .Heal => try Effects.heal(battle, player, options),
-        .LeechSeed => try Effects.leechSeed(battle, player, move, options),
-        .LightScreen => try Effects.lightScreen(battle, player, options),
-        .Mimic => try Effects.mimic(battle, player, move, mslot, options),
-        .Mist => try Effects.mist(battle, player, options),
-        .Paralyze => try Effects.paralyze(battle, player, move, options),
-        .Poison => try Effects.poison(battle, player, move, options),
-        .Reflect => try Effects.reflect(battle, player, options),
-        .Splash => try Effects.splash(battle, player, options),
-        .Substitute => try Effects.substitute(battle, player, residual, options),
-        .SwitchAndTeleport => try Effects.switchAndTeleport(battle, player, move, options),
-        .Transform => return Effects.transform(battle, player, options),
+        .Confusion => try Effects.confusion(state, player, move, options),
+        .Conversion => try Effects.conversion(state, player, options),
+        .FocusEnergy => try Effects.focusEnergy(state, player, options),
+        .Haze => try Effects.haze(state, teams, player, options),
+        .Heal => try Effects.heal(state, teams, player, options),
+        .LeechSeed => try Effects.leechSeed(state, player, move, options),
+        .LightScreen => try Effects.lightScreen(state, player, options),
+        .Mimic => try Effects.mimic(state, player, move, mslot, options),
+        .Mist => try Effects.mist(state, player, options),
+        .Paralyze => try Effects.paralyze(state, player, move, options),
+        .Poison => try Effects.poison(state, player, move, options),
+        .Reflect => try Effects.reflect(state, player, options),
+        .Splash => try Effects.splash(state, player, options),
+        .Substitute => try Effects.substitute(state, teams, player, residual, options),
+        .SwitchAndTeleport => try Effects.switchAndTeleport(state, player, move, options),
+        .Transform => return Effects.transform(state, player, options),
         else => unreachable,
     }
     return null;
 }
 
-fn onEnd(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-    return switch (move.effect) {
-        .Bide => Effects.bide(battle, player, options),
-        // zig fmt: off
-        .AttackUp1, .AttackUp2, .DefenseUp1, .DefenseUp2,
-        .EvasionUp1, .SpecialUp1, .SpecialUp2, .SpeedUp2 =>
-            Effects.boost(battle, player, move, options),
-        .AccuracyDown1, .AttackDown1, .DefenseDown1, .DefenseDown2, .SpeedDown1 =>
-            Effects.unboost(battle, player, move, options),
-        // zig fmt: on
-        .Sleep => Effects.sleep(battle, player, move, options),
-        else => unreachable,
-    };
-}
-
-fn alwaysHappens(
-    battle: anytype,
+fn onEnd(
+    state: anytype,
+    teams: *const Teams,
     player: Player,
     move: Move.Data,
     options: anytype,
 ) !void {
     return switch (move.effect) {
-        .DrainHP, .DreamEater => Effects.drainHP(battle, player, options),
-        .Explode => Effects.explode(battle, player),
-        .PayDay => Effects.payDay(battle, player, options),
-        .Rage => Effects.rage(battle, player),
-        .Recoil => Effects.recoil(battle, player, options),
+        .Bide => Effects.bide(state, player, options),
+        // zig fmt: off
+        .AttackUp1, .AttackUp2, .DefenseUp1, .DefenseUp2,
+        .EvasionUp1, .SpecialUp1, .SpecialUp2, .SpeedUp2 =>
+            Effects.boost(state, teams, player, move, options),
+        .AccuracyDown1, .AttackDown1, .DefenseDown1, .DefenseDown2, .SpeedDown1 =>
+            Effects.unboost(state, teams, player, move, options),
+        // zig fmt: on
+        .Sleep => Effects.sleep(state, player, move, options),
+        else => unreachable,
+    };
+}
+
+fn alwaysHappens(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !void {
+    return switch (move.effect) {
+        .DrainHP, .DreamEater => Effects.drainHP(state, teams, player, options),
+        .Explode => Effects.explode(state, player),
+        .PayDay => Effects.payDay(state, player, options),
+        .Rage => Effects.rage(state, player),
+        .Recoil => Effects.recoil(state, teams, player, options),
         .JumpKick => {},
         else => unreachable,
     };
 }
 
-fn moveEffect(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+fn moveEffect(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    move: Move.Data,
+    options: anytype,
+) !?Result {
     switch (move.effect) {
-        .BurnChance1, .BurnChance2 => try Effects.burnChance(battle, player, move, options),
-        .ConfusionChance => try Effects.confusion(battle, player, move, options),
-        .FlinchChance1, .FlinchChance2 => try Effects.flinchChance(battle, player, move, options),
-        .FreezeChance => return Effects.freezeChance(battle, player, move, options),
-        .HyperBeam => try Effects.hyperBeam(battle, player, options),
+        .BurnChance1, .BurnChance2 => try Effects.burnChance(state, player, move, options),
+        .ConfusionChance => try Effects.confusion(state, player, move, options),
+        .FlinchChance1, .FlinchChance2 => try Effects.flinchChance(state, player, move, options),
+        .FreezeChance => return Effects.freezeChance(state, player, move, options),
+        .HyperBeam => try Effects.hyperBeam(state, player, options),
         .MultiHit, .DoubleHit => unreachable,
         // Pokémon Showdown handles Twineedle's secondary effect in applyHits before |-hitcount|
         .Twineedle => {
             if (showdown) unreachable;
-            try Effects.poison(battle, player, Move.get(.PoisonSting), options);
+            try Effects.poison(state, player, Move.get(.PoisonSting), options);
         },
         .ParalyzeChance1, .ParalyzeChance2 => try Effects.paralyzeChance(
-            battle,
+            state,
             player,
             move,
             options,
         ),
-        .PoisonChance1, .PoisonChance2 => try Effects.poison(battle, player, move, options),
+        .PoisonChance1, .PoisonChance2 => try Effects.poison(state, player, move, options),
         // zig fmt: off
         .AttackDownChance, .DefenseDownChance, .SpecialDownChance, .SpeedDownChance =>
-            try Effects.unboost(battle, player, move, options),
+            try Effects.unboost(state, teams, player, move, options),
         // zig fmt: on
         else => {},
     }
@@ -2133,32 +2258,32 @@ fn moveEffect(battle: anytype, player: Player, move: Move.Data, options: anytype
 }
 
 pub const Effects = struct {
-    fn bide(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
+    fn bide(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
 
         side.active.volatiles.Bide = true;
         assert(!side.active.volatiles.Thrashing and !side.active.volatiles.Rage);
 
         side.active.volatiles.state = 0;
-        side.active.volatiles.attacks = Rolls.attackingDuration(battle, player, options);
+        side.active.volatiles.attacks = Rolls.attackingDuration(state, player, options);
         options.chance.observe(.attacking, player, .started);
 
-        try options.log.start(.{ battle.active(player), .Bide });
+        try options.log.start(.{ state.active(player), .Bide });
     }
 
-    fn burnChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var foe = battle.foe(player);
+    fn burnChance(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
 
         if (foe.active.volatiles.Substitute) return;
 
         if (Status.any(foe_stored.status)) {
-            if (showdown and !foe.active.types.includes(move.type)) battle.rng.advance(1);
+            if (showdown and !foe.active.types.includes(move.type)) state.rng.advance(1);
             // GLITCH: Freeze top move selection desync can occur if thawed Pokémon is slower
             if (Status.is(foe_stored.status, .FRZ)) {
                 assert(move.type == .Fire);
                 try options.log.curestatus(.{
-                    battle.active(player.foe()),
+                    state.active(player.foe()),
                     foe_stored.status,
                     .Message,
                 });
@@ -2168,84 +2293,84 @@ pub const Effects = struct {
         }
 
         if (foe.active.types.includes(move.type)) return;
-        if (!try Rolls.secondaryChance(battle, player, move.effect == .BurnChance1, options)) {
+        if (!try Rolls.secondaryChance(state, player, move.effect == .BurnChance1, options)) {
             return;
         }
 
         foe_stored.status = Status.init(.BRN);
         foe.active.stats.atk = @max(foe.active.stats.atk / 2, 1);
 
-        try options.log.status(.{ battle.active(player.foe()), foe_stored.status, .None });
+        try options.log.status(.{ state.active(player.foe()), foe_stored.status, .None });
     }
 
-    fn charge(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
+    fn charge(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
         var volatiles = &side.active.volatiles;
 
         volatiles.Charging = true;
         const move = side.last_selected_move;
         if (move == .Fly or move == .Dig) volatiles.Invulnerable = true;
         try options.log.laststill(.{});
-        try options.log.prepare(.{ battle.active(player), move });
+        try options.log.prepare(.{ state.active(player), move });
     }
 
-    fn confusion(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var foe = battle.foe(player);
+    fn confusion(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var foe = state.foe(player);
         const sub = foe.active.volatiles.Substitute;
 
         if (move.effect == .ConfusionChance) {
-            if (!try Rolls.confusionChance(battle, player, options)) return;
+            if (!try Rolls.confusionChance(state, player, options)) return;
         } else {
             if (showdown) {
-                if (!try checkHit(battle, player, move, options)) return;
-                if (sub) return options.log.fail(.{ battle.active(player.foe()), .None });
+                if (!try checkHit(state, player, move, options)) return;
+                if (sub) return options.log.fail(.{ state.active(player.foe()), .None });
             } else {
-                if (sub) return options.log.fail(.{ battle.active(player.foe()), .None });
-                if (!try checkHit(battle, player, move, options)) return;
+                if (sub) return options.log.fail(.{ state.active(player.foe()), .None });
+                if (!try checkHit(state, player, move, options)) return;
             }
         }
 
         if (foe.active.volatiles.Confusion) {
             if (!showdown and move.effect == .Confusion) {
-                try options.log.fail(.{ battle.active(player.foe()), .None });
+                try options.log.fail(.{ state.active(player.foe()), .None });
             }
             return;
         }
         foe.active.volatiles.Confusion = true;
 
-        foe.active.volatiles.confusion = Rolls.confusionDuration(battle, player, options);
+        foe.active.volatiles.confusion = Rolls.confusionDuration(state, player, options);
         options.chance.observe(.confusion, player.foe(), .started);
         options.calc.confusion(player.foe());
 
-        try options.log.start(.{ battle.active(player.foe()), .Confusion });
+        try options.log.start(.{ state.active(player.foe()), .Confusion });
     }
 
-    fn conversion(battle: anytype, player: Player, options: anytype) !void {
-        const foe = battle.foe(player);
+    fn conversion(state: anytype, player: Player, options: anytype) !void {
+        const foe = state.foe(player);
 
         if (foe.active.volatiles.Invulnerable) {
             try options.log.lastmiss(.{});
-            return options.log.miss(.{battle.active(player)});
+            return options.log.miss(.{state.active(player)});
         }
 
-        battle.side(player).active.types = foe.active.types;
+        state.side(player).active.types = foe.active.types;
         return options.log.start(.{
-            battle.active(player),
+            state.active(player),
             .TypeChange,
             foe.active.types,
-            battle.active(player.foe()),
+            state.active(player.foe()),
         });
     }
 
-    fn disable(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
-        var foe = battle.foe(player);
+    fn disable(state: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+        var foe = state.foe(player);
         var volatiles = &foe.active.volatiles;
-        const foe_ident = battle.active(player.foe());
+        const foe_ident = state.active(player.foe());
 
         // Pokémon Showdown checks hit/miss earlier in doMove, and checks PP (emitting |-fail|)
         // before silently returning if the target is already disabled
         if (!showdown) {
-            if (!try checkHit(battle, player, move, options)) return null;
+            if (!try checkHit(state, player, move, options)) return null;
             if (volatiles.disable_move != 0) {
                 try options.log.fail(.{ foe_ident, .None });
                 return null;
@@ -2253,36 +2378,24 @@ pub const Effects = struct {
         }
 
         var n: u4 = 0;
-        var owner_n: u4 = 0;
-        var enemy_n: u4 = 0;
-        var owner_any = false;
-        var enemy_any = false;
+        var any = false;
         for (foe.active.moves) |m| {
-            const owner_pp = m.pp > 0;
-            const enemy_pp = if (pkmn.options.mod) owner_pp else owner_pp != m.desync;
-            owner_any = owner_any or owner_pp;
-            enemy_any = enemy_any or enemy_pp;
-            if (m.id != .None) {
-                if (owner_pp) owner_n += 1;
-                if (enemy_pp) enemy_n += 1;
-                if (owner_pp or enemy_pp) n += 1;
+            if (m.pp > 0) {
+                any = true;
+                if (m.id != .None) n += 1;
             }
         }
 
-        // GLITCH: ExecuteEnemyMove never decrements wEnemyMonPP (desyncing if devices disagree on
-        // total PP), and Transform + Mirror Move / Metronome can leave PP > 0 only in empty slots
+        // GLITCH: Transform + Mirror Move / Metronome can leave PP > 0 only in empty slots
         // (softlocking DisableEffect's non-empty slot loop)
-        if (!pkmn.options.mod) {
-            if (owner_any != enemy_any) return .Error;
-            if (owner_any and (owner_n == 0 or enemy_n == 0)) return .Error;
-        }
+        if (!pkmn.options.mod and any and n == 0) return .Error;
 
         // Technically this is still considered simply a "miss" on the cartridge,
         // but diverging from Pokémon Showdown here would mostly just be pedantic
         if (n == 0) {
             // DisableEffect rolls BattleRandom for a non-empty slot before checking total PP
             if (!showdown) {
-                _ = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, true, options);
+                _ = try Rolls.moveSlot(state, player, &foe.active.moves, 0, true, options);
             }
             try options.log.fail(.{ foe_ident, .None });
             return null;
@@ -2290,13 +2403,10 @@ pub const Effects = struct {
         // Pokémon Showdown's addVolatile('disable') returns false without emitting |-fail|
         if (showdown and volatiles.disable_move != 0) return null;
 
-        const slot = try Rolls.moveSlot(battle, player, &foe.active.moves, n, false, options);
-        // GLITCH: ExecuteEnemyMove never decrements wEnemyMonPP, so rolling a slot where one
-        // device sees 0 PP (re-rolling) and the other sees >0 PP (disabling) desyncs
-        if (!pkmn.options.mod and foe.active.moves[slot - 1].desync) return .Error;
+        const slot = try Rolls.moveSlot(state, player, &foe.active.moves, n, false, options);
 
         volatiles.disable_move = @intCast(slot);
-        volatiles.disable_duration = Rolls.disableDuration(battle, player, options);
+        volatiles.disable_duration = Rolls.disableDuration(state, player, options);
         options.chance.observe(.disable, player.foe(), .started);
 
         const id = foe.active.move(volatiles.disable_move).id;
@@ -2305,26 +2415,28 @@ pub const Effects = struct {
         return null;
     }
 
-    fn drainHP(battle: anytype, player: Player, options: anytype) !void {
-        var stored = battle.side(player).stored();
-        const ident = battle.active(player);
+    fn drainHP(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+        const side = state.side(player);
+        var stored = side.stored();
+        const set = teams.get(player).stored(side);
+        const ident = state.active(player);
 
-        if (battle.last_damage == 0) {
+        if (state.last_damage == 0) {
             assert(showdown);
-            if (!battle.foe(player).active.volatiles.Substitute) return;
+            if (!state.foe(player).active.volatiles.Substitute) return;
         }
 
-        const drain = @max(battle.last_damage / 2, 1);
-        battle.last_damage = drain;
+        const drain = @max(state.last_damage / 2, 1);
+        state.last_damage = drain;
 
-        if (stored.hp == stored.stats.hp) return;
-        stored.hp = @min(stored.stats.hp, stored.hp + drain);
+        if (stored.hp == set.stats.hp) return;
+        stored.hp = @min(set.stats.hp, stored.hp + drain);
 
-        try options.log.heal(.{ ident, stored, .Drain, battle.active(player.foe()) });
+        try options.log.heal(.{ ident, stored, set, .Drain, state.active(player.foe()) });
     }
 
-    fn explode(battle: anytype, player: Player) !void {
-        var side = battle.side(player);
+    fn explode(state: anytype, player: Player) !void {
+        var side = state.side(player);
         var stored = side.stored();
 
         stored.hp = 0;
@@ -2337,11 +2449,11 @@ pub const Effects = struct {
         }
     }
 
-    fn flinchChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var volatiles = &battle.foe(player).active.volatiles;
+    fn flinchChance(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var volatiles = &state.foe(player).active.volatiles;
 
         if (volatiles.Substitute) return;
-        if (!try Rolls.secondaryChance(battle, player, move.effect == .FlinchChance1, options)) {
+        if (!try Rolls.secondaryChance(state, player, move.effect == .FlinchChance1, options)) {
             return;
         }
 
@@ -2349,9 +2461,9 @@ pub const Effects = struct {
         volatiles.Recharging = false;
     }
 
-    fn focusEnergy(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
-        const ident = battle.active(player);
+    fn focusEnergy(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
+        const ident = state.active(player);
 
         if (side.active.volatiles.FocusEnergy) {
             if (!showdown) try options.log.fail(.{ ident, .None });
@@ -2362,20 +2474,20 @@ pub const Effects = struct {
         try options.log.start(.{ ident, .FocusEnergy });
     }
 
-    fn freezeChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
-        var foe = battle.foe(player);
+    fn freezeChance(state: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
-        const foe_ident = battle.active(player.foe());
+        const foe_ident = state.active(player.foe());
 
         if (foe.active.volatiles.Substitute) return null;
 
         if (Status.any(foe_stored.status)) {
-            if (showdown and !foe.active.types.includes(move.type)) battle.rng.advance(1);
+            if (showdown and !foe.active.types.includes(move.type)) state.rng.advance(1);
             return null;
         }
 
         if (foe.active.types.includes(move.type)) return null;
-        if (!try Rolls.secondaryChance(battle, player, true, options)) return null;
+        if (!try Rolls.secondaryChance(state, player, true, options)) return null;
         // Freeze Clause Mod
         if (pkmn.options.mod) for (foe.pokemon) |p| if (Status.is(p.status, .FRZ)) return null;
 
@@ -2391,63 +2503,64 @@ pub const Effects = struct {
         return null;
     }
 
-    fn haze(battle: anytype, player: Player, options: anytype) !void {
+    fn haze(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
         var log = options.log;
-        var side = battle.side(player);
-        var foe = battle.foe(player);
+        var side = state.side(player);
+        var foe = state.foe(player);
 
         var foe_stored = foe.stored();
 
-        const player_ident = battle.active(player);
-        const foe_ident = battle.active(player.foe());
+        const player_ident = state.active(player);
+        const foe_ident = state.active(player.foe());
 
         side.active.boosts = .{};
         foe.active.boosts = .{};
 
-        copyStats(&side.active.stats, unmodifiedStats(battle, side));
-        copyStats(&foe.active.stats, unmodifiedStats(battle, foe));
+        copyStats(&side.active.stats, unmodifiedStats(teams, side, teams.get(player)));
+        copyStats(&foe.active.stats, unmodifiedStats(teams, foe, teams.get(player.foe())));
 
         try log.activate(.{ player_ident, .Haze });
         try log.clearallboost(.{});
 
         // Pokémon Showdown clears P1 then P2 instead of status -> side -> foe
         if (showdown) {
-            for (&battle.sides, 0..) |*s, i| {
+            for (&state.sides, 0..) |*s, i| {
                 const p: Player = @fromBackingInt(@intCast(i));
                 if (p != player and Status.any(s.stored().status)) {
                     if (Status.is(s.stored().status, .FRZ) or Status.is(s.stored().status, .SLP)) {
-                        setSkipTurn(battle, p);
+                        setSkipTurn(state, p);
                     }
                     try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                     s.stored().status = 0;
                     options.chance.haze(.sleep, p);
                 } else if (showdown and s.stored().status == Status.TOX) {
                     s.stored().status = Status.init(.PSN);
-                    try log.status(.{ battle.active(p), s.stored().status, .None });
+                    try log.status(.{ state.active(p), s.stored().status, .None });
                 }
-                try clearVolatiles(battle, p, options);
+                try clearVolatiles(state, p, options);
             }
         } else {
             if (Status.any(foe_stored.status)) {
                 if (Status.is(foe_stored.status, .FRZ) or Status.is(foe_stored.status, .SLP)) {
-                    setSkipTurn(battle, player.foe());
+                    setSkipTurn(state, player.foe());
                     options.chance.haze(.sleep, player.foe());
                 }
                 try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                 foe_stored.status = 0;
             }
-            try clearVolatiles(battle, player, options);
-            try clearVolatiles(battle, player.foe(), options);
+            try clearVolatiles(state, player, options);
+            try clearVolatiles(state, player.foe(), options);
         }
     }
 
-    fn heal(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
+    fn heal(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+        var side = state.side(player);
         var stored = side.stored();
-        const ident = battle.active(player);
+        const set = teams.get(player).stored(side);
+        const ident = state.active(player);
 
         // GLITCH: HP recovery move failure glitches
-        const delta = stored.stats.hp - stored.hp;
+        const delta = set.stats.hp - stored.hp;
         if (delta == 0 or (delta & 255 == 255 and stored.hp % 256 != 0)) {
             return options.log.fail(.{ ident, .None });
         }
@@ -2455,47 +2568,47 @@ pub const Effects = struct {
         const rest = side.last_selected_move == .Rest;
         if (rest) {
             // Adding the sleep status runs the sleep condition handler to roll duration
-            if (showdown) battle.rng.advance(1);
+            if (showdown) state.rng.advance(1);
             stored.status = Status.slf(2);
             try options.log.status(.{ ident, stored.status, .From, Move.Rest });
-            stored.hp = stored.stats.hp;
+            stored.hp = set.stats.hp;
         } else {
-            stored.hp = @min(stored.stats.hp, stored.hp + (stored.stats.hp / 2));
+            stored.hp = @min(set.stats.hp, stored.hp + (set.stats.hp / 2));
         }
-        try options.log.heal(.{ ident, stored, if (rest) Heal.Silent else Heal.None });
+        try options.log.heal(.{ ident, stored, set, if (rest) Heal.Silent else Heal.None });
     }
 
-    fn hyperBeam(battle: anytype, player: Player, options: anytype) !void {
-        battle.side(player).active.volatiles.Recharging = true;
-        try options.log.mustrecharge(.{battle.active(player)});
+    fn hyperBeam(state: anytype, player: Player, options: anytype) !void {
+        state.side(player).active.volatiles.Recharging = true;
+        try options.log.mustrecharge(.{state.active(player)});
     }
 
-    fn leechSeed(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var foe = battle.foe(player);
+    fn leechSeed(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var foe = state.foe(player);
 
         if (showdown) {
             // Invulnerability trumps type immunity on Pokémon Showdown
             if (!foe.active.volatiles.Invulnerable and foe.active.types.includes(.Grass)) {
-                return options.log.immune(.{ battle.active(player.foe()), .None });
+                return options.log.immune(.{ state.active(player.foe()), .None });
             }
-            if (!try checkHit(battle, player, move, options)) return;
+            if (!try checkHit(state, player, move, options)) return;
             if (foe.active.volatiles.LeechSeed) return;
         } else {
-            if (!try checkHit(battle, player, move, options)) return;
+            if (!try checkHit(state, player, move, options)) return;
             if (foe.active.types.includes(.Grass) or foe.active.volatiles.LeechSeed) {
                 try options.log.lastmiss(.{});
-                return options.log.miss(.{battle.active(player)});
+                return options.log.miss(.{state.active(player)});
             }
         }
 
         foe.active.volatiles.LeechSeed = true;
 
-        try options.log.start(.{ battle.active(player.foe()), .LeechSeed });
+        try options.log.start(.{ state.active(player.foe()), .LeechSeed });
     }
 
-    fn lightScreen(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
-        const ident = battle.active(player);
+    fn lightScreen(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
+        const ident = state.active(player);
 
         if (side.active.volatiles.LightScreen) return options.log.fail(.{ ident, .None });
         side.active.volatiles.LightScreen = true;
@@ -2503,25 +2616,25 @@ pub const Effects = struct {
         try options.log.start(.{ ident, .LightScreen });
     }
 
-    fn mimic(battle: anytype, player: Player, move: Move.Data, mslot: u8, options: anytype) !void {
-        var side = battle.side(player);
-        var foe = battle.foe(player);
+    fn mimic(state: anytype, player: Player, move: Move.Data, mslot: u8, options: anytype) !void {
+        var side = state.side(player);
+        var foe = state.foe(player);
 
         assert(pkmn.options.mod or
             side.active.move(mslot).id == .Mimic or
             side.active.move(mslot).id == .Metronome or
             side.active.move(mslot).id == .MirrorMove);
-        if (!try checkHit(battle, player, move, options)) return;
+        if (!try checkHit(state, player, move, options)) return;
 
-        const rslot = try Rolls.moveSlot(battle, player, &foe.active.moves, 0, false, options);
+        const rslot = try Rolls.moveSlot(state, player, &foe.active.moves, 0, false, options);
         side.active.move(mslot).id = foe.active.move(rslot).id;
 
-        try options.log.start(.{ battle.active(player), .Mimic, side.active.move(mslot).id });
+        try options.log.start(.{ state.active(player), .Mimic, side.active.move(mslot).id });
     }
 
-    fn mist(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
-        const ident = battle.active(player);
+    fn mist(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
+        const ident = state.active(player);
 
         if (side.active.volatiles.Mist) {
             if (!showdown) try options.log.fail(.{ ident, .None });
@@ -2532,23 +2645,23 @@ pub const Effects = struct {
         try options.log.start(.{ ident, .Mist });
     }
 
-    fn multiHit(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var side = battle.side(player);
+    fn multiHit(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var side = state.side(player);
 
         assert(!side.active.volatiles.MultiHit);
         side.active.volatiles.MultiHit = true;
 
         side.active.volatiles.attacks = if (move.effect == .MultiHit)
-            try Rolls.distribution(battle, .MultiHit, player, options)
+            try Rolls.distribution(state, .MultiHit, player, options)
         else
             2;
     }
 
-    fn paralyze(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    fn paralyze(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
         var log = options.log;
-        var foe = battle.foe(player);
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
-        const foe_ident = battle.active(player.foe());
+        const foe_ident = state.active(player.foe());
 
         // Only Thunder Wave checks for type-immunity, not Glare
         const immune = move.type == .Electric and foe.active.types.immune(move.type);
@@ -2557,7 +2670,7 @@ pub const Effects = struct {
             // Invulnerability trumps type immunity on Pokémon Showdown
             if (immune and !foe.active.volatiles.Invulnerable) {
                 return log.immune(.{ foe_ident, .None });
-            } else if (!try checkHit(battle, player, move, options)) return;
+            } else if (!try checkHit(state, player, move, options)) return;
         }
         if (Status.any(foe_stored.status)) {
             return log.fail(.{
@@ -2567,7 +2680,7 @@ pub const Effects = struct {
         }
         if (!showdown) {
             if (immune) return log.immune(.{ foe_ident, .None });
-            if (!try checkHit(battle, player, move, options)) return;
+            if (!try checkHit(state, player, move, options)) return;
         }
 
         foe_stored.status = Status.init(.PAR);
@@ -2576,48 +2689,48 @@ pub const Effects = struct {
         try log.status(.{ foe_ident, foe_stored.status, .None });
     }
 
-    fn paralyzeChance(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var foe = battle.foe(player);
+    fn paralyzeChance(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
 
         if (foe.active.volatiles.Substitute) return;
 
         if (Status.any(foe_stored.status)) {
-            return if (showdown and !foe.active.types.includes(move.type)) battle.rng.advance(1);
+            return if (showdown and !foe.active.types.includes(move.type)) state.rng.advance(1);
         }
 
         // Body Slam can't paralyze a Normal type Pokémon
         if (foe.active.types.includes(move.type)) return;
-        if (!try Rolls.secondaryChance(battle, player, move.effect == .ParalyzeChance1, options)) {
+        if (!try Rolls.secondaryChance(state, player, move.effect == .ParalyzeChance1, options)) {
             return;
         }
 
         foe_stored.status = Status.init(.PAR);
         foe.active.stats.spe = @max(foe.active.stats.spe / 4, 1);
 
-        try options.log.status(.{ battle.active(player.foe()), foe_stored.status, .None });
+        try options.log.status(.{ state.active(player.foe()), foe_stored.status, .None });
     }
 
-    fn payDay(battle: anytype, player: Player, options: anytype) !void {
-        if (!showdown or !battle.foe(player).active.volatiles.Substitute) {
+    fn payDay(state: anytype, player: Player, options: anytype) !void {
+        if (!showdown or !state.foe(player).active.volatiles.Substitute) {
             try options.log.fieldactivate(.{});
         }
     }
 
-    fn poison(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    fn poison(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
         var log = options.log;
-        var foe = battle.foe(player);
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
-        const foe_ident = battle.active(player.foe());
-        const toxic = battle.side(player).last_selected_move == .Toxic;
+        const foe_ident = state.active(player.foe());
+        const toxic = state.side(player).last_selected_move == .Toxic;
 
-        if (showdown and move.effect == .Poison and !try checkHit(battle, player, move, options)) {
+        if (showdown and move.effect == .Poison and !try checkHit(state, player, move, options)) {
             return;
         } else if (foe.active.volatiles.Substitute) {
             if (move.effect != .Poison) return;
             return log.fail(.{ foe_ident, .None });
         } else if (Status.any(foe_stored.status)) {
-            if (move.effect != .Poison) return if (showdown) battle.rng.advance(1);
+            if (move.effect != .Poison) return if (showdown) state.rng.advance(1);
             // Pokémon Showdown considers Toxic to be a status even in Generation I and so
             // will not include a fail reason for Toxic vs. Poison or vice-versa...
             return log.fail(.{ foe_ident, if (Status.is(foe_stored.status, .PSN))
@@ -2630,14 +2743,14 @@ pub const Effects = struct {
             else
                 Fail.None });
         } else if (foe.active.types.includes(.Poison)) {
-            if (move.effect != .Poison) return if (showdown) battle.rng.advance(1);
+            if (move.effect != .Poison) return if (showdown) state.rng.advance(1);
             return log.immune(.{ foe_ident, .None });
         }
 
         if (move.effect == .Poison) {
-            if (!showdown and !try checkHit(battle, player, move, options)) return;
+            if (!showdown and !try checkHit(state, player, move, options)) return;
         } else {
-            if (!try Rolls.poisonChance(battle, player, move.effect == .PoisonChance1, options)) {
+            if (!try Rolls.poisonChance(state, player, move.effect == .PoisonChance1, options)) {
                 return;
             }
         }
@@ -2652,29 +2765,30 @@ pub const Effects = struct {
         try log.status(.{ foe_ident, foe_stored.status, .None });
     }
 
-    fn rage(battle: anytype, player: Player) !void {
-        var volatiles = &battle.side(player).active.volatiles;
+    fn rage(state: anytype, player: Player) !void {
+        var volatiles = &state.side(player).active.volatiles;
         assert(!volatiles.Bide);
         volatiles.Rage = true;
     }
 
-    fn recoil(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
+    fn recoil(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+        var side = state.side(player);
         var stored = side.stored();
+        const set = teams.get(player).stored(side);
 
-        assert(showdown or battle.last_damage > 0);
-        if (showdown and battle.last_damage == 0) return;
+        assert(showdown or state.last_damage > 0);
+        if (showdown and state.last_damage == 0) return;
 
-        const damage: i16 = @intCast(@max(battle.last_damage /
+        const damage: i16 = @intCast(@max(state.last_damage /
             @as(u8, if (side.last_selected_move == .Struggle) 2 else 4), 1));
         stored.hp = @intCast(@max(@as(i16, @intCast(stored.hp)) - damage, 0));
 
-        try options.log.damage(.{ battle.active(player), stored, .Recoil });
+        try options.log.damage(.{ state.active(player), stored, set, .Recoil });
     }
 
-    fn reflect(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
-        const ident = battle.active(player);
+    fn reflect(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
+        const ident = state.active(player);
 
         if (side.active.volatiles.Reflect) return options.log.fail(.{ ident, .None });
         side.active.volatiles.Reflect = true;
@@ -2682,10 +2796,10 @@ pub const Effects = struct {
         try options.log.start(.{ ident, .Reflect });
     }
 
-    fn sleep(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        var foe = battle.foe(player);
+    fn sleep(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        var foe = state.foe(player);
         var foe_stored = foe.stored();
-        const foe_ident = battle.active(player.foe());
+        const foe_ident = state.active(player.foe());
 
         if (foe.active.volatiles.Recharging) {
             // Hit test not applied if the target is recharging (bypass)
@@ -2699,7 +2813,7 @@ pub const Effects = struct {
                 });
             }
             // If moveHit in doMove didn't return true Pokémon Showdown wouldn't be in here
-            if (!showdown and !try checkHit(battle, player, move, options)) return;
+            if (!showdown and !try checkHit(state, player, move, options)) return;
         }
 
         // Sleep Clause Mod
@@ -2710,80 +2824,87 @@ pub const Effects = struct {
         }
         foe.active.volatiles.Recharging = false;
 
-        foe_stored.status = Status.slp(Rolls.sleepDuration(battle, player, options));
+        foe_stored.status = Status.slp(Rolls.sleepDuration(state, player, options));
         options.chance.observe(.sleep, player.foe(), .started);
 
-        const last = battle.side(player).last_selected_move;
+        const last = state.side(player).last_selected_move;
         try options.log.status(.{ foe_ident, foe_stored.status, .From, last });
     }
 
-    fn splash(battle: anytype, player: Player, options: anytype) !void {
-        try options.log.activate(.{ battle.active(player), .Splash });
+    fn splash(state: anytype, player: Player, options: anytype) !void {
+        try options.log.activate(.{ state.active(player), .Splash });
     }
 
-    fn substitute(battle: anytype, player: Player, residual: *bool, options: anytype) !void {
-        var side = battle.side(player);
+    fn substitute(
+        state: anytype,
+        teams: *const Teams,
+        player: Player,
+        residual: *bool,
+        options: anytype,
+    ) !void {
+        var side = state.side(player);
+        const set = teams.get(player).stored(side);
         if (side.active.volatiles.Substitute) {
-            return options.log.fail(.{ battle.active(player), .Substitute });
+            return options.log.fail(.{ state.active(player), .Substitute });
         }
 
-        assert(side.stored().stats.hp <= 1023);
+        assert(set.stats.hp <= 1023);
         // Will be 0 if HP is <= 3 meaning that the user gets a 1 HP Substitute for "free"
-        const hp: u8 = @intCast(side.stored().stats.hp / 4);
+        const hp: u8 = @intCast(set.stats.hp / 4);
         // Pokénon Showdown incorrectly checks for 1/4 HP based on `target.maxhp / 4` which returns
         // a floating point value and thus only correctly implements the Substitute 1/4 glitch when
         // the target's HP is exactly divisible by 4 (here we're using an inlined divCeil routine to
         // avoid having to convert to floating point)
-        const required_hp = if (showdown) @divFloor(side.stored().stats.hp - 1, 4) + 1 else hp;
+        const required_hp = if (showdown) @divFloor(set.stats.hp - 1, 4) + 1 else hp;
         if (side.stored().hp < required_hp) {
-            return options.log.fail(.{ battle.active(player), .Weak });
+            return options.log.fail(.{ state.active(player), .Weak });
         }
 
         // GLITCH: can leave the user with 0 HP (faints later) because didn't check '<=' above
         side.stored().hp -= hp;
         side.active.volatiles.substitute = hp + 1;
         side.active.volatiles.Substitute = true;
-        try options.log.start(.{ battle.active(player), .Substitute });
+        try options.log.start(.{ state.active(player), .Substitute });
         if (hp > 0) {
-            try options.log.damage(.{ battle.active(player), side.stored(), .None });
+            try options.log.damage(.{ state.active(player), side.stored(), set, .None });
             if (showdown and side.stored().hp == 0) residual.* = false;
         }
     }
 
-    fn switchAndTeleport(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    fn switchAndTeleport(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
         // Whirlwind/Roar should not roll to hit/reset damage but Pokémon Showdown does anyway
         if (showdown) {
-            if (battle.side(player).last_selected_move == .Teleport) return;
-            _ = try checkHit(battle, player, move, options);
-            battle.last_damage = 0;
+            if (state.side(player).last_selected_move == .Teleport) return;
+            _ = try checkHit(state, player, move, options);
+            state.last_damage = 0;
         } else {
-            try options.log.fail(.{ battle.active(player), .None });
+            try options.log.fail(.{ state.active(player), .None });
             try options.log.laststill(.{});
         }
     }
 
-    fn thrashing(battle: anytype, player: Player, options: anytype) void {
-        var volatiles = &battle.side(player).active.volatiles;
+    fn thrashing(state: anytype, player: Player, options: anytype) void {
+        var volatiles = &state.side(player).active.volatiles;
         assert(!volatiles.Thrashing);
         assert(!volatiles.Bide);
 
         volatiles.Thrashing = true;
-        volatiles.attacks = Rolls.attackingDuration(battle, player, options);
+        volatiles.attacks = Rolls.attackingDuration(state, player, options);
 
         options.chance.observe(.attacking, player, .started);
     }
 
-    fn transform(battle: anytype, player: Player, options: anytype) !?Result {
-        var side = battle.side(player);
-        const foe = battle.foe(player);
-        const foe_ident = battle.active(player.foe());
+    fn transform(state: anytype, player: Player, options: anytype) !?Result {
+        var side = state.side(player);
+        const foe = state.foe(player);
+        const foe_ident = state.active(player.foe());
 
         // GLITCH: TransformEffect_ checks wPlayerBattleStatus1.INVULNERABLE on the user's device
         // (failing) while overwriting `a` with hWhoseTurn (1) on the opponent's device (succeeding)
         if (!showdown and side.active.volatiles.Invulnerable) {
             if (!pkmn.options.mod) return .Error;
-            battle.lastMove(player).index = 1;
-            try options.log.fail(.{ battle.active(player), .None });
+            state.lastMove(player).index = 1;
+            try options.log.fail(.{ state.active(player), .None });
             return null;
         }
 
@@ -2800,18 +2921,18 @@ pub const Effects = struct {
         side.active.species = foe.active.species;
         side.active.types = foe.active.types;
         side.active.boosts = foe.active.boosts;
-        battle.lastMove(player).index = 1;
+        state.lastMove(player).index = 1;
         for (foe.active.moves, 0..) |m, i| {
             side.active.moves[i] = .{ .id = m.id, .pp = if (m.id != .None) 5 else 0 };
         }
 
-        try options.log.transform(.{ battle.active(player), foe_ident });
+        try options.log.transform(.{ state.active(player), foe_ident });
         return null;
     }
 
-    fn binding(battle: anytype, player: Player, options: anytype) !void {
-        var side = battle.side(player);
-        var foe = battle.foe(player);
+    fn binding(state: anytype, player: Player, options: anytype) !void {
+        var side = state.side(player);
+        var foe = state.foe(player);
 
         if (side.active.volatiles.Binding) return;
         side.active.volatiles.Binding = true;
@@ -2819,10 +2940,10 @@ pub const Effects = struct {
         // (Pokémon Showdown clears Recharging in onTryMove instead)
         if (!showdown) {
             foe.active.volatiles.Recharging = false;
-        } else if (foe.stored().hp == 0) return battle.rng.advance(1);
+        } else if (foe.stored().hp == 0) return state.rng.advance(1);
 
         side.active.volatiles.attacks =
-            try Rolls.distribution(battle, .Binding, player, options) - 1;
+            try Rolls.distribution(state, .Binding, player, options) - 1;
         options.chance.observe(.binding, player, .started);
     }
 
@@ -2832,7 +2953,13 @@ pub const Effects = struct {
         reason: Boost,
     };
 
-    fn boost(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
+    fn boost(
+        state: anytype,
+        teams: *const Teams,
+        player: Player,
+        move: Move.Data,
+        options: anytype,
+    ) !void {
         const mod: StatMod = switch (move.effect) {
             .AttackUp1 => .{ .stat = .atk, .reason = .Attack },
             .AttackUp2 => .{ .stat = .atk, .n = 2, .reason = .Attack },
@@ -2845,19 +2972,25 @@ pub const Effects = struct {
             .EvasionUp1 => .{ .stat = .evasion, .reason = .Evasion },
             else => unreachable,
         };
-        const side = battle.side(player);
-        const ident = battle.active(player);
-        if (!try modifyStat(battle, side, ident, .up, mod, true, options)) return;
+        const side = state.side(player);
+        const ident = state.active(player);
+        if (!try modifyStat(teams, side, teams.get(player), ident, .up, mod, true, options)) return;
         // Pokémon Showdown doesn't re-apply status modifiers after Rage boosts
         if (showdown and move.effect == .Rage) return;
 
         // GLITCH: Stat modification errors glitch
-        statusModify(battle.foe(player).stored().status, &battle.foe(player).active.stats);
+        statusModify(state.foe(player).stored().status, &state.foe(player).active.stats);
     }
 
-    fn unboost(battle: anytype, player: Player, move: Move.Data, options: anytype) !void {
-        const foe = battle.foe(player);
-        const foe_ident = battle.active(player.foe());
+    fn unboost(
+        state: anytype,
+        teams: *const Teams,
+        player: Player,
+        move: Move.Data,
+        options: anytype,
+    ) !void {
+        const foe = state.foe(player);
+        const foe_ident = state.active(player.foe());
         const secondary = move.effect.isStatDownChance();
 
         if (foe.active.volatiles.Substitute) {
@@ -2865,11 +2998,11 @@ pub const Effects = struct {
         }
 
         if (secondary) {
-            const proc = try Rolls.unboost(battle, player, options);
+            const proc = try Rolls.unboost(state, player, options);
             if (!proc or foe.active.volatiles.Invulnerable) return;
         } else {
             // checkHit already checks for Invulnerable
-            if (!showdown and !try checkHit(battle, player, move, options)) return;
+            if (!showdown and !try checkHit(state, player, move, options)) return;
         }
 
         const mod: StatMod = switch (move.effect) {
@@ -2882,15 +3015,25 @@ pub const Effects = struct {
             else => unreachable,
         };
         const fail = showdown or !secondary;
-        if (!try modifyStat(battle, foe, foe_ident, .down, mod, fail, options)) return;
+        if (!try modifyStat(
+            teams,
+            foe,
+            teams.get(player.foe()),
+            foe_ident,
+            .down,
+            mod,
+            fail,
+            options,
+        )) return;
 
         // GLITCH: Stat modification errors glitch
         statusModify(foe.stored().status, &foe.active.stats);
     }
 
     fn modifyStat(
-        battle: anytype,
+        teams: *const Teams,
         side: *Side,
+        team: *const Team,
         ident: ID,
         comptime dir: enum { up, down },
         mod: StatMod,
@@ -2934,7 +3077,7 @@ pub const Effects = struct {
                 return false;
             }
             const mult = BOOSTS[@as(u4, @intCast(@as(i8, val) + 6))];
-            const base: u32 = statField(unmodifiedStats(battle, side), mod.stat).*;
+            const base: u32 = statField(unmodifiedStats(teams, side, team), mod.stat).*;
             const scaled = (base * mult) >> 16;
             ptr.* = @intCast(if (up) @min(MAX_STAT_VALUE, scaled) else @max(1, scaled));
         }
@@ -2949,7 +3092,8 @@ pub const Effects = struct {
     }
 };
 
-fn statField(stats: *Stats(u16), stat: data.Boosts.Boost) *u16 {
+fn statField(stats: anytype, stat: data.Boosts.Boost) PointerType(@TypeOf(stats), u16) {
+    assert(util.isPointerTo(stats, Stats(u16)));
     return switch (stat) {
         .atk => &stats.atk,
         .def => &stats.def,
@@ -2966,10 +3110,10 @@ fn copyStats(dst: *Stats(u16), src: *const Stats(u16)) void {
     dst.spc = src.spc;
 }
 
-fn unmodifiedStats(battle: anytype, side: *Side) *Stats(u16) {
-    if (!side.active.volatiles.Transform) return &side.stored().stats;
+fn unmodifiedStats(teams: *const Teams, side: *const Side, team: *const Team) *const Stats(u16) {
+    if (!side.active.volatiles.Transform) return &team.stored(side).stats;
     const id = ID.from(side.active.volatiles.transform);
-    return &battle.side(id.player).pokemon[id.id - 1].stats;
+    return &teams.get(id.player).sets[id.id - 1].stats;
 }
 
 fn statusModify(status: u8, stats: *Stats(u16)) void {
@@ -2985,11 +3129,11 @@ fn isForced(active: anytype) bool {
         active.volatiles.Thrashing or active.volatiles.Charging;
 }
 
-fn clearVolatiles(battle: anytype, who: Player, options: anytype) !void {
+fn clearVolatiles(state: anytype, who: Player, options: anytype) !void {
     var log = options.log;
-    var side = battle.side(who);
+    var side = state.side(who);
     var volatiles = &side.active.volatiles;
-    const ident = battle.active(who);
+    const ident = state.active(who);
 
     if (volatiles.disable_move != 0) {
         volatiles.disable_move = 0;
@@ -3050,23 +3194,23 @@ fn decrement(
 }
 
 pub const Rolls = struct {
-    fn speedTie(battle: anytype, options: anytype) !bool {
+    fn speedTie(state: anytype, options: anytype) !bool {
         const p1 = if (options.calc.overridden(.P1, .speed_tie)) |player|
             player == .P1
-        else if (@hasDecl(@TypeOf(battle.rng), "speedTie"))
-            battle.rng.speedTie()
+        else if (@hasDecl(@TypeOf(state.rng), "speedTie"))
+            state.rng.speedTie()
         else if (showdown)
-            battle.rng.range(u8, 0, 2) == 0
+            state.rng.range(u8, 0, 2) == 0
         else
             // P1 is the link host (USING_INTERNAL_CLOCK), which inverts the < 128 speed-tie roll
-            battle.rng.next() >= Gen12.percent(50) + 1;
+            state.rng.next() >= Gen12.percent(50) + 1;
 
         try options.chance.speedTie(p1);
         return p1;
     }
 
     fn criticalHit(
-        battle: anytype,
+        state: anytype,
         player: Player,
         rate: u8,
         spurious: bool,
@@ -3075,27 +3219,27 @@ pub const Rolls = struct {
         const overridden = if (spurious) null else options.calc.overridden(player, .critical_hit);
         const crit = if (overridden) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "criticalHit"))
-            battle.rng.criticalHit(player, rate)
+        else if (@hasDecl(@TypeOf(state.rng), "criticalHit"))
+            state.rng.criticalHit(player, rate)
         else if (showdown)
-            battle.rng.chance(u8, rate, 256)
+            state.rng.chance(u8, rate, 256)
         else
-            std.math.rotl(u8, battle.rng.next(), 3) < rate;
+            std.math.rotl(u8, state.rng.next(), 3) < rate;
 
         if (spurious) return false;
         try options.chance.criticalHit(player, crit, rate);
         return crit;
     }
 
-    fn damage(battle: anytype, player: Player, options: anytype) !u8 {
+    fn damage(state: anytype, player: Player, options: anytype) !u8 {
         const roll = if (options.calc.overridden(player, .damage)) |val|
             val
-        else if (@hasDecl(@TypeOf(battle.rng), "damage"))
-            battle.rng.damage(player)
+        else if (@hasDecl(@TypeOf(state.rng), "damage"))
+            state.rng.damage(player)
         else roll: {
-            if (showdown) break :roll battle.rng.range(u8, 217, 256);
+            if (showdown) break :roll state.rng.range(u8, 217, 256);
             while (true) {
-                const r = std.math.rotr(u8, battle.rng.next(), 1);
+                const r = std.math.rotr(u8, state.rng.next(), 1);
                 if (r >= 217) break :roll r;
             }
         };
@@ -3106,7 +3250,7 @@ pub const Rolls = struct {
     }
 
     const uN = if (pkmn.options.miss) u8 else u9;
-    fn hit(battle: anytype, player: Player, accuracy: u8, options: anytype) !bool {
+    fn hit(state: anytype, player: Player, accuracy: u8, options: anytype) !bool {
         const acc: uN = if (pkmn.options.miss) accuracy else @as(uN, accuracy) + 1;
         const overridden = if (!pkmn.options.miss and acc == 256)
             null
@@ -3114,115 +3258,115 @@ pub const Rolls = struct {
             options.calc.overridden(player, .hit);
         const ok = if (overridden) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "hit"))
-            battle.rng.hit(player, acc)
+        else if (@hasDecl(@TypeOf(state.rng), "hit"))
+            state.rng.hit(player, acc)
         else if (showdown)
-            battle.rng.chance(uN, acc, 256)
+            state.rng.chance(uN, acc, 256)
         else
-            battle.rng.next() < acc;
+            state.rng.next() < acc;
 
         try options.chance.hit(player, ok, acc);
         return ok;
     }
 
-    fn confused(battle: anytype, player: Player, options: anytype) !bool {
+    fn confused(state: anytype, player: Player, options: anytype) !bool {
         const cfz = if (options.calc.overridden(player, .confused)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "confused"))
-            battle.rng.confused(player)
+        else if (@hasDecl(@TypeOf(state.rng), "confused"))
+            state.rng.confused(player)
         else if (showdown)
-            !battle.rng.chance(u8, 128, 256)
+            !state.rng.chance(u8, 128, 256)
         else
-            battle.rng.next() >= Gen12.percent(50) + 1;
+            state.rng.next() >= Gen12.percent(50) + 1;
 
         try options.chance.confused(player, cfz);
         return cfz;
     }
 
-    fn paralyzed(battle: anytype, player: Player, options: anytype) !bool {
+    fn paralyzed(state: anytype, player: Player, options: anytype) !bool {
         const par = if (options.calc.overridden(player, .paralyzed)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "paralyzed"))
-            battle.rng.paralyzed(player)
+        else if (@hasDecl(@TypeOf(state.rng), "paralyzed"))
+            state.rng.paralyzed(player)
         else if (showdown)
-            battle.rng.chance(u8, 63, 256)
+            state.rng.chance(u8, 63, 256)
         else
-            battle.rng.next() < Gen12.percent(25);
+            state.rng.next() < Gen12.percent(25);
 
         try options.chance.paralyzed(player, par);
         return par;
     }
 
-    fn confusionChance(battle: anytype, player: Player, options: anytype) !bool {
+    fn confusionChance(state: anytype, player: Player, options: anytype) !bool {
         const proc = if (options.calc.overridden(player, .secondary_chance)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "secondaryChance"))
-            battle.rng.secondaryChance(player, 25)
+        else if (@hasDecl(@TypeOf(state.rng), "secondaryChance"))
+            state.rng.secondaryChance(player, 25)
         else if (showdown)
-            battle.rng.chance(u8, 25, 256)
+            state.rng.chance(u8, 25, 256)
         else
-            battle.rng.next() < Gen12.percent(10);
+            state.rng.next() < Gen12.percent(10);
 
         try options.chance.secondaryChance(player, proc, 25);
         return proc;
     }
 
-    fn secondaryChance(battle: anytype, player: Player, low: bool, options: anytype) !bool {
+    fn secondaryChance(state: anytype, player: Player, low: bool, options: anytype) !bool {
         const rate: u8 = if (low) 26 else 77;
 
         const proc = if (options.calc.overridden(player, .secondary_chance)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "secondaryChance"))
-            battle.rng.secondaryChance(player, rate)
+        else if (@hasDecl(@TypeOf(state.rng), "secondaryChance"))
+            state.rng.secondaryChance(player, rate)
         else if (showdown)
-            battle.rng.chance(u8, rate, 256)
+            state.rng.chance(u8, rate, 256)
         else
-            battle.rng.next() < 1 + (if (low) Gen12.percent(10) else Gen12.percent(30));
+            state.rng.next() < 1 + (if (low) Gen12.percent(10) else Gen12.percent(30));
 
         try options.chance.secondaryChance(player, proc, rate);
         return proc;
     }
 
-    fn poisonChance(battle: anytype, player: Player, low: bool, options: anytype) !bool {
+    fn poisonChance(state: anytype, player: Player, low: bool, options: anytype) !bool {
         const rate: u8 = if (low) 52 else 103;
 
         const proc = if (options.calc.overridden(player, .secondary_chance)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "secondaryChance"))
-            battle.rng.secondaryChance(player, rate)
+        else if (@hasDecl(@TypeOf(state.rng), "secondaryChance"))
+            state.rng.secondaryChance(player, rate)
         else if (showdown)
-            battle.rng.chance(u8, rate, 256)
+            state.rng.chance(u8, rate, 256)
         else
-            battle.rng.next() < 1 + (if (low) Gen12.percent(20) else Gen12.percent(40));
+            state.rng.next() < 1 + (if (low) Gen12.percent(20) else Gen12.percent(40));
 
         try options.chance.secondaryChance(player, proc, rate);
         return proc;
     }
 
-    fn unboost(battle: anytype, player: Player, options: anytype) !bool {
+    fn unboost(state: anytype, player: Player, options: anytype) !bool {
         const proc = if (options.calc.overridden(player, .secondary_chance)) |val|
             val == .true
-        else if (@hasDecl(@TypeOf(battle.rng), "secondaryChance"))
-            battle.rng.secondaryChance(player, 85)
+        else if (@hasDecl(@TypeOf(state.rng), "secondaryChance"))
+            state.rng.secondaryChance(player, 85)
         else if (showdown)
-            battle.rng.chance(u8, 85, 256)
+            state.rng.chance(u8, 85, 256)
         else
-            battle.rng.next() < Gen12.percent(33) + 1;
+            state.rng.next() < Gen12.percent(33) + 1;
 
         try options.chance.secondaryChance(player, proc, 85);
         return proc;
     }
 
-    fn metronome(battle: anytype, player: Player, options: anytype) !Move {
+    fn metronome(state: anytype, player: Player, options: anytype) !Move {
         const move: Move = if (options.calc.overridden(player, .metronome)) |val|
             val
-        else if (@hasDecl(@TypeOf(battle.rng), "metronome"))
-            battle.rng.metronome(player)
+        else if (@hasDecl(@TypeOf(state.rng), "metronome"))
+            state.rng.metronome(player)
         else if (showdown)
-            Move.METRONOME[battle.rng.range(u8, 0, Move.METRONOME.len)]
+            Move.METRONOME[state.rng.range(u8, 0, Move.METRONOME.len)]
         else move: {
             while (true) {
-                const r = battle.rng.next();
+                const r = state.rng.next();
                 if (r == 0 or r == @backingInt(Move.Metronome)) continue;
                 if (r >= @backingInt(Move.Struggle)) continue;
                 break :move @fromBackingInt(r);
@@ -3233,17 +3377,17 @@ pub const Rolls = struct {
         return move;
     }
 
-    fn psywave(battle: anytype, player: Player, max: u8, options: anytype) !u8 {
+    fn psywave(state: anytype, player: Player, max: u8, options: anytype) !u8 {
         const min: u8 = @intFromBool(pkmn.options.mod);
         const power = if (options.calc.overridden(player, .psywave)) |val|
             val - 1
-        else if (@hasDecl(@TypeOf(battle.rng), "psywave"))
-            battle.rng.psywave(player)
+        else if (@hasDecl(@TypeOf(state.rng), "psywave"))
+            state.rng.psywave(player)
         else if (showdown)
-            battle.rng.range(u8, min, max)
+            state.rng.range(u8, min, max)
         else power: {
             while (true) {
-                const r = battle.rng.next();
+                const r = state.rng.next();
                 if (r >= min and r < max) break :power r;
             }
         };
@@ -3253,17 +3397,17 @@ pub const Rolls = struct {
         return power;
     }
 
-    fn sleepDuration(battle: anytype, player: Player, options: anytype) u3 {
+    fn sleepDuration(state: anytype, player: Player, options: anytype) u3 {
         const duration: u3 = (if (options.calc.overridden(player, .duration)) |val|
             if (val >= 1 and val <= 7) @as(u3, @intCast(val)) else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "sleepDuration"))
-            battle.rng.sleepDuration(player)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "sleepDuration"))
+            state.rng.sleepDuration(player)
         else if (showdown)
-            battle.rng.range(u3, 1, 8)
+            state.rng.range(u3, 1, 8)
         else duration: {
             while (true) {
-                const r = battle.rng.next() & 7;
+                const r = state.rng.next() & 7;
                 if (r != 0) break :duration @intCast(r);
             }
         };
@@ -3273,48 +3417,48 @@ pub const Rolls = struct {
         return duration;
     }
 
-    fn disableDuration(battle: anytype, player: Player, options: anytype) u4 {
+    fn disableDuration(state: anytype, player: Player, options: anytype) u4 {
         const duration: u4 = (if (options.calc.overridden(player, .duration)) |val|
             if (val >= 1 and val <= 8) val else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "disableDuration"))
-            battle.rng.disableDuration(player)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "disableDuration"))
+            state.rng.disableDuration(player)
         else if (showdown)
-            battle.rng.range(u4, 1, 9)
+            state.rng.range(u4, 1, 9)
         else
-            @intCast((battle.rng.next() & 7) + 1);
+            @intCast((state.rng.next() & 7) + 1);
 
         assert(duration >= 1 and duration <= 8);
         options.chance.duration(player, duration);
         return duration;
     }
 
-    fn confusionDuration(battle: anytype, player: Player, options: anytype) u3 {
+    fn confusionDuration(state: anytype, player: Player, options: anytype) u3 {
         const duration: u3 = (if (options.calc.overridden(player, .duration)) |val|
             if (val >= 2 and val <= 5) @as(u3, @intCast(val)) else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "confusionDuration"))
-            battle.rng.confusionDuration(player)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "confusionDuration"))
+            state.rng.confusionDuration(player)
         else if (showdown)
-            battle.rng.range(u3, 2, 6)
+            state.rng.range(u3, 2, 6)
         else
-            @intCast((battle.rng.next() & 3) + 2);
+            @intCast((state.rng.next() & 3) + 2);
 
         assert(duration >= 2 and duration <= 5);
         options.chance.duration(player, duration);
         return duration;
     }
 
-    fn attackingDuration(battle: anytype, player: Player, options: anytype) u3 {
+    fn attackingDuration(state: anytype, player: Player, options: anytype) u3 {
         const duration: u3 = (if (options.calc.overridden(player, .duration)) |val|
             if (val >= 2 and val <= 3) @as(u3, @intCast(val)) else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "attackingDuration"))
-            battle.rng.attackingDuration(player)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "attackingDuration"))
+            state.rng.attackingDuration(player)
         else if (showdown)
-            battle.rng.range(u3, 2, 4)
+            state.rng.range(u3, 2, 4)
         else
-            @intCast((battle.rng.next() & 1) + 2);
+            @intCast((state.rng.next() & 1) + 2);
 
         assert(duration >= 2 and duration <= 3);
         options.chance.duration(player, duration);
@@ -3324,7 +3468,7 @@ pub const Rolls = struct {
     const DISTRIBUTION = [_]u3{ 2, 2, 2, 3, 3, 3, 4, 5 };
 
     fn distribution(
-        battle: anytype,
+        state: anytype,
         comptime effect: Move.Effect,
         player: Player,
         options: anytype,
@@ -3333,13 +3477,13 @@ pub const Rolls = struct {
         const n: u3 = (if (options.calc.overridden(player, roll)) |val|
             if (val >= 2 and val <= 5) @as(u3, @intCast(val)) else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "distribution"))
-            battle.rng.distribution(player)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "distribution"))
+            state.rng.distribution(player)
         else if (showdown)
-            DISTRIBUTION[battle.rng.range(u3, 0, DISTRIBUTION.len)]
+            DISTRIBUTION[state.rng.range(u3, 0, DISTRIBUTION.len)]
         else n: {
-            const r = (battle.rng.next() & 3);
-            break :n @intCast((if (r < 2) r else battle.rng.next() & 3) + 2);
+            const r = (state.rng.next() & 3);
+            break :n @intCast((if (r < 2) r else state.rng.next() & 3) + 2);
         };
 
         assert(n >= 2 and n <= 5);
@@ -3352,7 +3496,7 @@ pub const Rolls = struct {
     }
 
     fn moveSlot(
-        battle: anytype,
+        state: anytype,
         player: Player,
         moves: []MoveSlot,
         check_pp: u4,
@@ -3364,8 +3508,8 @@ pub const Rolls = struct {
         const slot: u4 = (if (overridden) |val|
             if (moveSlotValid(moves[val - 1], check_pp)) val else null
         else
-            null) orelse if (@hasDecl(@TypeOf(battle.rng), "moveSlot"))
-            battle.rng.moveSlot(player, moves, check_pp)
+            null) orelse if (@hasDecl(@TypeOf(state.rng), "moveSlot"))
+            state.rng.moveSlot(player, moves, check_pp)
         else slot: {
             if (showdown) {
                 if (check_pp == 0) {
@@ -3373,11 +3517,11 @@ pub const Rolls = struct {
                     while (i > 0) {
                         i -= 1;
                         if (moves[i].id != .None) {
-                            break :slot battle.rng.range(u4, 0, @as(u4, @intCast(i + 1))) + 1;
+                            break :slot state.rng.range(u4, 0, @as(u4, @intCast(i + 1))) + 1;
                         }
                     }
                 } else {
-                    var r = battle.rng.range(u4, 0, check_pp) + 1;
+                    var r = state.rng.range(u4, 0, check_pp) + 1;
                     var i: usize = 0;
                     while (i < moves.len and r > 0) : (i += 1) {
                         if (moves[i].id != .None and moves[i].pp > 0) {
@@ -3389,7 +3533,7 @@ pub const Rolls = struct {
             }
 
             while (true) {
-                const r: u4 = @intCast(battle.rng.next() & 3);
+                const r: u4 = @intCast(state.rng.next() & 3);
                 if (moveSlotValid(moves[r], check_pp)) break :slot r + 1;
             }
         };
@@ -3400,7 +3544,7 @@ pub const Rolls = struct {
     }
 
     fn moveSlotValid(m: MoveSlot, check_pp: u4) bool {
-        return m.id != .None and (check_pp == 0 or m.pp > 0 or (!pkmn.options.mod and m.desync));
+        return m.id != .None and (check_pp == 0 or m.pp > 0);
     }
 };
 
@@ -3426,7 +3570,7 @@ test "RNG agreement" {
     }
 }
 
-pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Choice) u8 {
+pub fn choices(state: anytype, player: Player, request: Choice.Type, out: []Choice) u8 {
     assert(out.len >= data.MAX_CHOICES);
     var n: u8 = 0;
     switch (request) {
@@ -3435,7 +3579,7 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             n += 1;
         },
         .Switch => {
-            const side = battle.side(player);
+            const side = state.side(player);
             var slot: usize = 2;
             while (slot <= 6) : (slot += 1) {
                 const id = side.order[slot - 1];
@@ -3449,8 +3593,8 @@ pub fn choices(battle: anytype, player: Player, request: Choice.Type, out: []Cho
             }
         },
         .Move => {
-            const side = battle.side(player);
-            const foe = battle.foe(player);
+            const side = state.side(player);
+            const foe = state.foe(player);
 
             const active = &side.active;
             const stored = side.stored();
