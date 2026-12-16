@@ -177,7 +177,7 @@ fn selectMove(state: anytype, player: Player, choice: Choice, foe_choice: Choice
         // GLITCH: MainInBattleLoop skips clearing FLINCHED for both sides when the local player
         // is Recharging or using Rage, leaving FLINCHED set on one device and cleared on the
         // other. Defer desync until .FlinchedCheck (or turn end if not erased by faint/new flinch).
-        if (!pkmn.options.mod and volatiles.Flinch) {
+        if (pkmn.options.desyncs and volatiles.Flinch) {
             @branchHint(.unlikely);
             const foe_volatiles = &state.foe(player).active.volatiles;
             if (!foe_volatiles.Recharging and !foe_volatiles.Rage) {
@@ -192,7 +192,7 @@ fn selectMove(state: anytype, player: Player, choice: Choice, foe_choice: Choice
     var result: SelectMove = .ok;
     // Pokémon Showdown removes Flinch at the end-of-turn in its residual handler
     if (!showdown) {
-        if (!pkmn.options.mod and volatiles.Flinch) {
+        if (pkmn.options.desyncs and volatiles.Flinch) {
             @branchHint(.unlikely);
             const foe_volatiles = &state.foe(player).active.volatiles;
             if (foe_volatiles.Recharging or foe_volatiles.Rage) result = .desync;
@@ -258,7 +258,7 @@ fn setSelectedMove(state: anytype, player: Player, id: Move) void {
     state.side(player).last_selected_move = id;
     const last = state.lastMove(player);
     last.counter = id == .Counter;
-    if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
+    if (pkmn.options.desyncs) last.quick_attack = id == .QuickAttack;
 }
 
 fn setSkipTurn(state: anytype, player: Player) void {
@@ -266,7 +266,7 @@ fn setSkipTurn(state: anytype, player: Player) void {
     const last = state.lastMove(player);
     // Setting CANNOT_MOVE does not touch wPlayerMovePower/wPlayerMoveType; snapshot whether the
     // existing buffer was counterable before clobbering last_selected_move (Counter desync only)
-    if (!pkmn.options.mod and selectedMoveCounterable(side, last)) last.overwritten = true;
+    if (pkmn.options.desyncs and selectedMoveCounterable(side, last)) last.overwritten = true;
     setSelectedMove(state, player, .SKIP_TURN);
 }
 
@@ -277,13 +277,13 @@ fn setPerceived(state: anytype, player: Player) void {
     // and otherwise sends wPlayerMoveListIndex so the opponent loads wEnemyMonMoves[index - 1].
     if (side.last_selected_move == .Struggle or side.last_selected_move == .SKIP_TURN) {
         last.counter = false;
-        if (!pkmn.options.mod) last.quick_attack = false;
+        if (pkmn.options.desyncs) last.quick_attack = false;
         return;
     }
     const index = last.index;
     const id = if (index > 0) side.active.moves[index - 1].id else .None;
     last.counter = id == .Counter;
-    if (!pkmn.options.mod) last.quick_attack = id == .QuickAttack;
+    if (pkmn.options.desyncs) last.quick_attack = id == .QuickAttack;
 }
 
 fn saveMove(state: anytype, player: Player, choice: Choice) void {
@@ -379,7 +379,7 @@ fn turnOrder(state: anytype, c1: Choice, c2: Choice, options: anytype) !?Player 
 
     const m1 = state.side(.P1).last_selected_move;
     const m2 = state.side(.P2).last_selected_move;
-    if (pkmn.options.mod) {
+    if (!pkmn.options.desyncs) {
         return priorityOrder(
             m1 == .QuickAttack,
             m1 == .Counter,
@@ -459,7 +459,7 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, player, options);
     if (try checkFaint(state, teams, player, false, options)) |r| {
-        if (!pkmn.options.mod and r.type == .None and foe_select == .desync) {
+        if (pkmn.options.desyncs and r.type == .None and foe_select == .desync) {
             @branchHint(.unlikely);
             if (!state.side(foe_player).active.volatiles.Flinch) return .Error;
         }
@@ -476,7 +476,7 @@ fn doTurn(
     } else if (!calc) {
         // A fresh mid-turn Flinch proc from the faster move sets FLINCHED on both devices,
         // resolving any MainInBattleLoop asymmetry before the second Pokémon acts.
-        if (!pkmn.options.mod and second_select == .desync) {
+        if (pkmn.options.desyncs and second_select == .desync) {
             @branchHint(.unlikely);
             if (state.side(foe_player).active.volatiles.Flinch) second_select = .ok;
         }
@@ -494,7 +494,7 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, foe_player, options);
     if (try checkFaint(state, teams, foe_player, false, options)) |r| {
-        if (!pkmn.options.mod and r.type == .None and player_select == .desync) {
+        if (pkmn.options.desyncs and r.type == .None and player_select == .desync) {
             @branchHint(.unlikely);
             if (!state.side(player).active.volatiles.Flinch) return .Error;
         }
@@ -503,7 +503,7 @@ fn doTurn(
 
     // If an asymmetric FLINCHED bit from MainInBattleLoop was neither cleared by a new Flinch proc
     // nor erased by fainting/switching, GB1 and GB2 still disagree on BattleStatus1.FLINCHED.
-    if (!pkmn.options.mod and
+    if (pkmn.options.desyncs and
         (player_select == .desync or second_select == .desync))
     {
         @branchHint(.unlikely);
@@ -579,7 +579,7 @@ fn executeMove(
         // On cartridge, ExecutePlayerMove calls GetCurrentMove (reading wPlayerSelectedMove) while
         // ExecuteEnemyMove skips GetCurrentMove when CHARGING_UP and otherwise reads
         // wEnemySelectedMove (perceived). Rage continuations (skip_pp) also skip GetCurrentMove.
-        if (!pkmn.options.mod and !skip_pp and !side.active.volatiles.Charging and
+        if (pkmn.options.desyncs and !skip_pp and !side.active.volatiles.Charging and
             perceived != side.last_selected_move)
         {
             return .Error;
@@ -632,7 +632,7 @@ fn beforeMove(
         try log.cant(.{ ident, .Flinch });
         return .done;
     }
-    if (!pkmn.options.mod and select == .desync) return .err;
+    if (pkmn.options.desyncs and select == .desync) return .err;
     if (volatiles.Recharging) {
         volatiles.Recharging = false;
         try log.cant(.{ ident, .Recharge });
@@ -835,7 +835,7 @@ fn handleBide(
     // UnleashEnergy sets MovePower=1 (MoveType is already NORMAL) before checking for 0 damage
     if (!showdown) {
         state.lastMove(player).counterable = true;
-        if (!pkmn.options.mod) state.lastMove(player).overwritten = true;
+        if (pkmn.options.desyncs) state.lastMove(player).overwritten = true;
     }
 
     state.last_damage = if (showdown) volatiles.state *| 2 else volatiles.state *% 2;
@@ -937,7 +937,7 @@ fn canMove(
 ) !CanMove {
     var side = state.side(player);
     const player_ident = state.active(player);
-    const glitch = pkmn.options.mod and side.last_selected_move == .None;
+    const glitch = !pkmn.options.desyncs and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
     var reason = from;
@@ -1065,7 +1065,7 @@ fn doMove(
     options: anytype,
 ) !?Result {
     const side = state.side(player);
-    const glitch = pkmn.options.mod and side.last_selected_move == .None;
+    const glitch = !pkmn.options.desyncs and side.last_selected_move == .None;
     const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
     // Counter reads state.last_damage before clearing it
@@ -1492,7 +1492,7 @@ fn calcDamage(
     if ((!showdown or !cfz) and (atk > 255 or def > 255)) {
         atk = @max((atk / 4) & 255, 1);
         // GLITCH: not adjusted to be a min of 1 on cartridge (can lead to division-by-zero freeze)
-        def = @max((def / 4) & 255, if (pkmn.options.mod) 1 else 0);
+        def = @max((def / 4) & 255, if (!pkmn.options.desyncs) 1 else 0);
     }
 
     const lvl: u32 = team.stored(side).level *% @as(u8, if (crit) 2 else 1);
@@ -1513,7 +1513,7 @@ fn calcDamage(
     // encountered so we need to make sure that in the event of a miss we commit the status of the
     // crit roll. The alternative to doing this extra work is to *always* commit the crit roll but
     // that results in counter intuitive probabilities in the common case
-    if (pkmn.options.chance and !pkmn.options.mod and move.effect != .Explode) {
+    if (pkmn.options.chance and pkmn.options.desyncs and move.effect != .Explode) {
         atk = attack(side, team, !crit, special);
         def = defense(target, target_team, !crit, special, false);
         if ((atk > 255 or def > 255) and (def / 4) & 255 == 0) options.chance.glitch();
@@ -1606,14 +1606,14 @@ fn specialDamage(
         .Psywave => power: {
             const max: u8 = @truncate(@as(u16, teams.get(player).stored(side).level) * 3 / 2);
             // GLITCH: Psywave infinite glitch loop
-            if (max <= 1) return if (pkmn.options.mod) null else .Error;
+            if (max <= 1) return if (!pkmn.options.desyncs) null else .Error;
             break :power try Rolls.psywave(state, player, max, options);
         },
         else => unreachable,
     };
 
     if (state.last_damage == 0) {
-        assert(!pkmn.options.mod);
+        assert(pkmn.options.desyncs);
         return .Error;
     }
 
@@ -1650,7 +1650,7 @@ fn counterDamage(
     const foe_last = state.lastMove(player.foe());
     const used = !foe_last.counter and foe_last.counterable;
 
-    if (pkmn.options.mod) {
+    if (!pkmn.options.desyncs) {
         if (!used) {
             try options.log.fail(.{ state.active(player), .None });
             return null;
@@ -1928,7 +1928,7 @@ fn faint(
     if (!showdown and foe_volatiles.Bide) {
         assert(!foe_volatiles.Thrashing and !foe_volatiles.Rage);
         foe_volatiles.state = foe_volatiles.state & 255;
-        if (!pkmn.options.mod and foe_volatiles.state != 0) return .Error;
+        if (pkmn.options.desyncs and foe_volatiles.state != 0) return .Error;
     }
 
     // Clearing these is not strictly necessary as provided the battle hasn't ended the side that
@@ -2135,7 +2135,7 @@ fn disabled(side: *Side, perceived: Move, ident: ID, options: anytype) !?BeforeM
         // On cartridge, CheckPlayerStatusConditions / CheckEnemyStatusConditions compare
         // DisabledMoveNumber against wPlayerSelectedMove on the local device and
         // wEnemySelectedMove (perceived) on the opponent's device
-        if (!pkmn.options.mod and local != remote) return .err;
+        if (pkmn.options.desyncs and local != remote) return .err;
         if (local) {
             side.active.volatiles.Charging = false;
             try options.log.cant(.{ ident, .Disable, last });
@@ -2388,7 +2388,7 @@ pub const Effects = struct {
 
         // GLITCH: Transform + Mirror Move / Metronome can leave PP > 0 only in empty slots
         // (softlocking DisableEffect's non-empty slot loop)
-        if (!pkmn.options.mod and any and n == 0) return .Error;
+        if (pkmn.options.desyncs and any and n == 0) return .Error;
 
         // Technically this is still considered simply a "miss" on the cartridge,
         // but diverging from Pokémon Showdown here would mostly just be pedantic
@@ -2495,7 +2495,7 @@ pub const Effects = struct {
         // GLITCH: .freeze1 (attacker's device) calls ClearHyperBeam, whereas .freeze2 (victim's
         // device) does not, causing a link-battle desync (Pokémon Showdown leaves Recharging set)
         if (foe.active.volatiles.Recharging) {
-            if (!pkmn.options.mod) return .Error;
+            if (pkmn.options.desyncs) return .Error;
             if (!showdown) foe.active.volatiles.Recharging = false;
         }
 
@@ -2620,7 +2620,7 @@ pub const Effects = struct {
         var side = state.side(player);
         var foe = state.foe(player);
 
-        assert(pkmn.options.mod or
+        assert(!pkmn.options.desyncs or
             side.active.move(mslot).id == .Mimic or
             side.active.move(mslot).id == .Metronome or
             side.active.move(mslot).id == .MirrorMove);
@@ -2902,7 +2902,7 @@ pub const Effects = struct {
         // GLITCH: TransformEffect_ checks wPlayerBattleStatus1.INVULNERABLE on the user's device
         // (failing) while overwriting `a` with hWhoseTurn (1) on the opponent's device (succeeding)
         if (!showdown and side.active.volatiles.Invulnerable) {
-            if (!pkmn.options.mod) return .Error;
+            if (pkmn.options.desyncs) return .Error;
             state.lastMove(player).index = 1;
             try options.log.fail(.{ state.active(player), .None });
             return null;
@@ -3378,7 +3378,7 @@ pub const Rolls = struct {
     }
 
     fn psywave(state: anytype, player: Player, max: u8, options: anytype) !u8 {
-        const min: u8 = @intFromBool(pkmn.options.mod);
+        const min: u8 = @intFromBool(!pkmn.options.desyncs);
         const power = if (options.calc.overridden(player, .psywave)) |val|
             val - 1
         else if (@hasDecl(@TypeOf(state.rng), "psywave"))
@@ -3646,7 +3646,7 @@ pub fn choices(state: anytype, player: Player, request: Choice.Type, out: []Choi
             // Struggle (Pokémon Showdown would use 'move 1' here)
             if (n == before) {
                 // GLITCH: Transform + Mirror Move / Metronome PP softlock
-                if (!pkmn.options.mod) {
+                if (pkmn.options.desyncs) {
                     while (slot <= 4) : (slot += 1) {
                         if (active.moves[slot - 1].pp != 0) return n;
                     }

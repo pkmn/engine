@@ -9154,35 +9154,16 @@ test "Bide damage accumulation glitches" {
             try expectEqual(Result.Default, try t.update(swtch(2), .{}));
             try t.expectProbability(1, 1);
 
-            // Under the new Desync Clause Mod (smogon/pokemon-showdown#12159), Bide's accumulated
-            // damage is preserved when the opponent faints (acting player's POV); cartridge clears
-            // the high byte (382 & 255 = 126 -> 252 dmg) whereas Showdown preserves all of it
+            // Under Desync Clause Mod (smogon/pokemon-showdown#12159), Bide's accumulated damage
+            // is preserved when the opponent faints (acting player's POV; here 191 < 256 so the
+            // cartridge's high-byte clear leaves 191 intact before turn 3's 191 is added -> 382)
             try t.log.expected.end(.{ P2.ident(1), .Bide });
-            if (showdown) {
-                t.expected.p1.get(2).hp = 0;
-                try t.log.expected.damage(.{
-                    P1.ident(2),
-                    t.expected.p1.get(2),
-                    t.set(.P1, 2),
-                    .None,
-                });
-                try t.log.expected.faint(.{ P1.ident(2), false });
-                try t.log.expected.win(.{.P2});
-            } else {
-                t.expected.p1.get(2).hp -= 252;
-                try t.log.expected.damage(.{
-                    P1.ident(2),
-                    t.expected.p1.get(2),
-                    t.set(.P1, 2),
-                    .None,
-                });
-                try t.log.expected.move(.{ P1.ident(2), Move.DefenseCurl, P1.ident(2) });
-                try t.log.expected.boost(.{ P1.ident(2), .Defense, 1 });
-                try t.log.expected.turn(.{5});
-            }
+            t.expected.p1.get(2).hp = 0;
+            try t.log.expected.damage(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2), .None });
+            try t.log.expected.faint(.{ P1.ident(2), false });
+            try t.log.expected.win(.{.P2});
 
-            const end = if (showdown) Result.Lose else Result.Default;
-            try expectEqual(end, try t.update(move(1), forced));
+            try expectEqual(Result.Lose, try t.update(move(1), forced));
             try t.expectProbability(1, 2);
         }
 
@@ -10404,7 +10385,7 @@ test "Division by 0" {
     if (pkmn.options.miss) {
         var t = Test(if (showdown)
             .{ HIT, HIT, ~HIT, ~HIT, HIT, ~CRIT, MIN_DMG }
-        else if (mod)
+        else if (!desyncs)
             .{ HIT, HIT, ~HIT, ~HIT, ~CRIT, MIN_DMG, HIT }
         else
             .{ HIT, HIT, ~HIT, ~HIT, ~CRIT }).init(
@@ -10448,17 +10429,17 @@ test "Division by 0" {
         try expectEqual(3, t.actual.p2.active.stats.def);
 
         try t.log.expected.move(.{ P1.ident(2), Move.LeechLife, P2.ident(1) });
-        if (mod) {
+        if (!desyncs) {
             t.expected.p2.get(1).hp = 0;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
             try t.log.expected.faint(.{ P2.ident(1), false });
             try t.log.expected.win(.{.P1});
         }
 
-        const result = if (mod) Result.Win else Result.Error;
+        const result = if (!desyncs) Result.Win else Result.Error;
         try expectEqual(result, try t.update(move(2), move(1)));
         // (255/256) * (241/256) * (1/39)
-        try if (mod) t.expectProbability(20485, 851968) else t.expectProbability(241, 256);
+        try if (!desyncs) t.expectProbability(20485, 851968) else t.expectProbability(241, 256);
         try t.verify();
     }
     // Defense/Special stat is 512 or 513 + Reflect/Light Screen.
@@ -10467,7 +10448,7 @@ test "Division by 0" {
         var t = Test(
             if (showdown) .{
                 HIT, ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT, HIT, ~CRIT, MAX_DMG,
-            } else if (mod) .{
+            } else if (!desyncs) .{
                 ~CRIT, MAX_DMG, HIT, ~CRIT, MAX_DMG, HIT,
                 HIT, ~CRIT, MAX_DMG, HIT,
             } else .{
@@ -10526,16 +10507,16 @@ test "Division by 0" {
         try t.log.expected.move(.{ P1.ident(1), Move.Reflect, P1.ident(1) });
         try t.log.expected.fail(.{ P1.ident(1), .None });
         try t.log.expected.move(.{ P2.ident(1), Move.Gust, P1.ident(1) });
-        if (mod) {
+        if (!desyncs) {
             t.expected.p1.get(1).hp -= 12;
             try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
             try t.log.expected.turn(.{5});
         }
 
-        const result = if (mod) Result.Default else Result.Error;
+        const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(move(2), move(1)));
         //  (255/256) * (228/256) * (1/39)
-        try if (mod) t.expectProbability(4845, 212992) else t.expectProbability(57, 64);
+        try if (!desyncs) t.expectProbability(4845, 212992) else t.expectProbability(57, 64);
         try t.verify();
     }
     // Defense/Special stat >= 514 + Reflect/Light Screen.
@@ -11193,7 +11174,7 @@ test "Stat down modifier overflow glitch" {
     {
         var t = Test((if (showdown)
             .{ HIT, ~CRIT, MIN_DMG, PROC, HIT, ~CRIT, MIN_DMG }
-        else if (mod)
+        else if (!desyncs)
             .{ ~CRIT, MIN_DMG, HIT, PROC, ~CRIT, MIN_DMG, HIT }
         else
             .{ ~CRIT, MIN_DMG, HIT, PROC, ~CRIT })).init(
@@ -11277,7 +11258,7 @@ test "Stat down modifier overflow glitch" {
         t.expected.p2.get(1).hp += 2;
         try t.log.expected.heal(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
         try t.log.expected.move(.{ P1.ident(1), Move.Psychic, P2.ident(1) });
-        if (mod) {
+        if (!desyncs) {
             try t.log.expected.resisted(.{P2.ident(1)});
             t.expected.p2.get(1).hp = 0;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
@@ -11286,10 +11267,10 @@ test "Stat down modifier overflow glitch" {
         }
 
         // Division by 0
-        const result = if (mod) Result.Win else Result.Error;
+        const result = if (!desyncs) Result.Win else Result.Error;
         try expectEqual(result, try t.update(move(2), move(2)));
         // (255/256) * (236/256) * (1/39)
-        try if (mod) t.expectProbability(5015, 212992) else t.expectProbability(59, 64);
+        try if (!desyncs) t.expectProbability(5015, 212992) else t.expectProbability(59, 64);
         try t.verify();
     }
     // 343 -> 1029
@@ -12148,8 +12129,8 @@ test "Psywave infinite loop" {
     try t.log.expected.boost(.{ P1.ident(1), .Defense, -1 });
     try t.log.expected.move(.{ P1.ident(1), Move.Psywave, P2.ident(1) });
 
-    const result = if (mod) Result.Default else Result.Error;
-    if (mod) try t.log.expected.turn(.{2});
+    const result = if (!desyncs) Result.Default else Result.Error;
+    if (!desyncs) try t.log.expected.turn(.{2});
 
     try expectEqual(result, try t.update(move(1), move(1)));
     try t.expectProbability(13005, 16384); // (255/256) * (204/256)
@@ -12252,7 +12233,7 @@ test "Transform + Mirror Move/Metronome PP error" {
         var t = Test(
             if (showdown) .{
                 HIT, TIE_1, HIT, HIT, HIT, ~HIT, HIT, ~CRIT, MIN_DMG, HIT,
-            } else if (mod) .{
+            } else if (!desyncs) .{
                 HIT, TIE_1, HIT, HIT,
                 HIT, ~CRIT, MIN_DMG, ~HIT,
                 ~CRIT, MIN_DMG, HIT, HIT,
@@ -12319,8 +12300,8 @@ test "Transform + Mirror Move/Metronome PP error" {
         try t.expectProbability(1, 1);
 
         n = t.battle.actual.choices(.P1, .Move, &choices);
-        try expectEqual(@intFromBool(mod), n);
-        if (mod) {
+        try expectEqual(@intFromBool(!desyncs), n);
+        if (!desyncs) {
             try t.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1) });
             t.expected.p2.get(1).hp -= 34;
             try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
@@ -12346,7 +12327,7 @@ test "Transform + Mirror Move/Metronome PP error" {
     {
         var t = Test((if (showdown)
             .{ HIT, TIE_1, HIT, HIT, TIE_1, HIT }
-        else if (mod)
+        else if (!desyncs)
             .{ HIT, TIE_1, HIT, HIT, HIT, 0 }
         else
             .{ HIT, TIE_1, HIT, HIT, HIT })).init(
@@ -12392,12 +12373,12 @@ test "Transform + Mirror Move/Metronome PP error" {
 
         try t.log.expected.switched(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1) });
         try t.log.expected.move(.{ P2.ident(2), Move.Disable, P1.ident(1) });
-        if (mod) {
+        if (!desyncs) {
             try t.log.expected.fail(.{ P1.ident(1), .None });
             try t.log.expected.turn(.{5});
         }
 
-        const result = if (mod) Result.Default else Result.Error;
+        const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(swtch(2), move(1)));
         try t.expectProbability(35, 64); // (140/256)
 
