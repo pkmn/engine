@@ -15,7 +15,7 @@ import * as mustache from 'mustache';
 
 import * as engine from '../pkg';
 import * as addon from '../pkg/addon';
-import {LAYOUT, LE} from '../pkg/data';
+import {LE} from '../pkg/data';
 import {error, render} from '../tools/debug';
 import * as display from '../tools/display';
 
@@ -425,7 +425,7 @@ function displayShowdown(
 function convert(gen: Generation, frames: Frame['pkmn'][], partial: Partial<Frame['pkmn']>) {
   const sizes = {
     log: addon.size(gen.num - 1, true, 'log'),
-    battle: LAYOUT[gen.num - 1].sizes.Battle,
+    battle: frames[0].battle.byteLength,
   };
   let n = 8 + sizes.battle + frames.length * (sizes.log + sizes.battle + 3);
   if (partial.log) n += sizes.log;

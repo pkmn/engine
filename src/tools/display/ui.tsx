@@ -131,7 +131,8 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
       side.lastMoveQuickAttack !== (selected?.id === 'quickattack') ||
       side.lastMoveCounter !== (selected?.id === 'counter')
     );
-    const mismatch = counterMismatch ? '*' : '';
+    const chargeDesync = !showdown && !!side.desync?.charge;
+    const mismatch = counterMismatch || chargeDesync ? '*' : '';
     const priority = priorityMismatch
       ? `[${side.lastMoveQuickAttack ? '+1' : side.lastMoveCounter ? '-1' : '0'}] ` : '';
     const index = side.lastMoveIndex ? ` (${side.lastMoveIndex})` : '';
@@ -143,6 +144,7 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
       notes.push(`Foe perceives ${perceived}`);
     }
     if (side.lastMoveOverwritten) notes.push('Move data overwritten');
+    if (chargeDesync) notes.push('Charge move desync');
     header = <div className='details'>
       <div><strong>Last Used</strong><br />{used}</div>
       <div title={notes.join('; ')}>
@@ -168,6 +170,7 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
         active={true}
         gen={gen}
         showdown={showdown}
+        desync={side.desync}
         last={prev}
       /></div>;
   }
@@ -192,6 +195,7 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
       active={false}
       gen={gen}
       showdown={showdown}
+      desync={side.desync}
     />);
   }
 
@@ -202,12 +206,13 @@ export const Side = ({side, battle, player, gen, showdown, last, hide}: {
   </div>;
 };
 
-export const Pokemon = ({pokemon, battle, active, gen, showdown, last}: {
+export const Pokemon = ({pokemon, battle, active, gen, showdown, desync, last}: {
   pokemon: engine.Data<engine.Pokemon>;
   battle: engine.Data<engine.Battle>;
   active: boolean;
   gen: Generation;
   showdown: boolean;
+  desync?: engine.Data<engine.Gen1.Desync>;
   last?: engine.Data<engine.Pokemon>;
 }) => {
   const ths = [];
@@ -230,11 +235,17 @@ export const Pokemon = ({pokemon, battle, active, gen, showdown, last}: {
   const lis = [];
   const moves = active ? pokemon.moves : pokemon.stored.moves;
   const disabledMove = active && 'disabled' in pokemon ? pokemon.disabled : undefined;
+  let index = 0;
   for (const move of moves) {
     const {name, maxpp} = gen.moves.get(move.id)!;
     const isDisabledMove = disabledMove && move.id === disabledMove;
     const disabled = !move.pp || (move as any).disabled || isDisabledMove ? 'disabled' : '';
-    const desync = !showdown && move.desync ? '*' : '';
+    const foeRaw = desync
+      ? (active ? desync.activePP[index] : desync.partyPP[pokemon.position - 1][index])
+      : undefined;
+    const ownerRaw = (((move.ppUps ?? 0) & 3) << 6) | (move.pp & 0x3F);
+    const ppDesync = !showdown && foeRaw !== undefined && foeRaw !== ownerRaw;
+    const marker = ppDesync ? '*' : '';
     const notes = [];
     if ((move as any).disabled) {
       notes.push(`Disabled: ${(move as any).disabled as number}` +
@@ -243,12 +254,18 @@ export const Pokemon = ({pokemon, battle, active, gen, showdown, last}: {
     } else if (isDisabledMove) {
       notes.push('Disabled');
     }
-    if (desync) notes.push(`PP desync: foe sees ${move.pp ? '0' : '>0'} PP`);
+    if (ppDesync) {
+      const foePP = foeRaw & 0x3F;
+      notes.push(foePP !== move.pp
+        ? `PP desync: foe sees ${foePP} PP`
+        : `PP desync: foe sees ${foeRaw >> 6} PP Ups`);
+    }
     lis.push(
       <li className={disabled} title={notes.join('; ')}>
-        {name} <small>({move.pp}{desync}/{maxpp})</small>
+        {name} <small>({move.pp}{marker}/{maxpp})</small>
       </li>
     );
+    index++;
   }
 
   const volatiles = [];

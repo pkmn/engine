@@ -97,7 +97,9 @@ export const parse = <T>(
   frame: (partial: Partial<Frame>, gen: Generation, showdown: boolean, last: Data<Battle>) => T
 ) => {
   let offset = 0;
-  const showdown = !!data.getUint8(offset);
+  const flags = data.getUint8(offset);
+  const showdown = (flags & 1) !== 0;
+  const desyncs = flags === 0;
   offset += 2;
   const N = data.getInt16(offset, LE);
   offset += 2;
@@ -105,10 +107,11 @@ export const parse = <T>(
   offset += 4;
 
   const lookup = Lookup.get(gen);
-  const size = LAYOUT[gen.num - 1].sizes.Battle;
+  const sizes = LAYOUT[gen.num - 1].sizes;
+  const size = sizes.Battle - (desyncs ? 0 : 2 * (sizes.Desync ?? 0));
   const deserialize = (d: DataView): Battle => {
     switch (gen.num) {
-      case 1: return new gen1.Battle(lookup, d, {inert: true, showdown});
+      case 1: return new gen1.Battle(lookup, d, {inert: true, showdown, desyncs});
       default: throw new Error(`Unsupported gen: ${gen.num}`);
     }
   };

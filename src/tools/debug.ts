@@ -49,7 +49,9 @@ export function render(
   const view = data.Data.view(buffer);
 
   let offset = 0;
-  const showdown = !!view.getUint8(offset++);
+  const flags = view.getUint8(offset++);
+  const showdown = (flags & 1) !== 0;
+  const desyncs = flags === 0;
   const num = view.getUint8(offset++);
   const gen = 'get' in gens ? gens.get(num) : gens;
   if (gen.num !== num) {
@@ -58,11 +60,12 @@ export function render(
   offset += 6;
 
   const lookup = data.Lookup.get(gen);
-  const size = data.LAYOUT[gen.num - 1].sizes.Battle;
+  const sizes = data.LAYOUT[gen.num - 1].sizes;
+  const size = sizes.Battle - (desyncs ? 0 : 2 * (sizes.Desync ?? 0));
 
   const deserialize = (buf: Buffer) => {
     switch (gen.num) {
-      case 1: return new gen1.Battle(lookup, data.Data.view(buf), {inert: true, showdown});
+      case 1: return new gen1.Battle(lookup, data.Data.view(buf), {inert: true, showdown, desyncs});
       default: throw new Error(`Unsupported gen: ${gen.num}`);
     }
   };
