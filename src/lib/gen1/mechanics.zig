@@ -476,10 +476,11 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, player, options);
     if (try checkFaint(state, teams, player, false, options)) |r| {
-        if (pkmn.options.desyncs) {
+        if (pkmn.options.desyncs and r.type == .None) {
             const foe_side = state.side(foe_player);
-            if (freezeRechargeDesync(foe_side)) return .Error;
-            if (r.type == .None and foe_select == .desync and !foe_side.active.volatiles.Flinch) {
+            if (freezeRechargeDesync(foe_side) or
+                (foe_select == .desync and !foe_side.active.volatiles.Flinch))
+            {
                 @branchHint(.unlikely);
                 return .Error;
             }
@@ -515,11 +516,10 @@ fn doTurn(
     }
     if (residual) try handleResidual(state, teams, foe_player, options);
     if (try checkFaint(state, teams, foe_player, false, options)) |r| {
-        if (pkmn.options.desyncs) {
+        if (pkmn.options.desyncs and r.type == .None) {
             const player_side = state.side(player);
-            if (freezeRechargeDesync(player_side)) return .Error;
-            if (r.type == .None and player_select == .desync and
-                !player_side.active.volatiles.Flinch)
+            if (freezeRechargeDesync(player_side) or
+                (player_select == .desync and !player_side.active.volatiles.Flinch))
             {
                 @branchHint(.unlikely);
                 return .Error;

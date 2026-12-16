@@ -11371,6 +11371,37 @@ test "Hyper Beam + Freeze permanent helplessness" {
         try expectEqual(Result{ .p1 = .Pass, .p2 = .Switch }, try t.update(move(2), forced));
         try t.verify();
     }
+    // Freezing a recharging target then fainting the attacker's last Pokémon to residual damage
+    // ends the battle cleanly before the asymmetric NEEDS_TO_RECHARGE bit can be observed
+    if (desyncs) {
+        var t = Test(.{ ~CRIT, MIN_DMG, HIT, ~CRIT, MIN_DMG, HIT, FRZ }).init(
+            &.{.{
+                .species = .Lapras,
+                .hp = 200,
+                .status = Status.init(.PSN),
+                .moves = &.{.Blizzard},
+            }},
+            &.{.{ .species = .Tauros, .moves = &.{.HyperBeam} }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.HyperBeam, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 187;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.mustrecharge(.{P2.ident(1)});
+        try t.log.expected.move(.{ P1.ident(1), Move.Blizzard, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 159;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        t.expected.p2.get(1).status = Status.init(.FRZ);
+        try t.log.expected.status(.{ P2.ident(1), t.expected.p2.get(1).status, .None });
+        t.expected.p1.get(1).hp = 0;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .Poison });
+        try t.log.expected.faint(.{ P1.ident(1), false });
+        try t.log.expected.win(.{.P2});
+
+        try expectEqual(Result.Lose, try t.update(move(1), move(1)));
+        try t.verify();
+    }
 }
 
 test "Hyper Beam + Sleep move glitch" {
