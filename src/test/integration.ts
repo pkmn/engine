@@ -260,7 +260,14 @@ function play(
         control.setPlayer('p1', p1options.spec);
         control.setPlayer('p2', p2options.spec);
       } else {
-        control.makeChoices(adjust(engine.Choice.format(c1)), adjust(engine.Choice.format(c2)));
+        try {
+          control.makeChoices(adjust(engine.Choice.format(c1)), adjust(engine.Choice.format(c2)));
+        } catch (err: any) {
+          // PS throws 'Stack overflow' when eventDepth >= 8 (e.g. 3+ mutual Metronome/Mirror Move
+          // recursions), which the engine intentionally does not replicate
+          if (gen.num === 1 && err?.message === 'Stack overflow') return control;
+          throw err;
+        }
         if (gen.num === 1 && problematic(control, !!replay)) return control;
       }
 
@@ -572,85 +579,22 @@ function fixTeam(gen: Generation, options: sim.AIOptions, moves: Set<ID>) {
   return {...options, team: Teams.pack(options.team!)} as sim.AIOptions & {team: string};
 }
 
-const BINDING = ['bind', 'wrap', 'firespin', 'clamp'] as ID[];
-const MULTI_TURN = [
-  'dig', 'fly', 'rage', 'solarbeam', 'skyattack', 'razorwind', 'skullbash', 'petaldance', 'thrash',
-] as ID[];
-
-// Due to Pokémon Showdown having some bugs which are unimplementable by correct
-// engines, we need to get creative... The easiest solution is to simply never
-// generate sets that include unimplementable moves at the cost of reduced
-// coverage, however, a better approach is to attempt to generate teams and
-// simply skip them if they contain problematic combinations of effects that
-// could lead to issues. We're simplifying things slightly (which will result in
-// false positives) by not considering P1 and P2 moves separately to be able to
-// more precisely determine whether the interactions we're trying to avoid are
-// actually possible, but the added complexity (especially after considering
-// recursion) is definitely not worth the slight increase in coverage it would
-// provide.
-//
-// The crucial part here is that we mark one of the problematic moves as "used"
-// before retrying so that we can make progress and the team generator doesn't
-// get stuck in a loop continually generating teams with the same issues.
+// Due to Pokémon Showdown having bugs which are unimplementable by correct engines
+// (currently only stale target.subFainted via Mirror Move / Metronome), we skip
+// teams containing problematic move combinations and mark one move as "used" before
+// retrying so the team generator still makes progress.
 function validate(prng: PRNG, moves: Set<ID>, used: RunnerOptions['usage']) {
-  const transform = moves.has('transform' as ID);
-  const substitute = moves.has('substitute' as ID);
-  const disable = moves.has('disable' as ID);
-  // Pokémon Showdown separately saves Binding move damage instead of using the
-  // battle's last damage, which only matters because Leech Seed erroneously
-  // overwrites last damage on Pokémon Showdown (which also tramples the damage
-  // in the engine).
-  const binding = BINDING.filter(m => moves.has(m));
-  if (moves.has('leechseed' as ID) && binding.length) {
-    if (prng.randomChance(1, binding.length + 1)) {
-      for (const m of binding) used.move(m);
-    } else {
-      used.move('leechseed' as ID);
-    }
-    return true;
+  if (!moves.has('substitute' as ID)) return false;
+  const callers = (['mirrormove', 'metronome'] as ID[]).filter(m => moves.has(m));
+  if (!callers.length) return false;
+  if (prng.randomChance(1, callers.length + 1)) {
+    for (const m of callers) used.move(m);
+  } else {
+    used.move('substitute' as ID);
   }
-  // Mirror Move is problematic in battles involving Transform / Substitute / Disable / binding
-  // moves - we try to avoid always simply punting on Mirror Move and being fair about which move
-  // gets a chance to be tested
-  if (moves.has('mirrormove' as ID)) {
-    if (disable) return true;
-    if (+substitute + +transform + +!!binding.length > 1) {
-      used.move('mirrormove' as ID);
-      return true;
-    } else if (substitute) {
-      used.move(prng.sample(['mirrormove', 'substitute']) as ID);
-      return true;
-    } else if (transform) {
-      used.move(prng.sample(['mirrormove', 'transform']) as ID);
-      return true;
-    } else if (binding.length) {
-      if (prng.randomChance(1, binding.length + 1)) {
-        for (const m of binding) used.move(m);
-      } else {
-        used.move('mirrormove' as ID);
-      }
-      return true;
-    }
-  }
-  if (substitute && moves.has('metronome' as ID)) {
-    used.move(prng.sample(['metronome', 'substitute']) as ID);
-    return true;
-  }
-  return false;
+  return true;
 }
 
-const METRONOME = [
-  ...BINDING, 'mirrormove', 'transform', 'disable', 'mimic', 'substitute', 'bide',
-];
-
-// Metronome needs special treatment because it can theoretically proc any
-// other problematic move. Note that unlike above we don't need to explicitly
-// mark the moves as used because at this point the internal accounting will
-// have already taken care of that, so after retrying the generator should not
-// attempt to use the move again.
-//
-// (Technically we can do away with validate above and always attempt to detect
-// problems here, but we once again avoid doing that to minimize complexity)
 function problematic(battle: Battle, replay: boolean) {
   // If we're replaying, duplicate moves (from Mimic) cannot be reliably
   // reversed from the input log because PS logs move IDs rather than slots
@@ -664,16 +608,9 @@ function problematic(battle: Battle, replay: boolean) {
 
   for (const {args, kwArgs} of Protocol.parse(battle.getDebugLog())) {
     if (args[0] === 'move') {
-      // Metronome calling any move that contains issues is a problem because it
-      // bypasses the validation logic above which would otherwise disallow it
+      // Metronome calling Substitute bypasses validate() above
       const from = toID(Protocol.parseEffect((kwArgs as Protocol.KWArgs['|move|']).from).name);
-      const move = toID(args[2]);
-      if (from === 'metronome' && METRONOME.includes(move)) return true;
-      // If we're replaying, any multi-turn move proc-ed via Metronome or Mirror Move
-      // cannot be reversed from the input log
-      if (replay && (from === 'metronome' || from === 'mirrormove') && MULTI_TURN.includes(move)) {
-        return true;
-      }
+      if (from === 'metronome' && toID(args[2]) === 'substitute') return true;
     }
   }
 
@@ -728,7 +665,6 @@ function fromInputLog(
 
     const data = (d === 'recharge' || d === 'fight') ? 1
       : !isNaN(+d) ? +d : moves[player].indexOf(d as ID) + 1;
-    // BUG: a move could be [from] Metronome or Mirror Move and wouldn't be possible to reverse
     if (type === 'move' && !data && !struggle && !locked[player]) {
       throw new Error(`Invalid choice data: '${d}'`);
     }
