@@ -260,6 +260,93 @@ pub fn build(b: *std.Build) !void {
     b.step("test", "Run all tests").dependOn(tests.step);
     const install_tools = b.step("tools", "Install tools");
     for (exes.items) |t| install_tools.dependOn(&b.addInstallArtifact(t, .{}).step);
+    if (!showdown) {
+        const has_gen1_test = try exists(b, "src/test/cartridge/gen1/test.zig");
+        const has_cartridge = try exists(b, "src/test/cartridge.zig");
+        if (has_gen1_test or has_cartridge) {
+            const emu_test_step = if (has_gen1_test)
+                b.step("test-emu", "Run emulator/cartridge harness tests")
+            else
+                null;
+            const cartridge_step = if (has_cartridge)
+                b.step("cartridge", "Run cartridge integration tests")
+            else
+                null;
+
+            if (emu_test_step) |s| b.declareDependencyStep(s, "emu");
+            if (cartridge_step) |s| b.declareDependencyStep(s, "emu");
+
+            if (b.dependencyStep(emu_test_step orelse cartridge_step.?, "emu", .{})) |dep| {
+                const emu = dep.module("emu");
+                const emu_pokered = &dep.package.top_level_steps.get("pokered").?.step;
+                if (emu_test_step) |s| s.dependOn(emu_pokered);
+                if (cartridge_step) |s| s.dependOn(emu_pokered);
+
+                if (dep.package.named_lazy_paths.get("pokered.gbc")) |pokered_rom| {
+                    const pokered_sym = dep.namedLazyPath("pokered.sym");
+                    const emu_opts = b.addOptions();
+                    emu_opts.addOptionPath("pokered_rom", pokered_rom);
+                    emu_opts.addOptionPath("pokered_sym", pokered_sym);
+                    const emu_opts_mod = emu_opts.createModule();
+
+                    if (emu_test_step) |step| {
+                        const test_opts = b.addOptions();
+                        test_opts.addOption(?bool, "showdown", false);
+                        test_opts.addOption(?bool, "log", log);
+                        test_opts.addOption(?bool, "chance", chance);
+                        test_opts.addOption(?bool, "calc", calc);
+                        test_opts.addOption(?bool, "desyncs", desyncs);
+                        test_opts.addOption(?bool, "internal", true);
+                        const pkmn_internal = b.createModule(.{
+                            .root_source_file = b.path("src/lib/pkmn.zig"),
+                            .imports = &.{.{
+                                .name = "build_options",
+                                .module = test_opts.createModule(),
+                            }},
+                        });
+                        const gen1_tests = b.addTest(.{
+                            .root_module = b.createModule(.{
+                                .root_source_file = b.path("src/test/cartridge/gen1/test.zig"),
+                                .optimize = optimize,
+                                .target = target,
+                                .single_threaded = true,
+                                .imports = &.{
+                                    .{ .name = "emu", .module = emu },
+                                    .{ .name = "emu_options", .module = emu_opts_mod },
+                                    .{ .name = "pkmn", .module = pkmn_internal },
+                                },
+                            }),
+                            .filters = if (tests.filter) |f| &.{f} else &.{},
+                        });
+                        step.dependOn(&b.addRunArtifact(gen1_tests).step);
+                    }
+
+                    if (cartridge_step) |step| {
+                        const cartridge_exe = b.addExecutable(.{
+                            .name = "cartridge",
+                            .root_module = b.createModule(.{
+                                .root_source_file = b.path("src/test/cartridge.zig"),
+                                .target = target,
+                                .optimize = optimize,
+                                .strip = strip,
+                                .unwind_tables = unwind_tables,
+                                .pic = pic,
+                                .imports = &.{
+                                    .{ .name = "emu", .module = emu },
+                                    .{ .name = "emu_options", .module = emu_opts_mod },
+                                    .{ .name = "pkmn", .module = pkmn },
+                                },
+                            }),
+                        });
+                        cartridge_exe.discard_local_symbols = strip orelse false;
+                        const run_cartridge = b.addRunArtifact(cartridge_exe);
+                        run_cartridge.addPassthruArgs();
+                        step.dependOn(&run_cartridge.step);
+                    }
+                }
+            }
+        }
+    }
     if (transitions) |t| {
         b.step("transitions", "Visualize transitions algorithm search").dependOn(&t.step);
     }
@@ -370,6 +457,7 @@ const Config = struct {
 const TestStep = struct {
     step: *std.Build.Step,
     build: bool,
+    filter: ?[]const u8,
 
     pub fn create(b: *std.Build, options: *std.Build.Step.Options, config: Config) TestStep {
         const coverage = b.option([]const u8, "test-coverage", "Generate test coverage");
@@ -396,10 +484,10 @@ const TestStep = struct {
             const kcov_run = b.addSystemCommand(&.{ "kcov", "--include-pattern=src/lib", c });
             kcov_run.addArtifactArg(tests);
             kcov_run.enableTestRunnerMode();
-            return .{ .step = &kcov_run.step, .build = test_filter == null };
+            return .{ .step = &kcov_run.step, .build = test_filter == null, .filter = test_filter };
         } else {
             const run_step = b.addRunArtifact(tests);
-            return .{ .step = &run_step.step, .build = test_filter == null };
+            return .{ .step = &run_step.step, .build = test_filter == null, .filter = test_filter };
         }
     }
 };

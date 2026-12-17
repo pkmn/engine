@@ -3,6 +3,13 @@
     .version = "0.1.0-dev",
     .fingerprint = 0x74a002f44f200a47,
     .minimum_zig_version = "0.18.0-dev.1708+99ab0934a",
+    .dependencies = .{
+        .emu = .{
+            .url = "git+https://github.com/pkmn/emu#e4948553a7a0b730bc79743d76460ef0beb21ba7",
+            .hash = "emu-0.1.0-dev-TTvtAermAwCpAEScYib67DBIV0VxmUeysS5DDh1AcS2u",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "docs",
