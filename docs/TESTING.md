@@ -458,20 +458,41 @@ systemd-run --scope --quiet --slice=benchmark.slice -p AllowedCPUs=1-3 -- \
 
 ### Regression
 
-In addition to being used to compare the pkmn engine to Pokémon Showdown, the [benchmark
-tool](../src/test/benchmark.ts) has an alternative mode that allows it to better detect regressions
-in the engine's performance. When the `--iterations` flag is used the tool instead runs multiple
-iterations of battle playouts from the same seed against the engine and outputs a TSV with the
-results. These results can then be fed back into the script to determine how performance changed:
+In addition to comparing the pkmn engine to Pokémon Showdown, the [benchmark
+tool](../src/test/benchmark.ts) supports interleaved A/B benchmarking and regression tracking
+directly against `libpkmn`:
+
+- **Interleaved A/B (`--compare` / `--baseline` + `--candidate`):** builds baseline and candidate
+  binaries and runs counterbalanced `AB`/`BA` interleaved pairs so clock scaling, thermal drift, and
+  background noise affect both sides equally (defaulting to `--iterations=30 --battles=100000`).
+  Each report prints cleaned `battles/sec` and time per battle, paired median `% time` change with a
+  95% percentile bootstrap CI, Wilcoxon signed-rank and Mann-Whitney U `Z`/`p` values, `d50`/`d90`/
+  `d95`/`d99` time percentile intervals, cross-build `(turns, seed)` checksum parity (failing unless
+  `--allow-diff` is passed), and `__TEXT`/`.text` code-size delta:
+
+```sh
+# Compare working tree against HEAD (both cartridge and -Dshowdown)
+npm --silent run benchmark -- --compare=HEAD
+
+# Compare two refs across the full 4-config matrix (bare + -Dlog -Dchance -Dcalc)
+npm --silent run benchmark -- --compare=main..HEAD --matrix
+
+# Target specific build options (--cartridge, --showdown, --log, --chance, --calc, --no-desyncs, --zig-opt)
+npm --silent run benchmark -- --compare=HEAD --cartridge --log --chance --battles=200000
+
+# Compare two pre-built binaries directly (with optional --json)
+npm --silent run benchmark -- --baseline=/path/to/before --candidate=/path/to/after
+```
+
+- **Sequential TSV snapshots (`--iterations`):** collects `N` samples from the same seed (`--seed`
+  accepts either `a,b,c,d` or `u64`/`0x...`) and outputs a TSV that can later be compared or
+  summarized (`--summary=text|json`, reporting the MAD-outlier-cleaned mean):
 
 ```sh
 npm --silent run benchmark -- --iterations=50 > logs/before.tsv
 # <make changes>
 npm --silent run benchmark -- --iterations=50 logs/before.tsv
 ```
-
-Alternatively, a text or JSON `--summary` can be produced - in order to minimize noise, the mean of
-all the iterations is reported after outliers have been removed.
 
 ## Fuzz
 
