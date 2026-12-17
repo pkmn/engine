@@ -12,7 +12,7 @@ import * as engine from '../pkg';
 
 import {newSeed, toBigInt} from './integration';
 import {Choices, PRNGSeed, formatFor, patch} from './showdown';
-import {decimal, regression, summarize} from './stats';
+import {ComparisonMeta, decimal, prettyTime, regression, summarize} from './stats';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -264,19 +264,154 @@ const CONFIGURATIONS: {[name: string]: Configuration} = {
   },
 };
 
+export interface BuildConfig {
+  showdown: boolean;
+  log?: boolean;
+  chance?: boolean;
+  calc?: boolean;
+  desyncs?: boolean;
+  zigOpts?: string[];
+}
+
+export interface RunResult {
+  duration: bigint;
+  bps: number;
+  turns: number;
+  seed: string;
+}
+
+export interface IterationsOptions {
+  configs?: BuildConfig[];
+  gen?: number;
+  warmup?: number;
+}
+
+export interface InterleaveOptions {
+  name: string;
+  baseline: string;
+  candidate: string;
+  gen: number;
+  iterations: number;
+  battles: number;
+  seed: number[];
+  warmup?: number;
+  allowDiff?: boolean;
+}
+
+export interface InterleaveResult {
+  before: number[];
+  after: number[];
+  meta: ComparisonMeta;
+}
+
+const defaultWarmup = (battles: number) => Math.min(1000, Math.max(Math.floor(battles / 10), 1));
+
+export const parseSeed = (raw?: string): [number, number, number, number] => {
+  if (!raw) return [1, 2, 3, 4];
+  if (raw.includes(',')) {
+    const parts = raw.split(',').map(s => Number(s.trim()));
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 0xFFFF)) {
+      throw new Error(`Invalid seed: '${raw}'`);
+    }
+    return parts as [number, number, number, number];
+  }
+  const value = BigInt(raw);
+  if (value < 0n || value > 0xFFFF_FFFF_FFFF_FFFFn) {
+    throw new Error(`Invalid seed: '${raw}'`);
+  }
+  return [
+    Number((value >> 48n) & 0xFFFFn),
+    Number((value >> 32n) & 0xFFFFn),
+    Number((value >> 16n) & 0xFFFFn),
+    Number(value & 0xFFFFn),
+  ];
+};
+
+export const zigBuildArgs = (config: BuildConfig): string[] => {
+  const args = [`-Dshowdown=${config.showdown.toString()}`];
+  if (config.log) args.push('-Dlog');
+  if (config.chance) args.push('-Dchance');
+  if (config.calc) args.push('-Dcalc');
+  if (!config.showdown && config.desyncs === false) args.push('-Ddesyncs=false');
+  if (config.zigOpts?.length) args.push(...config.zigOpts);
+  return args;
+};
+
+export const buildBenchmark = (cwd: string, prefix: string, config: BuildConfig): string => {
+  const exe = path.resolve(prefix, 'bin', `benchmark${config.showdown ? '-showdown' : ''}`);
+  const opts = zigBuildArgs(config);
+  try {
+    execFileSync('zig', ['build', ...opts, 'benchmark', '-p', prefix], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (fs.existsSync(exe)) return exe;
+  } catch (err: any) {
+    // Older commits define `benchmark` as a Run step (exiting with Usage: when given no args);
+    // fall back to `tools` only for that case so real compile errors still surface immediately.
+    const stderr = String(err?.stderr ?? '');
+    if (!stderr.includes('Usage:')) throw err;
+  }
+  execFileSync('zig', ['build', ...opts, 'tools', '-p', prefix], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return exe;
+};
+
+const textSize = (exe: string): number | undefined => {
+  try {
+    const out = sh('size', [exe]);
+    const lines = out.trim().split('\n');
+    if (lines.length < 2) return undefined;
+    const val = Number(lines[1].trim().split(/\s+/)[0]);
+    return Number.isFinite(val) && val > 0 ? val : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const runExe = (
+  exe: string,
+  genNum: number,
+  battles: number,
+  seed: number[],
+  warmup = defaultWarmup(battles),
+): RunResult => {
+  const count = warmup > 0 ? `${warmup}/${battles}` : `${battles}`;
+  const tuple = seed as [number, number, number, number];
+  const stdout = sh(exe, [genNum.toString(), count, serialize(tuple)]);
+  const [durationStr, turnsStr, finalSeed] = stdout.split(',');
+  const duration = BigInt(durationStr);
+  const bps = Math.round(1e9 / (Number(duration) / battles));
+  return {duration, bps, turns: Number(turnsStr), seed: finalSeed.trim()};
+};
+
 const libpkmn = (format: ID, prng: PRNG, battles: number, showdown = true) => {
-  const warmup = Math.min(1000, Math.max(Math.floor(battles / 10), 1));
   const exe = path.resolve(ROOT, 'build', 'bin', `benchmark${showdown ? '-showdown' : ''}`);
   const orig = prng.getSeed().split(',').map(n => +n) as [number, number, number, number];
-  const stdout = sh(exe, [format[3], `${warmup}/${battles}`, serialize(orig)]);
-  const [duration, turn, seed] = stdout.split(',');
-  return [BigInt(duration), Number(turn), seed.trim()] as const;
+  const res = runExe(exe, +format[3], battles, orig);
+  return [res.duration, res.turns, res.seed] as const;
 };
 
 const NAMES = ['RBY', 'GSC', 'ADV', 'DPP', 'BW', 'XY', 'SM', 'SS', 'SV'];
 const generationName = (format: ID, showdown?: boolean) => {
   const tags = showdown ? ['showdown'] : [];
   if (format.includes('doubles')) tags.push('doubles');
+  return `${NAMES[+format[3] - 1]}${tags.length ? ` (${tags.join(', ')})` : ''}`;
+};
+
+export const configName = (format: ID, config: BuildConfig) => {
+  const tags: string[] = [];
+  if (config.showdown) tags.push('showdown');
+  if (format.includes('doubles')) tags.push('doubles');
+  if (config.log) tags.push('log');
+  if (config.chance) tags.push('chance');
+  if (config.calc) tags.push('calc');
+  if (!config.showdown && config.desyncs === false) tags.push('no-desyncs');
+  if (config.zigOpts?.length) tags.push(...config.zigOpts);
   return `${NAMES[+format[3] - 1]}${tags.length ? ` (${tags.join(', ')})` : ''}`;
 };
 
@@ -293,24 +428,85 @@ const compare = (
   }
 };
 
-export const iterations = (gens: Generations, num: number, battles: number, seed: number[]) => {
-  const data: {[name: string]: number[]} = {};
+export const interleave = (opts: InterleaveOptions): InterleaveResult => {
+  const before = new Array<number>(opts.iterations);
+  const after = new Array<number>(opts.iterations);
+  const baseControl = {turns: 0, seed: ''};
+  const candControl = {turns: 0, seed: ''};
+  let matched = 0;
 
-  for (const showdown of [true, false]) {
-    sh('zig', ['build', `-Dshowdown=${showdown.toString()}`, 'tools', '-p', 'build']);
+  for (let i = 0; i < opts.iterations; i++) {
+    let base: RunResult;
+    let cand: RunResult;
+    if (i % 2 === 0) {
+      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup);
+      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup);
+    } else {
+      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup);
+      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup);
+    }
+    compare(`${opts.name} (baseline)`, baseControl, base.turns, base.seed);
+    compare(`${opts.name} (candidate)`, candControl, cand.turns, cand.seed);
+    if (base.turns === cand.turns && base.seed === cand.seed) {
+      matched++;
+    } else if (!opts.allowDiff) {
+      throw new Error(
+        `Checksum mismatch for '${opts.name}': ` +
+          `baseline (${base.turns} turns, seed ${base.seed}) !== ` +
+          `candidate (${cand.turns} turns, seed ${cand.seed}) ` +
+          '(pass --allow-diff to ignore intentional behavior changes)',
+      );
+    }
+    before[i] = base.bps;
+    after[i] = cand.bps;
+  }
+
+  return {
+    before,
+    after,
+    meta: {
+      before: {
+        turns: baseControl.turns,
+        seed: baseControl.seed,
+        textBytes: textSize(opts.baseline),
+      },
+      after: {
+        turns: candControl.turns,
+        seed: candControl.seed,
+        textBytes: textSize(opts.candidate),
+      },
+      matched,
+      total: opts.iterations,
+    },
+  };
+};
+
+export const iterations = (
+  gens: Generations,
+  num: number,
+  battles: number,
+  seed: number[],
+  options: IterationsOptions = {},
+) => {
+  const data: {[name: string]: number[]} = {};
+  const configs = options.configs ?? [{showdown: true}, {showdown: false}];
+  const targetGen = options.gen ?? 1;
+  const prefix = path.resolve(ROOT, 'build');
+
+  for (const config of configs) {
+    const exe = buildBenchmark(ROOT, prefix, config);
     for (const gen of gens) {
-      if (gen.num > 1) break;
+      if (gen.num !== targetGen) continue;
       patch.generation(gen);
       const format = formatFor(gen);
 
-      const name = generationName(format, showdown);
+      const name = configName(format, config);
       const control = {turns: 0, seed: ''};
-      const samples = new Array(num);
+      const samples = new Array<number>(num);
       for (let i = 0; i < num; i++) {
-        const prng = PRNG.get(seed.join(',') as PRNGSeed);
-        const [duration, turns, final] = libpkmn(format, prng, battles, showdown);
-        samples[i] = Math.round(1e9 / (Number(duration) / battles));
-        compare(name, control, turns, final);
+        const res = runExe(exe, gen.num, battles, seed, options.warmup);
+        samples[i] = res.bps;
+        compare(name, control, res.turns, res.seed);
       }
 
       data[name] = samples;
@@ -332,7 +528,7 @@ const parse = (file: string) => {
 
 export const comparison = async (gens: Generations, battles: number, seed: number[]) => {
   const results: {[format: string]: {[config: string]: bigint}} = {};
-  sh('zig', ['build', '-Dshowdown=true', 'tools', '-p', 'build']);
+  buildBenchmark(ROOT, path.resolve(ROOT, 'build'), {showdown: true});
 
   for (const gen of gens) {
     if (gen.num > 1) break;
@@ -343,7 +539,7 @@ export const comparison = async (gens: Generations, battles: number, seed: numbe
     results[name] = {};
     const control = {turns: 0, seed: ''};
 
-    const warmup = Math.min(1000, Math.max(Math.floor(battles / 10), 1));
+    const warmup = defaultWarmup(battles);
     for (const config in CONFIGURATIONS) {
       const code = CONFIGURATIONS[config];
 
@@ -366,31 +562,113 @@ export const comparison = async (gens: Generations, battles: number, seed: numbe
   return results;
 };
 
-const pretty = (ns: bigint) => {
-  if (ns < 1000) return `${decimal(Number(ns))} ns`;
-  if (ns < 1_000_000n) return `${decimal(Number(ns) / 1e3)} μs`;
-  if (ns < 1_000_000_000n) return `${decimal(Number(ns) / 1e6)} ms`;
-  return `${decimal(Number(ns) / 1e9, 60)} s`;
+export interface ConfigFlags {
+  cartridge?: boolean;
+  showdown?: boolean;
+  log?: boolean;
+  chance?: boolean;
+  calc?: boolean;
+  desyncs?: boolean;
+  matrix?: boolean;
+  zigOpts?: string[];
+}
+
+export const resolveConfigs = (flags: ConfigFlags): BuildConfig[] => {
+  if (flags.matrix && (flags.log || flags.chance || flags.calc)) {
+    throw new Error('Cannot combine --matrix with --log, --chance, or --calc');
+  }
+  const modes = flags.cartridge && !flags.showdown
+    ? [false]
+    : flags.showdown && !flags.cartridge
+      ? [true]
+      : [true, false];
+  const featureSets = flags.matrix
+    ? [{log: false, chance: false, calc: false}, {log: true, chance: true, calc: true}]
+    : [{log: !!flags.log, chance: !!flags.chance, calc: !!flags.calc}];
+
+  const configs: BuildConfig[] = [];
+  for (const features of featureSets) {
+    for (const showdown of modes) {
+      configs.push({
+        showdown,
+        ...features,
+        ...(flags.desyncs === false && !showdown ? {desyncs: false} : {}),
+        ...(flags.zigOpts?.length ? {zigOpts: flags.zigOpts} : {}),
+      });
+    }
+  }
+  return configs;
+};
+
+const toStringArray = (val?: string | string[]): string[] =>
+  val === undefined ? [] : Array.isArray(val) ? val : [val];
+
+const usage = (msg?: string): never => {
+  if (msg) console.error(msg);
+  console.error(
+    'Usage: benchmark [before.tsv] [options]\n\n' +
+    'Modes:\n' +
+    '  (default)                           Compare libpkmn, @pkmn/engine, and DirectBattle\n' +
+    '  --iterations=<N>                    Collect N libpkmn samples (TSV, --summary, or diff)\n' +
+    '  --baseline=<bin> --candidate=<bin>  Interleaved A/B comparison of two binaries\n\n' +
+    'Options:\n' +
+    '  --battles=<N>                       Battles per run (default: 10000; 100000 for A/B)\n' +
+    '  --iterations=<N>                    Samples / interleaved pairs (default: 30 for A/B)\n' +
+    '  --warmup=<N>                        Warmup battles per run\n' +
+    '  --gen=<N>                           Generation number (default: 1)\n' +
+    '  --seed=<seed>                       PRNG seed as a,b,c,d or u64/0x... (default: 1,2,3,4)\n' +
+    '  --cartridge                         Run cartridge mode (-Dshowdown=false)\n' +
+    '  --showdown                          Run Pokémon Showdown mode (-Dshowdown=true)\n' +
+    '  --log, --chance, --calc             Enable Zig build feature flags\n' +
+    '  --no-desyncs                        Disable cartridge desyncs (-Ddesyncs=false)\n' +
+    '  --matrix                            Run bare and -Dlog -Dchance -Dcalc configs\n' +
+    '  --zig-opt=<flag>                    Extra zig build flag (repeatable)\n' +
+    '  --summary=<text|json>               Summarize samples instead of printing TSV\n' +
+    '  --json                              Emit structured JSON for regression/A/B comparison\n' +
+    '  --allow-diff                        Allow baseline/candidate checksum mismatch\n' +
+    '  --name=<label>                      Label for --baseline/--candidate output\n' +
+    '  -h, --help                          Show this help message',
+  );
+  process.exit(msg ? 1 : 0);
 };
 
 if (require.main === module) {
   (async () => {
+    const argv = minimist(process.argv.slice(2), {
+      boolean: [
+        'help', 'cartridge', 'showdown', 'log', 'chance', 'calc',
+        'desyncs', 'matrix', 'json', 'allow-diff',
+      ],
+      string: ['seed', 'summary', 'baseline', 'candidate', 'zig-opt', 'name'],
+      default: {desyncs: true},
+      alias: {h: 'help'},
+    });
+    if (argv.help) usage();
+
     const gens = new Generations(Dex as any);
-    const argv = minimist(process.argv.slice(2), {default: {battles: 10000}});
-    const seed: number[] = argv.seed
-      ? argv.seed.split(',').map((s: string) => Number(s))
-      : [1, 2, 3, 4];
+    const seed = parseSeed(argv.seed);
+    const genNum = argv.gen !== undefined ? Number(argv.gen) : 1;
+    const warmup = argv.warmup !== undefined ? Number(argv.warmup) : undefined;
     const previous = argv._.length ? parse(argv._[0]) : undefined;
+    const isBinaryCompare = Boolean(argv.baseline || argv.candidate);
 
     if (argv._.length > 1) {
-      throw new Error(`Expected at most one file argument, got: ${argv._.join(' ')}`);
+      usage(`Expected at most one file argument, got: ${argv._.join(' ')}`);
     } else if (argv.summary && !['text', 'json'].includes(argv.summary)) {
-      throw new Error(`Expected 'text' or 'json' summary format, not '${argv.summary}'`);
+      usage(`Expected 'text' or 'json' summary format, not '${argv.summary}'`);
     } else if (argv.iterations && argv.summary && previous) {
-      throw new Error('Combination of ---iterations, --summary, and a file is illegal');
+      usage('Combination of --iterations, --summary, and a file is illegal');
     } else if (previous && !(argv.iterations || argv.summary)) {
-      throw new Error('Expected either --iterations or --summary with a file');
+      usage('Expected either --iterations or --summary with a file');
+    } else if (isBinaryCompare && !(argv.baseline && argv.candidate)) {
+      usage('Must provide both --baseline and --candidate');
+    } else if (isBinaryCompare && (previous || argv.summary)) {
+      usage('Cannot combine --baseline/--candidate with a file or --summary');
     }
+
+    const battles = argv.battles !== undefined
+      ? Number(argv.battles)
+      : (isBinaryCompare ? 100_000 : 10_000);
 
     const summary = (data: {[name: string]: number[]}) => {
       const summaries = Object.entries(data).map(([k, v]) => summarize(k, v, argv.summary));
@@ -404,13 +682,48 @@ if (require.main === module) {
       }
     };
 
-    if (argv.iterations) {
-      const data = iterations(gens, argv.iterations, argv.battles, seed);
+    if (isBinaryCompare) {
+      const num = argv.iterations !== undefined ? Number(argv.iterations) : 30;
+      const name = argv.name || NAMES[genNum - 1] || `Gen ${genNum}`;
+      const res = interleave({
+        name,
+        baseline: path.resolve(argv.baseline),
+        candidate: path.resolve(argv.candidate),
+        gen: genNum,
+        iterations: num,
+        battles,
+        seed,
+        warmup,
+        allowDiff: !!argv['allow-diff'],
+      });
+      const prng = PRNG.get(seed.join(',') as PRNGSeed);
+      regression(
+        {[name]: res.before},
+        {[name]: res.after},
+        (min, max) => prng.random(min, max),
+        {paired: true, meta: {[name]: res.meta}, json: !!argv.json},
+      );
+    } else if (argv.iterations) {
+      const configs = resolveConfigs({
+        cartridge: !!argv.cartridge,
+        showdown: !!argv.showdown,
+        log: !!argv.log,
+        chance: !!argv.chance,
+        calc: !!argv.calc,
+        desyncs: argv.desyncs,
+        matrix: !!argv.matrix,
+        zigOpts: toStringArray(argv['zig-opt']),
+      });
+      const data = iterations(gens, Number(argv.iterations), battles, seed, {
+        configs,
+        gen: genNum,
+        warmup,
+      });
       if (argv.summary) {
         summary(data);
       } else if (previous) {
         const prng = PRNG.get(seed.join(',') as PRNGSeed);
-        regression(previous, data, (min, max) => prng.random(min, max));
+        regression(previous, data, (min, max) => prng.random(min, max), {json: !!argv.json});
       } else {
         for (const [name, samples] of Object.entries(data)) {
           console.log(`${name}\t${samples.join(',')}`);
@@ -419,13 +732,13 @@ if (require.main === module) {
     } else if (previous) {
       summary(previous);
     } else {
-      const results = await comparison(gens, argv.battles, seed);
+      const results = await comparison(gens, battles, seed);
 
       const display = (durations: {[config: string]: bigint}) => {
         const out = {} as {[config: string]: string};
         const min = Object.values(durations).reduce((m, e) => e < m ? e : m);
         for (const config in durations) {
-          out[config] = pretty(durations[config]);
+          out[config] = prettyTime(Number(durations[config]));
           if (durations[config] !== min) {
             out[config] += ` (${decimal(Number(durations[config] * 1000n / min) / 1000)}×)`;
           }
