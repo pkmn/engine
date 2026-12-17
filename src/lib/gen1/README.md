@@ -664,8 +664,10 @@ for the few remaining simulator-level deviations):
   confusion self-hits (on cartridge, Guillotine and Horn Drill have 1 BP, Bide unleash sets
   `MovePower = 1`, and confusion self-hits overwrite `MovePower = 40` and `MoveType = NORMAL`
   without restoring them). Additionally, when move selection is skipped (e.g. Struggle or the
-  partial-trapping sleep glitch), Pokémon Showdown leaves `side.lastSelectedMove` unchanged instead
-  of updating the perceived move for Counter.
+  partial-trapping sleep glitch), `Side#commitChoices` unconditionally overwrites
+  `side.lastEnemySelectedMove` from `lastSelectedMoveSlot` instead of checking for `struggle` /
+  `cannotmove` like `LinkBattleExchangeData`, so Counter erroneously fails if the target has
+  Counter in slot 1.
 - **Disable**: Disabling a partial-trapping move prematurely clears the target's active binding
   state on Pokémon Showdown.
 - **Wrap** (partial trapping): Wrap deals 0 damage against Ghost-type Pokémon instead of respecting
@@ -692,18 +694,19 @@ for the few remaining simulator-level deviations):
   into a Substitute instead of all moves. Pokémon Showdown also implements the [Rage and Thrash /
   Petal Dance accuracy bug]( https://www.youtube.com/watch?v=NC5gbJeExbs) incorrectly, as the
   accuracy only gets written when the volatile is present which can lead to incorrect accuracy
-  values on turns where Rage is used on the same turn as a move which modifies accuracy or evasion.
+  values on Rage's first turn whenever accuracy or evasion has already been modified (Thrash and
+  Petal Dance already overwrite on turn 1 because Pokémon Showdown adds `lockedmove` before
+  calculating accuracy).
   Finally, Pokémon Showdown does not replicate the cartridge glitch where hurting oneself in
   confusion while locked into Rage permanently overwrites Rage's base power from 20 to 40 (because
   `HandleSelfConfusionDamage` sets `MovePower = 40` without restoring it and subsequent Rage turns
   skip `GetCurrentMove`).
-- **Thrash** / **Petal Dance**: Pokémon Showdown implements the accuracy overwrite bug incorrectly,
-  as covered earlier.
 - **Glitch Move `0x00`**: When a Pokémon thaws before its side has ever selected a move, Pokémon
-  Showdown clones `Fissure` (setting `lastMove` to `Fissure` so Mirror Move copies Fissure instead
-  of failing) and sets `accuracy: 100 * 81 / 256`, which truncates to `80/256` instead of `81/256`.
-- **Freeze** / **Sleep**: Thrashing volatiles shouldn't be cleared if the user misses a turn due to
-  freeze / sleep. Freezing a Hyper Beam recharging target also leaves `Recharging` set on Pokémon
+  Showdown clones `Fissure` (matching cartridge `DisplayUsedMoveText`, which writes
+  `wPlayerMoveNum = 90` into `wPlayerUsedMove` so Mirror Move copies Fissure) and sets
+  `accuracy: 100 * 81 / 256` (hinting `~31.6%`), which accidentally truncates to the true `80/256`
+  accuracy (`0x50`, the high byte of `RaticatePicFront`).
+- **Freeze**: Freezing a Hyper Beam recharging target leaves `Recharging` set on Pokémon
   Showdown (matching the victim's device `.freeze2`), whereas on cartridge the freezer's device
   (`.freeze1`) calls `ClearHyperBeam`, causing a link-battle desync.
 - **Roar** / **Whirlwind**: these moves can miss on Pokémon Showdown (and advance the RNG when
@@ -727,12 +730,12 @@ for the few remaining simulator-level deviations):
   per-Pokémon `subFainted` flag (persisting across turns and switches) that is only cleared in
   `runMove` on the move's direct target. When Mirror Move or Metronome invokes `runMove` on the user
   and calls another move via `useMove`, `subFainted` is never cleared on the eventual target—which
-  can nullify secondary effects, prematurely end multi-hit moves (skipping Twineedle's poison
-  chance), and prevent Explosion / Self-Destruct from fainting the user (both on hit and on a 1/256
-  accuracy miss). Pokémon Showdown also ends a multi-hit move whenever any hit breaks a Substitute,
-  whereas on cartridge breaking a Substitute on hit 1 zeroes `MoveEffect` before
-  `TwoToFiveAttacksEffect` (ending the move without rolling hit count) while breaking it on hit 2+
-  leaves `ATTACKING_MULTIPLE_TIMES` set so remaining hits damage the target directly.
+  can prematurely end multi-hit moves (skipping Twineedle's poison chance) and prevent Explosion /
+  Self-Destruct from fainting the user (both on hit and on a 1/256 accuracy miss). Pokémon Showdown
+  also ends a multi-hit move whenever any hit breaks a Substitute, whereas on cartridge breaking a
+  Substitute on hit 1 zeroes `MoveEffect` before `TwoToFiveAttacksEffect` (ending the move without
+  rolling hit count) while breaking it on hit 2+ leaves `ATTACKING_MULTIPLE_TIMES` set so remaining
+  hits damage the target directly.
 
 In addition to numerous cases where Pokémon Showdown uses the wrong type of message (e.g. `|-fail`
 vs. `|-miss|` vs. `|-immune|`, e.g. in the case of Leech Seed) which aren't documented here, Pokémon
@@ -838,8 +841,9 @@ compatibility mode, the implications of these differences are outlined below:
   RNG with a 32-bit output.
 - **Algorithm**: As detailed in the table below, the algorithm used by Pokémon Showdown in the
   places randomness is required is often different than on the cartridge, so even if Pokémon
-  Showdown were using the correct RNG the values would still diverge (including using a completely
-  incorrect distribution for multi-hit moves).
+  Showdown were using the correct RNG the values would still diverge (e.g. sampling
+  `[2, 2, 2, 3, 3, 3, 4, 5]` in one RNG call for multi-hit and partial-trapping moves instead of
+  rerolling 1–2 times, though the marginal 3/8, 3/8, 1/8, 1/8 probabilities match).
 - **Bias**: Pokémon Showdown often needs to reduce its 32-bit output range to a smaller range in
   order to implement various effects, and does so using a [biased integer multiplication
   method](http://www.pcg-random.org/posts/bounded-rands.html) as opposed to debiasing via rejection
@@ -896,11 +900,11 @@ All of places in the link battle code where randomness is required are outlined 
 | **Poison** (chance)      | `Effects.poison`         | Trigger if $X < 52$ ($103$ for Smog / Sludge)                                                                                                                                                             |
 | **Sleep** (duration)     | `Effects.sleep`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X \land 7 \neq 0$</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[1, 8\right)$</dd></dl>                                                    |
 | **Bide** (duration)      | `Effects.bide`           | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 1\right) + 2$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[2, 4\right)$ turns</dd></dl>                                               |
-| **Disable** (move)       | `Effects.disable`        | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X \land 3$ is the index of a non-empty move slot with PP > 0 (or after the first non-empty move slot if all moves have 0 PP)</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|movesSlots\|\right)$</dd></dl> |
+| **Disable** (move)       | `Effects.disable`        | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X \land 3$ is the index of a non-empty move slot whose raw PP byte is non-zero, so 0-PP moves with PP Ups remain eligible (or after the first non-empty move slot if all moves have 0 masked PP)</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|eligible\|\right)$ across slots with $PP > 0$</dd></dl> |
 | **Disable** (duration)   | `Effects.disable`        | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 7\right) + 1$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[1, 9\right)$ turns</dd></dl>                                               |
 | **Metronome** (move)     | `metronome`              | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X$ matches the index of a move which isn't Struggle or Metronome</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|validMoves\|\right)$, where $validMoves$ is ordered set of moves with  Struggle and Metronome removed <i>(indexes of moves > Metronome are shifted down)</i></dd></dl> |
 | **Mimic** (move)         | `Effects.mimic`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X \land 3$ is the index of a non-empty move slot</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[0, \|movesSlots\|\right)$</dd></dl>        |
-| **Psywave** (power)      | `specialDamage`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $X < {3\over2} \cdot level$</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[1, {3\over2} \cdot level\right)$</dd></dl>                       |
+| **Psywave** (power)      | `specialDamage`          | <dl><dt>Pokémon Red</dt><dd>Continue generating until $1 \leq X < {3\over2} \cdot level$ (or $0 \leq X < {3\over2} \cdot level$ for the enemy)</dd><dt>Pokémon Showdown</dt><dd>Generate $X \in \left[1, {3\over2} \cdot level\right)$</dd></dl> |
 | **Thrash** (rampage)     | `Effects.thrash`         | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 1\right) + 2$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[2, 4\right)$ turns</dd></dl>                                               |
 | **Thrash** (confusion)   | `beforeMove`             | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 3\right) + 2$ turns</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \left[2, 6\right)$ turns</dd></dl>                                               |
 | **Binding** (duration)   | `Effects.binding`        | <dl><dt>Pokémon Red</dt><dd>Last for $\left(X \land 3\right) + 1$ further turns if $\left(X \land 3\right) < 2$<br /> otherwise last for $\left(Y \land 3\right) + 1$ further turns (reroll)</dd><dt>Pokémon Showdown</dt><dd>Last for $X \in \{2, 2, 2, 3, 3, 3, 4, 5\} - 1$ further turns</dd></dl> |

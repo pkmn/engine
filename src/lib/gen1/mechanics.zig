@@ -1618,9 +1618,9 @@ fn calcDamage(
     var atk = attack(side, team, crit, special);
     var def = defense(target, target_team, crit, special, cfz);
 
-    // Pokémon Showdown erroneously skips this for confusion's self-hit damage, but thankfully we
-    // will not overflow because the hit is only 40 BP and unboosted (the highest legal unboosted
-    // attack is 366 from a level 100 Dragonite which has a max of 614,880 mid-calculation)
+    // Pokémon Showdown erroneously skips this for confusion's self-hit damage, but the
+    // intermediate product still fits easily in u32 because confusion is only 40 BP (even with
+    // stat boosts or stat-down overflow raising attack above 999)
     if ((!showdown or !cfz) and (atk > 255 or def > 255)) {
         // GLITCH: GetDamageVarsFor*Attack checks `hl == 0` before truncating `l` to 8 bits, so
         // stats in 1024..1027 wrap to 0 on cartridge (Pokémon Showdown clamps after truncating)
@@ -1772,7 +1772,8 @@ fn counterDamage(
     if (showdown) {
         if (!try checkHit(state, player, move, options)) return null;
     } else {
-        // Cartridge rolls for crit on all >0 BP moves (even Counter which can't crit)
+        // Cartridge rolls for crit on all >0 BP moves (even Counter: HandleCounterMove doesn't
+        // clear wCriticalHitOrOHKO so PrintCriticalOHKOText still fires, without changing damage)
         _ = try checkCriticalHit(state, teams, player, move, options);
     }
 
