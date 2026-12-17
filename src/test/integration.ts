@@ -4,6 +4,7 @@ import * as assert from 'assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as tty from 'tty';
+import * as threads from 'worker_threads';
 
 import {Generation, GenerationNum, Generations} from '@pkmn/data';
 import {Protocol} from '@pkmn/protocol';
@@ -786,7 +787,20 @@ type Flags = Partial<Pick<sim.ExhaustiveRunnerOptions, 'log' | 'maxFailures' | '
   duration?: number;
   debug?: boolean;
   replay?: boolean;
+  threads?: number;
 };
+
+interface WorkerData {
+  options: Omit<Flags, 'prng' | 'threads'> & {prng: PRNGSeed};
+  summary: boolean;
+}
+
+interface WorkerResult {
+  failures: number;
+  seeds?: bigint[];
+  stacks?: string[];
+  commands?: string[];
+}
 
 export async function run(gens: Generations, options: string | Flags, errors?: Errors) {
   if (!addon.supports(true, true)) throw new Error('engine must be built with -Dshowdown -Dlog');
@@ -796,6 +810,10 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
     patch.generation(gen);
     replay(gen, log.split('\n'));
     return 0;
+  }
+
+  if (threads.isMainThread && options.threads && options.threads > 1) {
+    return runParallel(options, errors);
   }
 
   const opts: sim.ExhaustiveRunnerOptions = {
@@ -823,6 +841,77 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
   } while (Date.now() - start < (options.duration || 0));
 
   return failures;
+}
+
+function runParallel(options: Flags, errors?: Errors) {
+  const maxFailures = options.maxFailures ?? 1;
+  const totalCycles = options.cycles ?? 1;
+  const count = options.duration
+    ? options.threads!
+    : Math.min(options.threads!, Math.max(1, totalCycles));
+
+  const prng = PRNG.get(options.prng);
+  const seeds: PRNGSeed[] = [prng.getSeed() as PRNGSeed];
+  for (let i = 1; i < count; i++) seeds.push(newSeed(prng).join(',') as PRNGSeed);
+
+  return new Promise<number>((resolve, reject) => {
+    const workers: threads.Worker[] = [];
+    let failures = 0;
+    let remaining = count;
+    let settled = false;
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      Promise.all(workers.map(w => w.terminate())).then(
+        () => {
+          if (err) reject(err instanceof Error ? err : new Error('Worker failed', {cause: err}));
+          else resolve(failures);
+        },
+        reject,
+      );
+    };
+
+    for (let i = 0; i < count; i++) {
+      const cycles = options.duration
+        ? totalCycles
+        : Math.floor(totalCycles / count) + (i < totalCycles % count ? 1 : 0);
+      const workerData: WorkerData = {
+        options: {
+          gen: options.gen,
+          duration: options.duration,
+          debug: options.debug,
+          replay: options.replay,
+          cycles,
+          maxFailures,
+          log: false,
+          prng: seeds[i],
+        },
+        summary: !!errors,
+      };
+
+      const worker = new threads.Worker(__filename, {workerData});
+      workers.push(worker);
+
+      worker.on('message', (res: WorkerResult) => {
+        failures += res.failures;
+        if (errors && res.seeds && res.stacks && res.commands) {
+          errors.seeds.push(...res.seeds);
+          errors.stacks.push(...res.stacks);
+          errors.commands.push(...res.commands);
+        }
+        if (failures >= maxFailures) finish();
+      });
+      worker.on('error', err => finish(err));
+      worker.on('exit', code => {
+        if (code !== 0 && !settled) {
+          finish(new Error(`Integration worker exited with code ${code}`));
+          return;
+        }
+        if (--remaining === 0) finish();
+      });
+    }
+  });
 }
 
 export function newSeed(prng: PRNG): [number, number, number, number] {
@@ -871,7 +960,21 @@ class Errors {
   }
 }
 
-if (require.main === module) {
+if (!threads.isMainThread) {
+  (async () => {
+    const {options, summary} = threads.workerData as WorkerData;
+    const gens = new Generations(Dex as any);
+    const errors = summary ? new Errors() : undefined;
+    const failures = await run(gens, options, errors);
+    const result: WorkerResult = errors
+      ? {failures, seeds: errors.seeds, stacks: errors.stacks, commands: errors.commands}
+      : {failures};
+    threads.parentPort!.postMessage(result);
+  })().catch(err => {
+    console.error(err);
+    process.exit(1);
+  });
+} else if (require.main === module) {
   (async () => {
     const gens = new Generations(Dex as any);
     // minimist tries to parse all number-like things into numbers which doesn't work because the
@@ -882,7 +985,7 @@ if (require.main === module) {
     }
     const argv = minimist(process.argv.slice(2), {
       boolean: ['debug', 'summary', 'replay'],
-      default: {maxFailures: 1, debug: true, replay: false},
+      default: {maxFailures: 1, debug: true, replay: false, threads: 1},
     });
 
     const unit =
@@ -890,6 +993,7 @@ if (require.main === module) {
     const duration =
       unit ? +argv.duration.slice(0, -1) * {s: 1e3, m: 6e4, h: 3.6e6}[unit]! : argv.duration;
     argv.cycles = argv.cycles ?? (duration ? 1 : 10);
+    argv.threads = Math.max(1, Number(argv.threads) || 1);
     const prng = PRNG.get(argv.seed ?? [
       Math.floor(Math.random() * 0x10000),
       Math.floor(Math.random() * 0x10000),
