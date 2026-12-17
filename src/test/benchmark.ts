@@ -2,6 +2,7 @@ import 'source-map-support/register';
 
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import {Generation, Generations, ID, PokemonSet, StatsTable} from '@pkmn/data';
@@ -600,6 +601,119 @@ export const resolveConfigs = (flags: ConfigFlags): BuildConfig[] => {
   return configs;
 };
 
+export interface CompareOptions {
+  baselineRef: string;
+  candidateRef?: string;
+  configs: BuildConfig[];
+  gen: number;
+  iterations: number;
+  battles: number;
+  seed: number[];
+  warmup?: number;
+  allowDiff?: boolean;
+}
+
+export const parseCompare = (spec: string): {baselineRef: string; candidateRef?: string} => {
+  const idx = spec.indexOf('..');
+  if (idx === -1) {
+    if (!spec) throw new Error('Expected non-empty git ref for --compare');
+    return {baselineRef: spec};
+  }
+  const baselineRef = spec.slice(0, idx);
+  const candidateRef = spec.slice(idx + 2) || undefined;
+  if (!baselineRef || candidateRef?.includes('..')) {
+    throw new Error(`Invalid --compare range: '${spec}'`);
+  }
+  return {baselineRef, candidateRef};
+};
+
+export const compareRefs = (
+  gens: Generations,
+  opts: CompareOptions,
+): {
+  before: {[name: string]: number[]};
+  after: {[name: string]: number[]};
+  meta: {[name: string]: ComparisonMeta};
+} => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkmn-bench-'));
+  const worktrees: string[] = [];
+  let cleaned = false;
+
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    for (const wt of worktrees) {
+      try {
+        execFileSync('git', ['worktree', 'remove', '--force', wt], {
+          cwd: ROOT,
+          stdio: 'ignore',
+        });
+      } catch {
+        // Best-effort worktree teardown; rmSync below removes any leftover directory.
+      }
+    }
+    fs.rmSync(tmp, {recursive: true, force: true});
+  };
+
+  const onSignal = (signal: NodeJS.Signals) => {
+    cleanup();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+
+  const addWorktree = (label: string, ref: string) => {
+    const dir = path.join(tmp, `wt-${label}`);
+    execFileSync('git', ['worktree', 'add', '--detach', dir, ref], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    worktrees.push(dir);
+    return dir;
+  };
+
+  try {
+    const baseDir = addWorktree('base', opts.baselineRef);
+    const candDir = opts.candidateRef ? addWorktree('cand', opts.candidateRef) : ROOT;
+
+    const before: {[name: string]: number[]} = {};
+    const after: {[name: string]: number[]} = {};
+    const meta: {[name: string]: ComparisonMeta} = {};
+
+    const gen = gens.get(opts.gen);
+    patch.generation(gen);
+    const format = formatFor(gen);
+
+    for (let i = 0; i < opts.configs.length; i++) {
+      const config = opts.configs[i];
+      const name = configName(format, config);
+      const baseExe = buildBenchmark(baseDir, path.join(tmp, `base-${i}`), config);
+      const candExe = buildBenchmark(candDir, path.join(tmp, `cand-${i}`), config);
+      const res = interleave({
+        name,
+        baseline: baseExe,
+        candidate: candExe,
+        gen: opts.gen,
+        iterations: opts.iterations,
+        battles: opts.battles,
+        seed: opts.seed,
+        warmup: opts.warmup,
+        allowDiff: opts.allowDiff,
+      });
+      before[name] = res.before;
+      after[name] = res.after;
+      meta[name] = res.meta;
+    }
+
+    return {before, after, meta};
+  } finally {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    cleanup();
+  }
+};
+
 const toStringArray = (val?: string | string[]): string[] =>
   val === undefined ? [] : Array.isArray(val) ? val : [val];
 
@@ -610,6 +724,7 @@ const usage = (msg?: string): never => {
     'Modes:\n' +
     '  (default)                           Compare libpkmn, @pkmn/engine, and DirectBattle\n' +
     '  --iterations=<N>                    Collect N libpkmn samples (TSV, --summary, or diff)\n' +
+    '  --compare=<ref>[..<ref>]            Interleaved A/B vs git ref (or between two refs)\n' +
     '  --baseline=<bin> --candidate=<bin>  Interleaved A/B comparison of two binaries\n\n' +
     'Options:\n' +
     '  --battles=<N>                       Battles per run (default: 10000; 100000 for A/B)\n' +
@@ -639,7 +754,7 @@ if (require.main === module) {
         'help', 'cartridge', 'showdown', 'log', 'chance', 'calc',
         'desyncs', 'matrix', 'json', 'allow-diff',
       ],
-      string: ['seed', 'summary', 'baseline', 'candidate', 'zig-opt', 'name'],
+      string: ['seed', 'summary', 'baseline', 'candidate', 'compare', 'zig-opt', 'name'],
       default: {desyncs: true},
       alias: {h: 'help'},
     });
@@ -651,6 +766,8 @@ if (require.main === module) {
     const warmup = argv.warmup !== undefined ? Number(argv.warmup) : undefined;
     const previous = argv._.length ? parse(argv._[0]) : undefined;
     const isBinaryCompare = Boolean(argv.baseline || argv.candidate);
+    const isRefCompare = argv.compare !== undefined;
+    const isAB = isBinaryCompare || isRefCompare;
 
     if (argv._.length > 1) {
       usage(`Expected at most one file argument, got: ${argv._.join(' ')}`);
@@ -660,15 +777,17 @@ if (require.main === module) {
       usage('Combination of --iterations, --summary, and a file is illegal');
     } else if (previous && !(argv.iterations || argv.summary)) {
       usage('Expected either --iterations or --summary with a file');
+    } else if (isBinaryCompare && isRefCompare) {
+      usage('Cannot combine --compare with --baseline/--candidate');
     } else if (isBinaryCompare && !(argv.baseline && argv.candidate)) {
       usage('Must provide both --baseline and --candidate');
-    } else if (isBinaryCompare && (previous || argv.summary)) {
-      usage('Cannot combine --baseline/--candidate with a file or --summary');
+    } else if (isAB && (previous || argv.summary)) {
+      usage('Cannot combine --compare or --baseline/--candidate with a file or --summary');
     }
 
     const battles = argv.battles !== undefined
       ? Number(argv.battles)
-      : (isBinaryCompare ? 100_000 : 10_000);
+      : (isAB ? 100_000 : 10_000);
 
     const summary = (data: {[name: string]: number[]}) => {
       const summaries = Object.entries(data).map(([k, v]) => summarize(k, v, argv.summary));
@@ -682,7 +801,39 @@ if (require.main === module) {
       }
     };
 
-    if (isBinaryCompare) {
+    const resolveSelectedConfigs = () => resolveConfigs({
+      cartridge: !!argv.cartridge,
+      showdown: !!argv.showdown,
+      log: !!argv.log,
+      chance: !!argv.chance,
+      calc: !!argv.calc,
+      desyncs: argv.desyncs,
+      matrix: !!argv.matrix,
+      zigOpts: toStringArray(argv['zig-opt']),
+    });
+
+    if (isRefCompare) {
+      const {baselineRef, candidateRef} = parseCompare(argv.compare);
+      const num = argv.iterations !== undefined ? Number(argv.iterations) : 30;
+      const {before, after, meta} = compareRefs(gens, {
+        baselineRef,
+        candidateRef,
+        configs: resolveSelectedConfigs(),
+        gen: genNum,
+        iterations: num,
+        battles,
+        seed,
+        warmup,
+        allowDiff: !!argv['allow-diff'],
+      });
+      const prng = PRNG.get(seed.join(',') as PRNGSeed);
+      regression(
+        before,
+        after,
+        (min, max) => prng.random(min, max),
+        {paired: true, meta, json: !!argv.json},
+      );
+    } else if (isBinaryCompare) {
       const num = argv.iterations !== undefined ? Number(argv.iterations) : 30;
       const name = argv.name || NAMES[genNum - 1] || `Gen ${genNum}`;
       const res = interleave({
@@ -704,18 +855,8 @@ if (require.main === module) {
         {paired: true, meta: {[name]: res.meta}, json: !!argv.json},
       );
     } else if (argv.iterations) {
-      const configs = resolveConfigs({
-        cartridge: !!argv.cartridge,
-        showdown: !!argv.showdown,
-        log: !!argv.log,
-        chance: !!argv.chance,
-        calc: !!argv.calc,
-        desyncs: argv.desyncs,
-        matrix: !!argv.matrix,
-        zigOpts: toStringArray(argv['zig-opt']),
-      });
       const data = iterations(gens, Number(argv.iterations), battles, seed, {
-        configs,
+        configs: resolveSelectedConfigs(),
         gen: genNum,
         warmup,
       });
