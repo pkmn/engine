@@ -174,7 +174,6 @@ pub const Options = struct {
     durations: Durations,
     seed: ?u64 = null,
     cap: bool = false,
-    metronome: bool = false,
 };
 
 pub const MAX_FRONTIER = 90;
@@ -210,6 +209,10 @@ pub fn transitions(
     _ = try s.update(teams, c1, c2, &opts);
     stats.updates += 1;
 
+    if (opts.chance.actions.p1.metronome != .None or opts.chance.actions.p2.metronome != .None) {
+        return null;
+    }
+
     const p1 = s.side(.P1);
     const p2 = s.side(.P2);
     const p1_lvl = teams.p1.stored(p1).level;
@@ -218,14 +221,7 @@ pub fn transitions(
     var p: Rational(u256) = .{ .p = 0, .q = 1 };
     try frontier.append(allocator, opts.chance.actions);
 
-    // zig fmt: off
-    for (Rolls.metronome(frontier.items[0].p1)) |p1_move| {
-    for (Rolls.metronome(frontier.items[0].p2)) |p2_move| {
-
-    if (!options.metronome and (p1_move != .None or p2_move != .None)) return null;
-
     var i: usize = 0;
-    assert(frontier.items.len == 1);
     while (i < frontier.items.len) : (i += 1) {
         const f = frontier.items[i];
         const saved = stats.saved;
@@ -239,10 +235,11 @@ pub fn transitions(
         });
 
         var a: Actions = .{
-            .p1 = .{ .metronome = p1_move, .pp = f.p1.pp, .duration = f.p1.duration },
-            .p2 = .{ .metronome = p2_move, .pp = f.p2.pp, .duration = f.p2.duration },
+            .p1 = .{ .duration = f.p1.duration },
+            .p2 = .{ .duration = f.p2.duration },
         };
 
+        // zig fmt: off
         for (Rolls.speedTie(f.p1)) |tie| { a.p1.speed_tie = tie; a.p2.speed_tie = tie;
         for (Rolls.sleep(f.p1, d.p1)) |p1_slp| { a.p1.sleep = p1_slp;
         for (Rolls.sleep(f.p2, d.p2)) |p2_slp| { a.p2.sleep = p2_slp;
@@ -292,6 +289,9 @@ pub fn transitions(
                 _ = try s.update(teams, c1, c2, &opts);
 
                 stats.updates += 1;
+
+                if (opts.chance.actions.p1.metronome != .None or
+                    opts.chance.actions.p2.metronome != .None) return null;
 
                 const summaries = &opts.calc.summaries;
                 const p1_max: u9 = if (p2_dmg.min != p2_min)
@@ -381,16 +381,13 @@ pub fn transitions(
             }
 
         }}}}}}}}}}}}}}}}}}}}}}}}}}}}
+        // zig fmt: on
 
         assert(stats.saved > saved);
     }
 
     assert(frontier.items.len == i);
-    stats.frontier = @max(stats.frontier, i);
-    frontier.shrinkRetainingCapacity(1);
-
-    }}
-    // zig fmt: on
+    stats.frontier = i;
 
     stats.seen = seen.count();
 

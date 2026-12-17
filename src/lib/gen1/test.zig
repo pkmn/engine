@@ -14288,6 +14288,44 @@ test "transitions" {
             },
         );
     }
+    // Metronome returns null even when discovered on a later frontier branch (deferred past probe)
+    {
+        var checked_immediate = false;
+        var checked_deferred = false;
+        for (0..256) |s| {
+            var battle = Battle.init(
+                s,
+                &.{.{ .species = .Clefable, .status = Status.init(.PAR), .moves = &.{.Metronome} }},
+                &.{.{ .species = .Slowpoke, .moves = &.{.Splash} }},
+            );
+            try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+
+            var probe = battle.state;
+            var opts = pkmn.battle.options(
+                protocol.NULL,
+                Chance(Rational(u128)){ .probability = .{} },
+                Calc{},
+            );
+            _ = try probe.update(&battle.teams, move(1), .{}, &opts);
+            const par = opts.chance.actions.p1.paralyzed == .true;
+            if ((par and checked_deferred) or (!par and checked_immediate)) continue;
+
+            const stats = try calc.transitions(
+                battle.state,
+                &battle.teams,
+                move(1),
+                .{},
+                allocator,
+                null,
+                drop,
+                .{ .durations = Durations{}, .cap = true },
+            );
+            try expectEqual(null, stats);
+            if (par) checked_deferred = true else checked_immediate = true;
+            if (checked_immediate and checked_deferred) break;
+        }
+        try expect(checked_immediate and checked_deferred);
+    }
 }
 
 test "calc.update (Mirror Move Metronome)" {
