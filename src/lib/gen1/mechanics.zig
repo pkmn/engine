@@ -24,6 +24,7 @@ const MoveSlot = data.MoveSlot;
 const Player = common.Player;
 const PointerType = util.PointerType;
 const PP = data.PP;
+const q16 = data.q16;
 const Result = common.Result;
 const Set = data.Set;
 const showdown = pkmn.options.showdown;
@@ -36,28 +37,23 @@ const Teams = data.Teams;
 const Type = data.Type;
 
 // Fixed-point Q16 ceil multipliers for Gen 1's stage ratios; exact for values in 0..=1020.
-const BOOSTS: [13]u32 = blk: {
-    // zig fmt: off
-    const ratios = [_][2]u32{
-        .{ 25, 100 }, // -6
-        .{ 28, 100 }, // -5
-        .{ 33, 100 }, // -4
-        .{ 40, 100 }, // -3
-        .{ 50, 100 }, // -2
-        .{ 66, 100 }, // -1
-        .{   1,  1 }, //  0
-        .{ 15,  10 }, // +1
-        .{  2,   1 }, // +2
-        .{ 25,  10 }, // +3
-        .{  3,   1 }, // +4
-        .{ 35,  10 }, // +5
-        .{  4,   1 }, // +6
-    };
-    // zig fmt: on
-    var mults: [13]u32 = undefined;
-    for (ratios, 0..) |r, i| mults[i] = ((r[0] << 16) + r[1] - 1) / r[1];
-    break :blk mults;
-};
+// zig fmt: off
+const BOOSTS = q16(.{
+    .{ 25, 100 }, // -6
+    .{ 28, 100 }, // -5
+    .{ 33, 100 }, // -4
+    .{ 40, 100 }, // -3
+    .{ 50, 100 }, // -2
+    .{ 66, 100 }, // -1
+    .{   1,  1 }, //  0
+    .{ 15,  10 }, // +1
+    .{  2,   1 }, // +2
+    .{ 25,  10 }, // +3
+    .{  3,   1 }, // +4
+    .{ 35,  10 }, // +5
+    .{  4,   1 }, // +6
+});
+// zig fmt: on
 
 const MAX_STAT_VALUE = 999;
 

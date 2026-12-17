@@ -29,6 +29,7 @@ const Item = data.Item;
 const Move = data.Move;
 const Player = common.Player;
 const PointerType = util.PointerType;
+const q16 = data.q16;
 const Result = common.Result;
 const Set = data.Set;
 const showdown = pkmn.options.showdown;
@@ -43,12 +44,6 @@ const Type = data.Type;
 const Types = data.Types;
 const Volatiles = data.Volatiles;
 const Weather = data.Weather;
-
-fn q16(comptime ratios: [13][2]u32) [13]u32 {
-    var mults: [13]u32 = undefined;
-    for (ratios, 0..) |r, i| mults[i] = ((r[0] << 16) + r[1] - 1) / r[1];
-    return mults;
-}
 
 // Fixed-point Q16 ceil multipliers for Gen 2's stage ratios;
 // STAT_BOOSTS is exact for 0..=2856 (inputs 0..=999) and

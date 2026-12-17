@@ -355,6 +355,7 @@ pub const MoveSlot = extern struct {
 };
 
 pub const PP = gen1.PP;
+pub const q16 = gen1.q16;
 pub const Status = gen1.Status;
 
 /// TODO

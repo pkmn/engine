@@ -928,3 +928,10 @@ test DVs {
     };
     try expectEqual(13, dvs.hp());
 }
+
+/// Computes fixed-point Q16 ceil multipliers from `[numerator, denominator]` stage ratios.
+pub fn q16(comptime ratios: [13][2]u32) [13]u32 {
+    var mults: [13]u32 = undefined;
+    for (ratios, 0..) |r, i| mults[i] = ((r[0] << 16) + r[1] - 1) / r[1];
+    return mults;
+}
