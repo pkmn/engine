@@ -582,6 +582,14 @@ fn executeMove(
         return null;
     }
 
+    // Pokémon Showdown clears target.subFainted in runMove (after cannotmove, before BeforeMove),
+    // leaving foe.subFainted stale when a .Self move (Mirror Move / Metronome) calls another move
+    if (showdown) {
+        const self_target = side.last_selected_move != .None and
+            Move.get(side.last_selected_move).target == .Self;
+        (if (self_target) side else state.foe(player)).stored().sub_fainted = false;
+    }
+
     var mslot: u4 = @intCast(choice.data);
     var auto = showdown;
 
@@ -1268,7 +1276,7 @@ fn doCartridgeDamage(
             try log.lastmiss(.{});
             try log.miss(.{state.active(player)});
         }
-        try missSideEffects(state, teams, player, move, options);
+        try missSideEffects(state, teams, player, move, false, options);
         return null;
     }
     if (pkmn.options.desyncs and glitch) {
@@ -1318,8 +1326,10 @@ fn doShowdownDamage(
 
     // Pokémon Showdown checks invulnerability, type immunity, and OHKO speed before accuracy
     var immune = false;
-    const outcome: enum { hit, miss, immune, ohko } = outcome: {
-        if (foe.active.volatiles.Invulnerable and move.effect != .Swift) break :outcome .miss;
+    const outcome: enum { hit, miss, invulnerable, immune, ohko } = outcome: {
+        if (foe.active.volatiles.Invulnerable and move.effect != .Swift) {
+            break :outcome .invulnerable;
+        }
         immune = !glitch and foe.active.types.immune(move.type);
         if (immune and move.effect != .Binding) break :outcome .immune;
         if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
@@ -1338,13 +1348,13 @@ fn doShowdownDamage(
         switch (outcome) {
             .ohko => try log.immune(.{ foe_ident, .OHKO }),
             .immune => try log.immune(.{ foe_ident, .None }),
-            .miss => {
+            .miss, .invulnerable => {
                 try log.lastmiss(.{});
                 try log.miss(.{state.active(player)});
             },
             .hit => unreachable,
         }
-        try missSideEffects(state, teams, player, move, options);
+        try missSideEffects(state, teams, player, move, outcome == .miss, options);
         return null;
     }
 
@@ -1412,6 +1422,7 @@ fn missSideEffects(
     teams: *const Teams,
     player: Player,
     move: Move.Data,
+    accuracy_miss: bool,
     options: anytype,
 ) !void {
     if (move.effect == .JumpKick) {
@@ -1420,7 +1431,10 @@ fn missSideEffects(
         state.last_damage = 1;
         _ = try applyDamage(state, teams, player, player.foe(), .None, options);
     } else if (move.effect == .Explode) {
-        try Effects.explode(state, player);
+        // Pokémon Showdown skips user fainting on 1/256 accuracy miss if target.subFainted is set
+        if (!showdown or !accuracy_miss or !state.foe(player).stored().sub_fainted) {
+            try Effects.explode(state, player);
+        }
         try buildRage(state, teams, player.foe(), options);
     }
 }
@@ -1475,17 +1489,20 @@ fn applyHits(
         if (!showdown or move.effect == .Explode or (move.effect.isMulti() and !sub)) {
             try buildRage(state, teams, player.foe(), options);
         }
-        // Pokémon Showdown ends a multi-hit attack whenever any hit breaks the target's substitute
-        if (showdown and broke) break;
+        // Pokémon Showdown ends a multi-hit attack whenever target.subFainted is set
+        if (showdown and foe.stored().sub_fainted) break;
     }
 
     if (side.active.volatiles.MultiHit) {
         side.active.volatiles.MultiHit = false;
-        assert((showdown and nullified) or foe.stored().hp == 0 or
+        assert((showdown and foe.stored().sub_fainted) or foe.stored().hp == 0 or
             side.active.volatiles.attacks == hit);
         side.active.volatiles.attacks = 0;
-        // Pokémon Showdown incorrectly emits |-status| before |-hitcount| for Twineedle
-        if (showdown and move.effect == .Twineedle and !nullified and foe.stored().hp > 0) {
+        // Pokémon Showdown incorrectly emits |-status| before |-hitcount| for Twineedle,
+        // and skips it when target.subFainted ended the attack before the final rolled hit
+        if (showdown and move.effect == .Twineedle and !foe.stored().sub_fainted and
+            foe.stored().hp > 0)
+        {
             try Effects.poison(state, player, Move.get(.PoisonSting), options);
         }
         try log.hitcount(.{ foe_ident, @as(u4, @intCast(hit)) });
@@ -1814,6 +1831,7 @@ fn applyDamage(
         if (state.last_damage >= subbed.active.volatiles.substitute) {
             subbed.active.volatiles.substitute = 0;
             subbed.active.volatiles.Substitute = false;
+            if (showdown) subbed.stored().sub_fainted = true;
             // state.last_damage is not updated with the amount of HP the Substitute had
             try options.log.end(.{ state.active(sub_player), .Substitute });
             if (reason != .Confusion and
@@ -2332,7 +2350,9 @@ fn alwaysHappens(
 ) !void {
     return switch (move.effect) {
         .DrainHP, .DreamEater => Effects.drainHP(state, teams, player, options),
-        .Explode => Effects.explode(state, player),
+        .Explode => if (!showdown or !state.foe(player).stored().sub_fainted) {
+            try Effects.explode(state, player);
+        },
         .PayDay => Effects.payDay(state, player, options),
         .Rage => Effects.rage(state, player),
         .Recoil => Effects.recoil(state, teams, player, options),

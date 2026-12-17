@@ -218,6 +218,12 @@ export namespace Gen1 {
     };
     /** The current one-indexed position of this Pokémon in the party. */
     position: Slot;
+    /**
+     * Whether this Pokémon's Substitute was broken (`Pokemon#subFainted` on Pokémon Showdown,
+     * which persists across switches until cleared by a targeted move; always `false` on
+     * cartridge).
+     */
+    subFainted?: boolean;
   }
 
   /** Representation of a Generation I Pokémon's move slot in a battle. */

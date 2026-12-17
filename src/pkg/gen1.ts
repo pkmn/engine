@@ -643,8 +643,12 @@ export class Pokemon implements Gen1.Pokemon {
     return this.data.getUint8(off + (OFFSETS.Volatiles.toxic >> 3)) >> 3;
   }
 
+  get subFainted(): boolean {
+    return this.data.getUint8(this.offset.stored + OFFSETS.Pokemon.sub_fainted) !== 0;
+  }
+
   toJSON(): Data<Gen1.Pokemon> {
-    return {
+    const json: Data<Gen1.Pokemon> = {
       species: this.species,
       types: this.types,
       level: this.level,
@@ -659,6 +663,8 @@ export class Pokemon implements Gen1.Pokemon {
       stored: this.stored.toJSON(),
       position: this.position,
     };
+    if (this.subFainted) json.subFainted = true;
+    return json;
   }
 
   static init(
@@ -742,6 +748,7 @@ export class Pokemon implements Gen1.Pokemon {
     data.setUint8(setOff + OFFSETS.Set.types, encodeTypes(lookup, species.types));
     data.setUint8(setOff + OFFSETS.Set.level, pokemon.level);
     data.setUint8(storedOff + OFFSETS.Pokemon.status, encodeStatus(pokemon, showdown));
+    data.setUint8(storedOff + OFFSETS.Pokemon.sub_fainted, showdown && pokemon.subFainted ? 1 : 0);
   }
 
   static encodeActive(

@@ -8724,56 +8724,136 @@ test "Infinite Metronome" {
 
 test "Mirror Move/Metronome + Substitute bug" {
     if (!pkmn.options.miss) return error.SkipZigTest;
-    const seismic_toss = comptime metronome(.SeismicToss);
-    const bonemerang = comptime metronome(.Bonemerang);
-    // zig fmt: off
-    var t = Test(
-        if (showdown) .{
-            seismic_toss, HIT, ~HIT, bonemerang, HIT, ~CRIT, MIN_DMG
-        } else .{
-            seismic_toss, HIT,
-            ~CRIT, MIN_DMG, ~HIT, bonemerang, ~CRIT, MIN_DMG, HIT,
+    // Multi-hit stops at 1 hit due to stale target.subFainted
+    {
+        const seismic_toss = comptime metronome(.SeismicToss);
+        const bonemerang = comptime metronome(.Bonemerang);
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                seismic_toss, HIT, ~HIT, bonemerang, HIT, ~CRIT, MIN_DMG,
+            } else .{
+                seismic_toss, HIT,
+                ~CRIT, MIN_DMG, ~HIT, bonemerang, ~CRIT, MIN_DMG, HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Hitmonchan, .moves = &.{.Metronome} }},
+            &.{.{ .species = .Kadabra, .moves = &.{ .Substitute, .Sludge } }},
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 70;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.SeismicToss, P2.ident(1), Move.Metronome });
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(255, 41728); // (1/163) * (255/256)
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Sludge, P1.ident(1) });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P2.ident(1)});
+        try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Bonemerang, P2.ident(1), Move.Metronome });
+        t.expected.p2.get(1).hp -= 71;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        // BUG: Pokémon Showdown's broken useMove mechanics mean subFainted never gets cleared
+        if (showdown) {
+            try t.log.expected.hitcount(.{ P2.ident(1), 1 });
+        } else {
+            t.expected.p2.get(1).hp -= 71;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+            try t.log.expected.hitcount(.{ P2.ident(1), 2 });
         }
-    // zig fmt: on
-    ).init(
-        &.{.{ .species = .Hitmonchan, .moves = &.{.Metronome} }},
-        &.{.{ .species = .Kadabra, .moves = &.{ .Substitute, .Sludge } }},
-    );
-    defer t.deinit();
+        try t.log.expected.turn(.{3});
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
-    try t.log.expected.start(.{ P2.ident(1), .Substitute });
-    t.expected.p2.get(1).hp -= 70;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
-    try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
-    try t.log.expected.move(.{ P1.ident(1), Move.SeismicToss, P2.ident(1), Move.Metronome });
-    try t.log.expected.end(.{ P2.ident(1), .Substitute });
-    try t.log.expected.turn(.{2});
+        try expectEqual(Result.Default, try t.update(move(1), move(2)));
+        // (1/163) * (1/256) * (229/256) * (218/256) * (1/39)
+        try t.expectProbability(24961, 53326381056);
+        try t.verify();
+    }
+    // Stale target.subFainted persists across switches and skips Explosion faint on 1/256 miss/hit
+    {
+        const explosion = comptime metronome(.Explosion);
+        // zig fmt: off
+        var t = Test(
+            if (showdown) .{
+                HIT, HIT, explosion, ~HIT, HIT, explosion, HIT, ~CRIT, MIN_DMG,
+            } else .{
+                HIT, HIT, explosion, ~CRIT, MIN_DMG, ~HIT,
+            }
+        // zig fmt: on
+        ).init(
+            &.{.{ .species = .Snorlax, .moves = &.{ .SeismicToss, .Metronome } }},
+            &.{
+                .{ .species = .Kadabra, .moves = &.{ .Substitute, .Growl } },
+                .{ .species = .Chansey, .moves = &.{.Splash} },
+            },
+        );
+        defer t.deinit();
 
-    try expectEqual(Result.Default, try t.update(move(1), move(1)));
-    try t.expectProbability(255, 41728); // (1/163) * (255/256)
+        try t.log.expected.move(.{ P2.ident(1), Move.Substitute, P2.ident(1) });
+        try t.log.expected.start(.{ P2.ident(1), .Substitute });
+        t.expected.p2.get(1).hp -= 70;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.SeismicToss, P2.ident(1) });
+        try t.log.expected.end(.{ P2.ident(1), .Substitute });
+        try t.log.expected.turn(.{2});
 
-    try t.log.expected.move(.{ P2.ident(1), Move.Sludge, P1.ident(1) });
-    try t.log.expected.lastmiss(.{});
-    try t.log.expected.miss(.{P2.ident(1)});
-    try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
-    try t.log.expected.move(.{ P1.ident(1), Move.Bonemerang, P2.ident(1), Move.Metronome });
-    t.expected.p2.get(1).hp -= 71;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
-    // BUG: Pokémon Showdown's broken useMove mechanics mean subFainted never gets cleared
-    // if (showdown) {
-    //     try t.log.expected.hitcount(.{ P2.ident(1), 1 });
-    // } else {
-    t.expected.p2.get(1).hp -= 71;
-    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
-    try t.log.expected.hitcount(.{ P2.ident(1), 2 });
-    // }
-    try t.log.expected.turn(.{3});
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(255, 256);
+        try expectEqual(showdown, t.actual.p2.get(1).sub_fainted);
 
-    try expectEqual(Result.Default, try t.update(move(1), move(2)));
-    //  (1/163) * (1/256) * (229/256) * (218/256) * (1/39)
-    try t.expectProbability(24961, 53326381056);
-    try t.verify();
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.SeismicToss, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 100;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(move(1), swtch(2)));
+        try t.expectProbability(255, 256);
+
+        try t.log.expected.switched(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+        try t.log.expected.move(.{ P1.ident(1), Move.Explosion, P2.ident(1), Move.Metronome });
+        try t.log.expected.lastmiss(.{});
+        try t.log.expected.miss(.{P1.ident(1)});
+        if (showdown) {
+            try t.log.expected.turn(.{4});
+            try expectEqual(Result.Default, try t.update(move(2), swtch(2)));
+            try t.expectProbability(1, 41728); // (1/163) * (1/256)
+            try expect(t.actual.p2.get(1).sub_fainted);
+
+            try t.log.expected.move(.{ P2.ident(1), Move.Growl, P1.ident(1) });
+            try t.log.expected.boost(.{ P1.ident(1), .Attack, -1 });
+            try t.log.expected.move(.{ P1.ident(1), Move.Metronome, P1.ident(1) });
+            try t.log.expected.move(.{ P1.ident(1), Move.Explosion, P2.ident(1), Move.Metronome });
+            t.expected.p2.get(1).hp = 0;
+            try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+            try t.log.expected.faint(.{ P2.ident(1), true });
+
+            try expectEqual(
+                Result{ .p1 = .Pass, .p2 = .Switch },
+                try t.update(move(2), move(2)),
+            );
+            // (255/256) * (1/163) * (255/256) * (241/256) * (1/39)
+            try t.expectProbability(5223675, 35550920704);
+            try expectEqual(523, t.actual.p1.get(1).hp);
+        } else {
+            t.expected.p1.get(1).hp = 0;
+            try t.log.expected.faint(.{ P1.ident(1), false });
+            try t.log.expected.win(.{.P2});
+            try expectEqual(Result.Lose, try t.update(move(2), swtch(2)));
+            try t.expectProbability(1, 41728); // (1/163) * (1/256)
+        }
+
+        try t.verify();
+    }
 }
 
 // Fixed by smogon/pokemon-showdown#8963

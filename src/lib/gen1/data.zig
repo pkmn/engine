@@ -273,8 +273,10 @@ pub const Pokemon = extern struct {
     pp: [4]u8 = @splat(0),
     /// The Pokémon's current status.
     status: u8 = 0,
-
-    _: u8 = 0,
+    /// Whether this Pokémon's Substitute was broken (Pokémon Showdown's `Pokemon#subFainted`,
+    /// which persists across switches and is only cleared by `runMove`; always `false` on
+    /// cartridge).
+    sub_fainted: bool = false,
 
     comptime {
         assert(@sizeOf(Pokemon) == 8);

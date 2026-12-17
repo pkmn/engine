@@ -236,6 +236,8 @@ describe('Gen 1', () => {
       sides: [
         {
           ...s1,
+          active: {...s1.active!, subFainted: true},
+          pokemon: [{...s1.active!, subFainted: true}, ...Array.from(s1.pokemon).slice(1)],
           lastMoveIndex: 2,
           lastMoveCounterable: true,
           lastMoveCounter: false,
@@ -252,6 +254,11 @@ describe('Gen 1', () => {
         },
       ],
     }, {showdown: true});
+    expect(restored.side('p1').active!.subFainted).toBe(true);
+    expect(restored.side('p2').active!.subFainted).toBe(false);
+    const [r1, r2] = restored.toJSON().sides;
+    expect(r1.active!.subFainted).toBe(true);
+    expect(r2.active!.subFainted).toBeUndefined();
     expect(restored.side('p1').lastMoveIndex).toBe(2);
     expect(restored.side('p1').lastMoveCounterable).toBe(true);
     expect(restored.side('p1').lastMoveCounter).toBe(false);

@@ -48,7 +48,8 @@
       "Pokemon": {
         "hp": 0,
         "pp": 2,
-        "status": 6
+        "status": 6,
+        "sub_fainted": 7
       },
       "ActivePokemon": {
         "stats": 0,

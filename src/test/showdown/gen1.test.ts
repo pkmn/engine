@@ -6136,38 +6136,86 @@ describe('Gen 1', () => {
   });
 
   test('Mirror Move/Metronome + Substitute bug', () => {
-    const battle = startBattle([
-      METRONOME('Seismic Toss'), HIT, MISS, METRONOME('Bonemerang'), HIT, NO_CRIT, MIN_DMG,
-    ], [
-      {species: 'Hitmonchan', evs, moves: ['Metronome']},
-    ], [
-      {species: 'Kadabra', evs, moves: ['Substitute', 'Sludge']},
-    ]);
+    // Multi-hit stops at 1 hit due to stale target.subFainted
+    {
+      const battle = startBattle([
+        METRONOME('Seismic Toss'), HIT, MISS, METRONOME('Bonemerang'), HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Hitmonchan', evs, moves: ['Metronome']},
+      ], [
+        {species: 'Kadabra', evs, moves: ['Substitute', 'Sludge']},
+      ]);
 
-    let p2hp = battle.p2.pokemon[0].hp;
+      let p2hp = battle.p2.pokemon[0].hp;
 
-    battle.makeChoices('move 1', 'move 1');
-    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 70);
+      battle.makeChoices('move 1', 'move 1');
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 70);
 
-    battle.makeChoices('move 1', 'move 2');
-    expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 71);
+      battle.makeChoices('move 1', 'move 2');
+      expect(battle.p2.pokemon[0].hp).toBe(p2hp -= 71);
 
-    verify(battle, [
-      '|move|p2a: Kadabra|Substitute|p2a: Kadabra',
-      '|-start|p2a: Kadabra|Substitute',
-      '|-damage|p2a: Kadabra|213/283',
-      '|move|p1a: Hitmonchan|Metronome|p1a: Hitmonchan',
-      '|move|p1a: Hitmonchan|Seismic Toss|p2a: Kadabra|[from] move: Metronome',
-      '|-end|p2a: Kadabra|Substitute',
-      '|turn|2',
-      '|move|p2a: Kadabra|Sludge|p1a: Hitmonchan|[miss]',
-      '|-miss|p2a: Kadabra',
-      '|move|p1a: Hitmonchan|Metronome|p1a: Hitmonchan',
-      '|move|p1a: Hitmonchan|Bonemerang|p2a: Kadabra|[from] move: Metronome',
-      '|-damage|p2a: Kadabra|142/283',
-      '|-hitcount|p2a: Kadabra|1',
-      '|turn|3',
-    ]);
+      verify(battle, [
+        '|move|p2a: Kadabra|Substitute|p2a: Kadabra',
+        '|-start|p2a: Kadabra|Substitute',
+        '|-damage|p2a: Kadabra|213/283',
+        '|move|p1a: Hitmonchan|Metronome|p1a: Hitmonchan',
+        '|move|p1a: Hitmonchan|Seismic Toss|p2a: Kadabra|[from] move: Metronome',
+        '|-end|p2a: Kadabra|Substitute',
+        '|turn|2',
+        '|move|p2a: Kadabra|Sludge|p1a: Hitmonchan|[miss]',
+        '|-miss|p2a: Kadabra',
+        '|move|p1a: Hitmonchan|Metronome|p1a: Hitmonchan',
+        '|move|p1a: Hitmonchan|Bonemerang|p2a: Kadabra|[from] move: Metronome',
+        '|-damage|p2a: Kadabra|142/283',
+        '|-hitcount|p2a: Kadabra|1',
+        '|turn|3',
+      ]);
+    }
+
+    // Stale target.subFainted persists across switches and skips Explosion faint on 1/256 miss/hit
+    {
+      const battle = startBattle([
+        HIT, HIT, METRONOME('Explosion'), MISS, HIT, METRONOME('Explosion'), HIT, NO_CRIT, MIN_DMG,
+      ], [
+        {species: 'Snorlax', evs, moves: ['Seismic Toss', 'Metronome']},
+      ], [
+        {species: 'Kadabra', evs, moves: ['Substitute', 'Growl']},
+        {species: 'Chansey', evs, moves: ['Splash']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'switch 2');
+      battle.makeChoices('move 2', 'switch 2');
+      expect(battle.p1.pokemon[0].hp).toBe(523);
+
+      battle.makeChoices('move 2', 'move 2');
+      expect(battle.p1.pokemon[0].hp).toBe(523);
+      expect(battle.p2.active[0].hp).toBe(0);
+
+      verify(battle, [
+        '|move|p2a: Kadabra|Substitute|p2a: Kadabra',
+        '|-start|p2a: Kadabra|Substitute',
+        '|-damage|p2a: Kadabra|213/283',
+        '|move|p1a: Snorlax|Seismic Toss|p2a: Kadabra',
+        '|-end|p2a: Kadabra|Substitute',
+        '|turn|2',
+        '|switch|p2a: Chansey|Chansey|703/703',
+        '|move|p1a: Snorlax|Seismic Toss|p2a: Chansey',
+        '|-damage|p2a: Chansey|603/703',
+        '|turn|3',
+        '|switch|p2a: Kadabra|Kadabra|213/283',
+        '|move|p1a: Snorlax|Metronome|p1a: Snorlax',
+        '|move|p1a: Snorlax|Explosion|p2a: Kadabra|[from] move: Metronome|[miss]',
+        '|-miss|p1a: Snorlax',
+        '|turn|4',
+        '|move|p2a: Kadabra|Growl|p1a: Snorlax',
+        '|-unboost|p1a: Snorlax|atk|1',
+        '|move|p1a: Snorlax|Metronome|p1a: Snorlax',
+        '|move|p1a: Snorlax|Explosion|p2a: Kadabra|[from] move: Metronome',
+        '|-damage|p2a: Kadabra|0 fnt',
+        '|faint|p2a: Kadabra',
+      ]);
+    }
   });
 
   // Fixed by smogon/pokemon-showdown#8963
