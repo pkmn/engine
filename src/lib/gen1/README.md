@@ -50,6 +50,7 @@ The following information is required to simulate a Generation I Pokémon battle
 | `set.moves`/`pokemon.pp`/`active.moves` | `{party,battle}_struct.{Moves,PP}` | `pokemon.{baseMoveSlots,moveSlots}`    |
 | `pokemon.hp`                         | `{party,battle}_struct.HP`         | `pokemon.hp`                           |
 | `pokemon.status`                     | `{party,battle}_struct.Status`     | `pokemon.status`                       |
+| `pokemon.sub_fainted`                | -                                  | `pokemon.subFainted`                   |
 | `set.level`                          | `PlayerMonUnmodifiedLevel`         | `pokemon.level`                        |
 | `set.species`                        | `party_struct.Species`             | `pokemon.baseSpecies`                  |
 | `set.stats`                          | `box_struct.Stats`                 | `pokemon.baseStoredStats`              |
@@ -123,7 +124,8 @@ Similar to the cartridge, to save space different information is stored dependin
 participating in battle vs. is switched out (pret's [`battle_struct` vs.
 `party_struct`](https://pkmn.cc/pokered/macros/ram.asm)), and immutable party attributes (`stats`,
 `moves`, `species`, `types`, `level`) are further separated into `Set` (in `Teams`) so mutable
-per-party state (`Pokemon`) is only 8 bytes (`hp`, `pp`, `status`). In Pokémon Showdown, all the
+per-party state (`Pokemon`) is only 8 bytes (`hp`, `pp`, `status`, plus `sub_fainted` in the
+trailing padding byte under `-Dshowdown`). In Pokémon Showdown, all the
 Pokémon in a battle are represented by the same
 [`Pokemon`](https://github.com/smogon/pokemon-showdown/blob/master/sim/pokemon.ts) class, and static
 party information is saved in fields beginning with "`stored`" or "`base`".
@@ -551,12 +553,12 @@ data in the browser for ease of debugging.
 
 ### `Pokemon`
 
-| Start | End | Data     | Description                                                   |
-| ----- | --- | -------- | ------------------------------------------------------------- |
-| 0     | 2   | `hp`     | The Pokémon's current HP                                      |
-| 2     | 6   | `pp`     | The remaining PP for each of the Pokémon's four stored moves  |
-| 6     | 7   | `status` | The Pokémon's current status                                  |
-| 7     | 8   | -        | *Zero padding*                                                |
+| Start | End | Data          | Description                                                                   |
+| ----- | --- | ------------- | ----------------------------------------------------------------------------- |
+| 0     | 2   | `hp`          | The Pokémon's current HP                                                      |
+| 2     | 6   | `pp`          | The remaining PP for each of the Pokémon's four stored moves                  |
+| 6     | 7   | `status`      | The Pokémon's current status                                                  |
+| 7     | 8   | `sub_fainted` | Whether a Substitute was broken (`-Dshowdown` only; *zero padding* otherwise) |
 
 
 ### `Action`
@@ -648,9 +650,9 @@ Smogon](https://www.smogon.com/forums/posts/5933177/show):
   account for an opponent's Reflect). Furthermore, Pokémon Showdown erroneously considers the
   *uncapped* self-hit damage for the purposes of tracking the battle's last damage.
 
-Beyond these general bugs, several move effects are implemented incorrectly by Pokémon Showdown.
-Some of these moves are [too fundamentally broken to be implemented](#unimplementable) by the pkmn
-engine, but the following moves have their broken behavior preserved in `-Dshowdown` mode:
+Beyond these general bugs, several move effects are implemented incorrectly by Pokémon Showdown and
+have their broken behavior preserved in `-Dshowdown` mode (see [Unimplementable](#unimplementable)
+for the few remaining simulator-level deviations):
 
 - **Bide**: Bide's damage can overflow if OHKO moves are involved because OHKO moves work by setting
   the damage to 65535 - Pokémon Showdown doesn't implement this overflow and instead lets Bide's
@@ -661,7 +663,17 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
   Conversely, Pokémon Showdown does not allow countering Guillotine, Horn Drill, Bide unleash, or
   confusion self-hits (on cartridge, Guillotine and Horn Drill have 1 BP, Bide unleash sets
   `MovePower = 1`, and confusion self-hits overwrite `MovePower = 40` and `MoveType = NORMAL`
-  without restoring them).
+  without restoring them). Additionally, when move selection is skipped (e.g. Struggle or the
+  partial-trapping sleep glitch), Pokémon Showdown leaves `side.lastSelectedMove` unchanged instead
+  of updating the perceived move for Counter.
+- **Disable**: Disabling a partial-trapping move prematurely clears the target's active binding
+  state on Pokémon Showdown.
+- **Wrap** (partial trapping): Wrap deals 0 damage against Ghost-type Pokémon instead of respecting
+  immunity, and binding effects are handled in the wrong order, causing Pokémon using Rage/Bide or
+  Thrashing/Charging moves to skip a turn when the binding user switches out.
+- **Mirror Move**: Pokémon Showdown sets the last used move every turn a Pokémon is Thrashing
+  instead of only on the turn it is selected (allowing Mirror Move to copy a Thrashing move when it
+  should fail), and deducts PP when Mirror Move copies Struggle.
 - **Leech Seed**: Leech Seed fails to heal its source side if a seeded target faints due to the
   Substitute 1/4 HP glitch (since `target === pokemon` has 0 HP, skipping `AfterMoveSelf`) and
   erroneously heals its source side if a seeded target uses Self-Destruct or Explosion against a
@@ -702,21 +714,25 @@ engine, but the following moves have their broken behavior preserved in `-Dshowd
 - **Transform**: Pokémon Showdown uses the untransformed species's base Speed instead of the
   transformed species's base Speed when computing critical hit probability. Additionally, Pokémon
   Showdown allows a Fly/Dig-invulnerable user to Transform, whereas on cartridge the user's device
-  fails (`wPlayerBattleStatus1.INVULNERABLE`) while the opponent's succeeds (desyncing).
+  fails (`wPlayerBattleStatus1.INVULNERABLE`) while the opponent's succeeds (desyncing). Finally,
+  when transforming and using Mirror Move / Metronome, Pokémon Showdown skips incrementing stored
+  PP for [slots that were empty before
+  Transform](https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error).
 - **Substitute**: the [Substitute 1/4 glitch](https://glitchcity.wiki/Substitute_%C2%BC_HP_glitch)
   fails in many cases due to Pokémon Showdown implementing the health check based on floating point
   division instead of integer division like on the cartridge (meaning the Substitute 1/4 glitch only
   occurs if the Pokémon's maximum HP is evenly divisible by 4). Substitute also incorrectly blocks
   Dream Eater on Pokémon Showdown and incorrectly still heals 1 HP for any draining moves if the
-  attack does 0 damage. Finally, Pokémon Showdown uses a `subFainted` field to track whether a
-  Substitute was broken to know when to nullify a move's effect, only it doesn't get cleared at the
-  end of the turn and can result in incorrect behavior on subsequent turns with the moves Mirror
-  Move and Metronome that invoke `runMove` (which is where `subFainted` gets cleared) on the user
-  but skips calling it for the eventual true target. Pokémon Showdown also ends a multi-hit move
-  whenever any hit breaks a Substitute, whereas on cartridge breaking a Substitute on hit 1 zeroes
-  `MoveEffect` before `TwoToFiveAttacksEffect` (ending the move without rolling hit count) while
-  breaking it on hit 2+ leaves `ATTACKING_MULTIPLE_TIMES` set so remaining hits damage the target
-  directly.
+  attack does 0 damage. Finally, Pokémon Showdown tracks whether a Substitute was broken via a
+  per-Pokémon `subFainted` flag (persisting across turns and switches) that is only cleared in
+  `runMove` on the move's direct target. When Mirror Move or Metronome invokes `runMove` on the user
+  and calls another move via `useMove`, `subFainted` is never cleared on the eventual target—which
+  can nullify secondary effects, prematurely end multi-hit moves (skipping Twineedle's poison
+  chance), and prevent Explosion / Self-Destruct from fainting the user (both on hit and on a 1/256
+  accuracy miss). Pokémon Showdown also ends a multi-hit move whenever any hit breaks a Substitute,
+  whereas on cartridge breaking a Substitute on hit 1 zeroes `MoveEffect` before
+  `TwoToFiveAttacksEffect` (ending the move without rolling hit count) while breaking it on hit 2+
+  leaves `ATTACKING_MULTIPLE_TIMES` set so remaining hits damage the target directly.
 
 In addition to numerous cases where Pokémon Showdown uses the wrong type of message (e.g. `|-fail`
 vs. `|-miss|` vs. `|-immune|`, e.g. in the case of Leech Seed) which aren't documented here, Pokémon
@@ -792,40 +808,20 @@ left up to a client to support.
 
 ### Unimplementable
 
-Numerous moves on Pokémon Showdown are broken not simply due to local issues in the implementation
-of their effects but instead due to **global issues** related to fundamental mechanics such as
-[broken move selection](https://www.smogon.com/forums/posts/8655897/show), using move name instead
-of slot to determine move identity, implementing volatile statuses incorrectly or not understanding
-how moves which call other moves work means that it isn't possible to completely implement Pokémon
-Showdown's behavior for the following moves (the pkmn engine attempts to reproduce as much of the
-behavior that can be reproduced without making data structure changes or dramatically deviating from
-the correct control flow):
+All 164 Generation I moves are supported in `-Dshowdown` mode. Only two simulator-level Pokémon
+Showdown behaviors remain unimplementable without mimicking Pokémon Showdown's internal event and
+action queue systems:
 
-- **Wrap**: Binding moves like Wrap are implemented on Pokémon Showdown with an artificial
-  `partialtrappinglock` volatile as opposed to how it works on the cartridge which simply relies on
-  the `Binding` volatile of the opponent. Binding moves also have local implementation issues -
-  Wrap does 0 damage against Ghost-type Pokémon instead of properly respecting immunity, and binding
-  effects are handled in the wrong order in the code which results in either out of order messaging
-  or, more consequentially, Pokémon using Rage/Bide or Thrashing/Charging moves being incorrectly
-  forced to skip a turn when the Pokémon using the Binding move switches.
-- **Mirror Move**: As covered earlier, Substitute misbehaves when used via Mirror Move. Additionally,
-  Pokémon Showdown sets the last used move every turn a Pokémon is Thrashing instead of just on the
-  turn it's actually selected meaning Mirror Move sometimes
-  successfully mirrors a Thrashing move when it should fail. Finally, if Mirror Move copies Struggle
-  it shouldn't deduct PP but on Pokémon Showdown it does.
-- **Metronome**: In addition to the issues with binding moves and Substitute, Metronome and Mirror
-  Move can't mutually call each other more than 3 times in a row without causing the Pokémon
-  Showdown simulator to crash due to defensive safety checks that don't exist on the cartridge (the
-  engine does not replicate this crash guard, which affects
+- **Metronome ↔ Mirror Move recursion crash guard**: Metronome and Mirror Move can't mutually call
+  each other more than 3 times in a row without causing the Pokémon Showdown simulator to throw
+  `Error: Stack overflow` due to a defensive `eventDepth >= 8` check that doesn't exist on the
+  cartridge (the engine does not replicate this crash guard, which affects
   [`MAX_LOGS`](../../../docs/PROTOCOL.md#generation-i) in `-Dshowdown` mode).
-- **Transform**: When transforming and using Mirror Move / Metronome, Pokémon Showdown skips
-  incrementing PP for [slots that were empty before
-  Transform](https://pkmn.cc/bulba/Transform_glitches#Transform_.2B_Mirror_Move.2FMetronome_PP_error).
-
-Importantly, Pokémon Showdown's **speed tie RNG mechanics are unimplementable** in the pkmn engine
-as they rely on internal implementation decisions made by Pokémon Showdown that are impossible to
-replicate without also mimicking Pokémon Showdown's (incorrect) event and "action" systems (see
-below).
+- **Speed tie RNG mechanics**: Pokémon Showdown's speed tie RNG mechanics are unimplementable in
+  the pkmn engine as they rely on internal implementation decisions made by Pokémon Showdown that
+  are impossible to replicate without also mimicking Pokémon Showdown's (incorrect) event and
+  "action" systems (see [RNG](#rng) below; the reference Pokémon Showdown build is
+  [patched](../../../docs/TESTING.md#patches) accordingly).
 
 ## RNG
 
