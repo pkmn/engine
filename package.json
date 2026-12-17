@@ -134,6 +134,7 @@
     "build": "npm run compile",
     "test": "vitest src/pkg",
     "test:integration": "vitest src/test",
+    "cartridge": "npm run compile && node build/test/cartridge",
     "debug": "npm run compile && node build/tools/debug",
     "demo": "npm run compile && node build/tools/demo",
     "fuzz": "npm run compile && node build/test/fuzz",
