@@ -144,22 +144,50 @@ several reasons:
 The integration test contains logic to configure Pokémon Showdown to produce the correct results and
 for massaging the output from the pkmn engine into something which can be compared to Pokémon
 Showdown. Care is taken to ensure that where they disagree the actual cartridge decompilations are
-used as the arbiter of correctness, but it's still possible that since Pokémon Showdown and the
-pkmn engine are both independent implementations of the actual Pokémon cartridge logic  despite
-being in agreement **they may both be incorrect** when it comes to the actual cartridge[^1].
+used as the arbiter of correctness, and in Generation I default cartridge mode is additionally
+verified directly against compiled retail cartridge code via the [cartridge](#cartridge) harness.
 
 Most integration test failures result in new unit tests being added, though the failing logs are
 also saved as [fixtures](../src/test/regression/fixtures) which can then be replayed to protect
 against [regressions](../src/test/regression/). The integration test also supports being run in
-standalone mode for various durations, e.g. `npm run integration -- --duration=15m` which can be
-useful for [fuzzing](#fuzz) purposes.
+standalone mode for various durations, e.g. `npm run integration -- --duration=15m --threads=4`
+which can be useful for [fuzzing](#fuzz) purposes.
 
-[^1]: A stretch goal for the project is to be able to run integration tests against the actual
-    cartridge code.
-    [Examples](https://github.com/jsettlem/elo_world_pokemon_red/blob/master/battle_x_as_y.py) exist
-    of scripting battles to run on the cartridge via an emulator, though the fact that integration
-    testing the engine properly requires support for "link" battling and the ability to detect
-    desyncs makes such a goal decidedly nontrivial.
+### Cartridge
+
+To verify Generation I cartridge mode (`-Dshowdown=false`, the default) directly against retail
+machine code rather than Pokémon Showdown, [`src/test/cartridge/gen1`](../src/test/cartridge/gen1)
+bridges `pkmn.gen1.Battle` to [`pkmn/emu`](https://github.com/pkmn/emu) (fetched lazily via
+[`build.zig.zon`](../build.zig.zon)), which provides both the headless Sharp SM83 Game Boy emulator
+(`emu.gb`) and the fast `pret/pokered` link-battle driver (`emu.pokered`) that runs two unmodified
+`pokered.gbc` instances in lockstep.
+
+- **ROM assembly:** `pret/pokered` and host-matched prebuilt `gbdev/rgbds` release archives are
+  pinned as lazy dependencies inside [`pkmn/emu`](https://github.com/pkmn/emu). Running
+  `zig build test-emu` or `zig build cartridge` transitively fetches them on demand into
+  `zig-pkg/`, assembles `pokered.gbc` + `pokered.sym` (using `zig cc` for `pokered/tools`),
+  verifies the retail Pokémon Red US Rev 0 SHA-1 (`ea9bcae617fdf159b045185467ae58b2e4a48b9a`), and
+  caches the outputs in `.zig-cache/`. No copyrighted ROM files are checked into either repository.
+- **Harness tests & scenarios (`zig build -Doptimize=ReleaseFast -Dlog test-emu`):** verifies the
+  `pkmn/engine` ↔ `emu.pokered` bridge (type bijections, PRNG normalization, state roundtrips,
+  lockstep parity, `-Dlog` ↔ `PrintText` event alignment) plus curated Generation I mechanics,
+  desync, freeze, and softlock test blocks (supports standard `-Dtest-filter="..."`).
+- **Strict mode vs. `--skip-gfx`:** By default `emu.pokered.LinkBattle` executes `pokered.gbc` in
+  **strict mode** with real hardware serial cable emulation and only minimal mandatory hooks (VBlank
+  frame delays, audio silence, menu choice injection, and a read-only `PrintText` observer). An
+  opt-in `--skip-gfx` flag skips leaf graphics routines (`BattleTransition`, sprite decompression,
+  move animations, HP bar animation) and substitutes bit-exact utility leaf hooks (`CopyData`,
+  `FillMemory`, `AddNTimes`, `IsInRestOfArray`, `Multiply`, `Divide`, `GetName`) for fast fuzzing,
+  and automatically re-verifies any failure in strict mode before reporting.
+- **Coverage fuzzing & replay:**
+  - `npm run cartridge -- --cycles=1 --threads=4 --skip-gfx` runs coverage-guided link battles
+    across all 151 species and 164 moves (both Cleric and non-Cleric teams, hardware `rDIV` seeds).
+  - `npm run cartridge -- --duration=15m --threads=4 --skip-gfx` runs time-boxed multi-threaded
+    fuzzing. Failures dump deterministic `logs/0x<SEED>.cart.bin` replays (reproducible via
+    `npm run cartridge -- logs/0x<SEED>.cart.bin`) and `logs/0x<SEED>.pkmn.html` debug pages when
+    `-Dlog` is enabled.
+  - `npm run test:integration` includes a smoke test ([`cartridge.test.ts`](../src/test/cartridge.test.ts))
+    gated on `addon.supports(false, true)`, mirroring `integration.test.ts` on `addon.supports(true, true)`.
 
 ### Unimplementable
 

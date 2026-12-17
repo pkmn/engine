@@ -108,10 +108,12 @@ example: c-example js-example zig-example
 .PHONY: addon
 addon: export DEBUG_PKMN_ENGINE=true
 addon:
+	node src/bin/install-pkmn-engine --options='-Dlog -Dchance -Dcalc'
 	node src/bin/install-pkmn-engine --options='-Dshowdown -Dlog -Dchance -Dcalc'
 
 .PHONY: integration
 integration: build test example lint addon
+	zig build --summary all -Doptimize=ReleaseFast -Dlog test-emu
 	npm run test:integration
 
 .PHONY: benchmark

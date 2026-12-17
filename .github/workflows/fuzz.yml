@@ -34,6 +34,13 @@ jobs:
           node src/bin/install-pkmn-engine --options="-Dshowdown -Dlog -Dchance -Dcalc"
           npm run integration -- --gen=${{matrix.gen}} --duration=15m --maxFailures=5 --debug=false --threads=4
         if: ${{ matrix.options != '' }}
+      - uses: actions/cache@v4
+        if: ${{ matrix.options == '' }}
+        with:
+          path: zig-pkg
+          key: zig-pkg-fuzz-${{ runner.os }}-${{ hashFiles('build.zig.zon') }}
+      - run: npm run cartridge -- --gen=${{matrix.gen}} --duration=15m --threads=4 --skip-gfx
+        if: ${{ matrix.options == '' }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
