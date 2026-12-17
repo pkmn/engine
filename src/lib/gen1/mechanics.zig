@@ -2684,7 +2684,7 @@ pub const Effects = struct {
                     try log.curestatus(.{ foe_ident, foe_stored.status, .Silent });
                     s.stored().status = 0;
                     options.chance.haze(.sleep, p);
-                } else if (showdown and s.stored().status == Status.TOX) {
+                } else if (s.stored().status == Status.TOX) {
                     s.stored().status = Status.init(.PSN);
                     try log.status(.{ state.active(p), s.stored().status, .None });
                 }
