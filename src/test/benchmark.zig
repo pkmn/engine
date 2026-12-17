@@ -55,10 +55,7 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
         if (warmup != null and i == w) random = pkmn.PSRNG.init(seed);
 
         var battle = switch (gen) {
-            1 => pkmn.gen1.helpers.Battle.random(&random, .{
-                .cleric = showdown,
-                .block = showdown,
-            }),
+            1 => pkmn.gen1.helpers.Battle.random(&random, .{ .cleric = showdown }),
             else => unreachable,
         };
         var options = switch (gen) {

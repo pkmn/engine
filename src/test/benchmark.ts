@@ -14,7 +14,6 @@ import {newSeed, toBigInt} from './integration';
 import {Choices, PRNGSeed, formatFor, patch} from './showdown';
 import {decimal, regression, summarize} from './stats';
 
-const BLOCKLIST = ['mimic', 'metronome', 'mirrormove', 'transform'] as ID[];
 const ROOT = path.resolve(__dirname, '..', '..');
 
 const serialize = (seed: [number, number, number, number]) => toBigInt(seed).toString();
@@ -68,8 +67,7 @@ export const Options = new class {
       const m = prng.randomChance(1, 100) ? prng.random(1, 3 + 1) : 4;
       for (let j = 0; j < m; j++) {
         let move: ID;
-        while (moves.includes((move = lookup.moveByNum(prng.random(1, 164 + 1)))) ||
-          BLOCKLIST.includes(move));
+        while (moves.includes((move = lookup.moveByNum(prng.random(1, 164 + 1)))));
         moves.push(move);
       }
 

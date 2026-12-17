@@ -406,7 +406,6 @@ fn workerMain(shared: *SharedState) !void {
 
     const base_opts: pkmn.gen1.helpers.Options = .{
         .cleric = showdown,
-        .block = false,
         .durations = chance,
     };
 

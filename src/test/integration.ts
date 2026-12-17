@@ -41,7 +41,7 @@ interface Frame {
   };
 }
 
-type RunnerOptions = sim.RunnerOptions & {usage: sim.ExhaustiveRunnerUsageTracker; errors?: Errors};
+type RunnerOptions = sim.RunnerOptions & {errors?: Errors};
 
 class Runner {
   private readonly gen: Generation;
@@ -51,7 +51,6 @@ class Runner {
   private readonly p2options: sim.AIOptions & {team: string};
   private readonly errors?: Errors;
 
-  private readonly skip: boolean;
   private readonly debug: boolean;
 
   constructor(gen: Generation, options: RunnerOptions, debug?: boolean) {
@@ -60,20 +59,14 @@ class Runner {
 
     this.prng = PRNG.get(options.prng);
 
-    const moves = new Set<ID>();
-    this.p1options = fixTeam(gen, options.p1options!, moves);
-    this.p2options = fixTeam(gen, options.p2options!, moves);
+    this.p1options = fixTeam(gen, options.p1options!);
+    this.p2options = fixTeam(gen, options.p2options!);
     this.errors = options.errors;
-    this.skip = gen.num === 1 && validate(this.prng, moves, options.usage);
 
     this.debug = !!debug;
   }
 
   run(repeat: boolean) {
-    // Generated a team which could result in a problematic scenario = skip &
-    // try again! (note that validate marks used to ensure progress)
-    if (this.skip) return Promise.resolve();
-
     const seed = this.prng.getSeed() as PRNGSeed;
     const create = (o: sim.AIOptions) => (s: Streams.ObjectReadWriteStream<string>) =>
       o.createAI(s, {seed: newSeed(this.prng).join(',') as PRNGSeed, move: 0.7, mega: 0.6, ...o});
@@ -93,8 +86,8 @@ class Runner {
       if (!repeat) return Promise.resolve();
 
       const replayed = replay(this.gen, lines);
-      // Some battles are problematic to replay due to [from] - only compare
-      // replayed logs if the battle actually ended and wasnt aborted early
+      // Only compare replayed logs if the battle actually ended and wasn't aborted early
+      // (e.g. duplicate moves from Mimic or PS's 'Stack overflow' crash guard)
       if (replayed.ended) assert.equal(lines.join('\n'), replayed.inputLog.join('\n'));
       return Promise.resolve();
     } catch (err: unknown) {
@@ -123,18 +116,14 @@ interface PlayerOptions {
 // latter to work we have to jump through a number of hoops:
 //
 //   - we need to patch Pokémon Showdown to make its speed ties sane (patch)
-//   - we need to ensure the ExhaustiveRunner doesn't generate teams with moves
-//     that are too broken for the engine to be able to match (validate) and we
-//     need to massage the teams it produces to ensure they are legal for the
-//     generation in question (fixTeam)
+//   - we need to massage the teams the ExhaustiveRunner produces to ensure they
+//     are legal for the generation in question (fixTeam)
 //   - we can't use the ExhaustiveRunner/CoordinatedPlayerAI as Pokémon Showdown
 //     intended because its BattleStream abstraction is broken by design and the
 //     data races will cause our test fail. Instead, we manually call the AI
 //     player directly and spy on its choices (which is guaranteed not to race
 //     because all calls involved are synchronous) to be able to actually commit
 //     them at the same time with Battle.makeChoices
-//   - we need to check if any problematic interactions have occured which
-//     unimplementable by the engine and simply abort if so
 //   - the CoordinatedPlayerAI can make "unavailable" choices, so we need to
 //     first check whether the choice it chose was valid or not before saving it
 //     (if its invalid we need to call Side.choose knowing that it will fail in
@@ -268,7 +257,7 @@ function play(
           if (gen.num === 1 && err?.message === 'Stack overflow') return control;
           throw err;
         }
-        if (gen.num === 1 && problematic(control, !!replay)) return control;
+        if (gen.num === 1 && replay && hasDuplicateMoves(control)) return control;
       }
 
       const request = partial.showdown.result = toResult(control, p1options.spec.name);
@@ -555,13 +544,11 @@ function compare(chunk: string, actual: engine.ParsedLine[]) {
 // are legal for old generations - these would usually be corrected by the
 // TeamValidator but custom games bypass this so we need to massage the faulty
 // set data ourselves
-function fixTeam(gen: Generation, options: sim.AIOptions, moves: Set<ID>) {
+function fixTeam(gen: Generation, options: sim.AIOptions) {
   for (const pokemon of options.team!) {
     const species = gen.species.get(pokemon.species)!;
     // The generator sometimes returns sets with duplicate moves... >_<
     pokemon.moves = [...new Set(pokemon.moves)];
-    // how do you really not have an addAll by now? ffs
-    for (const move of pokemon.moves) moves.add(toID(move));
     if (gen.num <= 1) {
       pokemon.ivs.hp = gen.stats.getHPDV(pokemon.ivs);
       pokemon.ivs.spd = pokemon.ivs.spa;
@@ -579,41 +566,14 @@ function fixTeam(gen: Generation, options: sim.AIOptions, moves: Set<ID>) {
   return {...options, team: Teams.pack(options.team!)} as sim.AIOptions & {team: string};
 }
 
-// Due to Pokémon Showdown having bugs which are unimplementable by correct engines
-// (currently only stale target.subFainted via Mirror Move / Metronome), we skip
-// teams containing problematic move combinations and mark one move as "used" before
-// retrying so the team generator still makes progress.
-function validate(prng: PRNG, moves: Set<ID>, used: RunnerOptions['usage']) {
-  if (!moves.has('substitute' as ID)) return false;
-  const callers = (['mirrormove', 'metronome'] as ID[]).filter(m => moves.has(m));
-  if (!callers.length) return false;
-  if (prng.randomChance(1, callers.length + 1)) {
-    for (const m of callers) used.move(m);
-  } else {
-    used.move('substitute' as ID);
-  }
-  return true;
-}
-
-function problematic(battle: Battle, replay: boolean) {
-  // If we're replaying, duplicate moves (from Mimic) cannot be reliably
-  // reversed from the input log because PS logs move IDs rather than slots
-  if (replay) {
-    for (const side of battle.sides) {
-      for (const pokemon of side.active) {
-        if (new Set(pokemon.moves).size !== pokemon.moves.length) return true;
-      }
+// If we're replaying, duplicate moves (from Mimic) cannot be reliably
+// reversed from the input log because PS logs move IDs rather than slots
+function hasDuplicateMoves(battle: Battle) {
+  for (const side of battle.sides) {
+    for (const pokemon of side.active) {
+      if (new Set(pokemon.moves).size !== pokemon.moves.length) return true;
     }
   }
-
-  for (const {args, kwArgs} of Protocol.parse(battle.getDebugLog())) {
-    if (args[0] === 'move') {
-      // Metronome calling Substitute bypasses validate() above
-      const from = toID(Protocol.parseEffect((kwArgs as Protocol.KWArgs['|move|']).from).name);
-      if (from === 'metronome' && toID(args[2]) === 'substitute') return true;
-    }
-  }
-
   return false;
 }
 
@@ -770,7 +730,7 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
       opts.format = formatFor(gen);
       const d = (options).debug;
       failures += await (new sim.ExhaustiveRunner({...opts, runner: o =>
-        new Runner(gen, {...o, errors} as RunnerOptions, d).run(!!options.replay),
+        new Runner(gen, {...o, errors}, d).run(!!options.replay),
       }).run());
       if (failures >= opts.maxFailures!) return failures;
     }

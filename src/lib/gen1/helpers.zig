@@ -20,9 +20,6 @@ const Stats = data.Stats;
 pub const Options = struct {
     /// Whether to generate Pokémon adhering to "Cleric Clause".
     cleric: bool = showdown,
-    /// Whether to generate Pokémon with moves that contain bugs on Pokémon Showdown that are
-    /// unimplementable in the engine.
-    block: bool = showdown,
     // FIXME: remove once durations work with -Dchance
     durations: bool = false,
     /// Optional pool to bias random species selection toward.
@@ -32,7 +29,7 @@ pub const Options = struct {
 
     /// Returns whether `m` is permitted under these options.
     pub fn allowed(self: Options, m: Move) bool {
-        return (!self.durations or !hasDuration(m)) and (!self.block or !blocked(m));
+        return !self.durations or !hasDuration(m);
     }
 };
 
@@ -288,14 +285,6 @@ pub const Pokemon = struct {
         };
     }
 };
-
-fn blocked(m: Move) bool {
-    // Binding moves are borked but only via Mirror Move / Metronome which are already blocked
-    return switch (m) {
-        .Mimic, .Metronome, .MirrorMove, .Transform => true,
-        else => false,
-    };
-}
 
 fn hasDuration(m: Move) bool {
     // Any moves that have effects that result in duration tracking with -Dchance

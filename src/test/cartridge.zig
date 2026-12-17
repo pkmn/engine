@@ -128,7 +128,6 @@ fn workerMain(shared: *SharedState, out: *WorkerResult, alloc: std.mem.Allocator
 
     const base_opts: pkmn.gen1.helpers.Options = .{
         .cleric = false,
-        .block = false,
         .durations = pkmn.options.chance,
     };
 
@@ -313,7 +312,6 @@ pub fn main(init: std.process.Init) !void {
         var rand = pkmn.PSRNG.init(battle_seed);
         const initial = fuzz.generateBattle(&rand, null, 0, .{
             .cleric = rand.chance(u8, 1, 2),
-            .block = false,
             .durations = pkmn.options.chance,
         });
         var recorded: std.ArrayList([2]pkmn.Choice) = .empty;
@@ -408,7 +406,6 @@ pub fn main(init: std.process.Init) !void {
 
     const cov_opts: pkmn.gen1.helpers.Options = .{
         .cleric = false,
-        .block = false,
         .durations = pkmn.options.chance,
     };
     try out.print(
