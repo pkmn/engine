@@ -5643,6 +5643,55 @@ describe('Gen 1', () => {
     ]);
   });
 
+  test('Disable + Binding bug', () => {
+    const battle = startBattle([
+      HIT, DISABLE_MOVE(2, 3), DISABLE_DURATION(6), MISS, HIT, NO_CRIT, MIN_DMG, MAX_WRAP,
+    ], [
+      {species: 'Jolteon', evs, moves: ['Mirror Move', 'Wrap', 'Splash']},
+    ], [
+      {species: 'Tentacruel', evs, moves: ['Disable', 'Wrap', 'Splash']},
+    ]);
+
+    battle.makeChoices('move 3', 'move 1');
+    battle.makeChoices('move 3', 'move 2');
+    battle.makeChoices('move 1', 'move 3');
+
+    expect(choices(battle, 'p1')).toEqual(['move 1']);
+    expect(choices(battle, 'p2')).toEqual(['move 1']);
+
+    // Pokémon Showdown ends partial trapping when Disable prevents the binding continuation
+    battle.makeChoices('move 1', 'move 1');
+    expect(choices(battle, 'p1')).toEqual(['move 1', 'move 3']);
+    expect(choices(battle, 'p2')).toEqual(['move 1', 'move 2', 'move 3']);
+
+    battle.makeChoices('move 3', 'move 3');
+
+    verify(battle, [
+      '|move|p1a: Jolteon|Splash|p1a: Jolteon',
+      '|-nothing',
+      '|move|p2a: Tentacruel|Disable|p1a: Jolteon',
+      '|-start|p1a: Jolteon|Disable|Wrap',
+      '|turn|2',
+      '|move|p1a: Jolteon|Splash|p1a: Jolteon',
+      '|-nothing',
+      '|move|p2a: Tentacruel|Wrap|p1a: Jolteon|[miss]',
+      '|-miss|p2a: Tentacruel',
+      '|turn|3',
+      '|move|p1a: Jolteon|Mirror Move|p1a: Jolteon',
+      '|move|p1a: Jolteon|Wrap|p2a: Tentacruel|[from] move: Mirror Move',
+      '|-damage|p2a: Tentacruel|352/363',
+      '|cant|p2a: Tentacruel|partiallytrapped',
+      '|turn|4',
+      '|cant|p1a: Jolteon|Disable|Wrap',
+      '|turn|5',
+      '|move|p1a: Jolteon|Splash|p1a: Jolteon',
+      '|-nothing',
+      '|move|p2a: Tentacruel|Splash|p2a: Tentacruel',
+      '|-nothing',
+      '|turn|6',
+    ]);
+  });
+
   // Fixed by smogon/pokemon-showdown#9243
   test('Charge + Sleep bug', () => {
     const battle = startBattle([HIT, SLP(1), HIT, NO_CRIT, MIN_DMG], [

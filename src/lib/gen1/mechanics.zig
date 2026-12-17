@@ -2248,6 +2248,12 @@ fn disabled(side: *Side, perceived: Move, ident: ID, options: anytype) !?BeforeM
         if (pkmn.options.desyncs and local != remote) return .err;
         if (local) {
             side.active.volatiles.Charging = false;
+            // Pokémon Showdown's disable onBeforeMove skips partialtrappinglock's onAfterMove,
+            // so partiallytrapped expires at turn end and deletes partialtrappinglock
+            if (showdown and side.active.volatiles.Binding) {
+                side.active.volatiles.attacks = 0;
+                options.chance.observe(.binding, ident.player, .None);
+            }
             try options.log.cant(.{ ident, .Disable, last });
             return .done;
         }

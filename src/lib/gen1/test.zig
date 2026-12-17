@@ -8040,6 +8040,99 @@ test "Disable + Bide bug" {
     try t.verify();
 }
 
+test "Disable + Binding bug" {
+    const DISABLE_MOVE_2 = if (showdown) comptime ranged(2, 3) - 1 else 1;
+    const DISABLE_DURATION_6 = comptime ranged(6, 9 - 1) - 1;
+    const MIN_WRAP = MIN;
+    const MAX_WRAP = MAX;
+
+    var t = Test((if (showdown)
+        .{ HIT, DISABLE_MOVE_2, DISABLE_DURATION_6, ~HIT, HIT, ~CRIT, MIN_DMG, MAX_WRAP }
+    else
+        .{
+            HIT,      DISABLE_MOVE_2, DISABLE_DURATION_6,
+            MIN_WRAP, ~CRIT,          MIN_DMG,
+            ~HIT,     MAX_WRAP,       MAX_WRAP,
+            ~CRIT,    MIN_DMG,        HIT,
+        })).init(
+        &.{.{ .species = .Jolteon, .moves = &.{ .MirrorMove, .Wrap, .Splash } }},
+        &.{.{ .species = .Tentacruel, .moves = &.{ .Disable, .Wrap, .Splash } }},
+    );
+    defer t.deinit();
+
+    try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+    try t.log.expected.activate(.{ P1.ident(1), .Splash });
+    try t.log.expected.move(.{ P2.ident(1), Move.Disable, P1.ident(1) });
+    try t.log.expected.start(.{ P1.ident(1), .Disable, Move.Wrap });
+    try t.log.expected.turn(.{2});
+
+    try expectEqual(Result.Default, try t.update(move(3), move(1)));
+    try t.expectProbability(35, 192); // (140/256) * (1/3)
+
+    try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+    try t.log.expected.activate(.{ P1.ident(1), .Splash });
+    try t.log.expected.move(.{ P2.ident(1), Move.Wrap, P1.ident(1) });
+    try t.log.expected.lastmiss(.{});
+    try t.log.expected.miss(.{P2.ident(1)});
+    try t.log.expected.turn(.{3});
+
+    try expectEqual(Result.Default, try t.update(move(3), move(2)));
+    try t.expectProbability(35, 256); // (7/8) * (40/256)
+
+    try t.log.expected.move(.{ P1.ident(1), Move.MirrorMove, P1.ident(1) });
+    try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1), Move.MirrorMove });
+    t.expected.p2.get(1).hp -= 11;
+    try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+    try t.log.expected.cant(.{ P2.ident(1), .Bound });
+    try t.log.expected.turn(.{4});
+
+    try expectEqual(Result.Default, try t.update(move(1), move(3)));
+    // (6/7) * (216/256) * (191/256) * (1/39)
+    try t.expectProbability(5157, 372736);
+    try expect(t.actual.p1.active.volatiles.Binding);
+    try expectEqual(4, t.actual.p1.active.volatiles.attacks);
+
+    var n = t.battle.actual.choices(.P1, .Move, &choices);
+    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+    n = t.battle.actual.choices(.P2, .Move, &choices);
+    try expectEqualSlices(Choice, &[_]Choice{forced}, choices[0..n]);
+
+    if (desyncs) {
+        try expectEqual(Result.Error, try t.update(forced, forced));
+        try t.expectProbability(5, 6);
+        try t.verify();
+        return;
+    }
+
+    try t.log.expected.cant(.{ P1.ident(1), .Disable, Move.Wrap });
+    if (!showdown) try t.log.expected.cant(.{ P2.ident(1), .Bound });
+    try t.log.expected.turn(.{5});
+
+    // Pokémon Showdown ends partial trapping when Disable prevents the binding continuation
+    try expectEqual(Result.Default, try t.update(forced, forced));
+    try t.expectProbability(5, 6);
+    try expectEqual(!showdown, t.actual.p1.active.volatiles.Binding);
+    try expectEqual(if (showdown) 0 else 4, t.actual.p1.active.volatiles.attacks);
+
+    if (showdown) {
+        n = t.battle.actual.choices(.P1, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{ move(1), move(3) }, choices[0..n]);
+        n = t.battle.actual.choices(.P2, .Move, &choices);
+        try expectEqualSlices(Choice, &[_]Choice{ move(1), move(2), move(3) }, choices[0..n]);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Splash, P1.ident(1) });
+        try t.log.expected.activate(.{ P1.ident(1), .Splash });
+        try t.log.expected.move(.{ P2.ident(1), Move.Splash, P2.ident(1) });
+        try t.log.expected.activate(.{ P2.ident(1), .Splash });
+        try t.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try t.update(move(3), move(3)));
+        try t.expectProbability(4, 5);
+    }
+
+    try t.verify();
+}
+
 // Fixed by smogon/pokemon-showdown#9243
 test "Charge + Sleep bug" {
     const SLP_1 = if (showdown) comptime ranged(1, 8 - 1) else 1;
