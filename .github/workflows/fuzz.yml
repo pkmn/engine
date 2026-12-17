@@ -24,11 +24,11 @@ jobs:
         with:
           version: master
       - run: npm install --ignore-scripts
-      - run: zig build -Doptimize=ReleaseSafe -Dlog -Dchance -Dcalc ${{matrix.options}} fuzz -- ${{matrix.gen}} 15m | tee seed.txt
+      - run: zig build -Doptimize=ReleaseSafe -Dlog -Dchance -Dcalc ${{matrix.options}} fuzz -- --gen=${{matrix.gen}} --duration=15m --threads=4 | tee seed.txt
         shell: bash
       - run: |
           node src/bin/install-pkmn-engine
-          npm run --silent fuzz -- ${{matrix.options == '' && 'pkmn' || 'showdown' }} ${{matrix.gen}} 1s $(cat seed.txt)
+          npm run --silent fuzz -- --gen=${{matrix.gen}} --duration=1s --seed=$(cat seed.txt) ${{ matrix.options != '' && '--showdown' || '' }}
         if: failure()
       - run: |
           node src/bin/install-pkmn-engine --options="-Dshowdown -Dlog -Dchance -Dcalc"

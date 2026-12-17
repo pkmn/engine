@@ -461,4 +461,4 @@ crashing.
 
 To run the fuzz tool locally use:
 
-    $ npm run --silent fuzz  --  <pkmn|showdown> <GEN> <DURATION> <SEED?>
+    $ npm run --silent fuzz -- --gen=1 --duration=1m --threads=4 [--showdown] [--cycles=1] [--seed=0x...]

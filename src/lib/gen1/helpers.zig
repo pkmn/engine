@@ -24,6 +24,15 @@ pub const Options = struct {
     block: bool = showdown,
     // FIXME: remove once durations work with -Dchance
     durations: bool = false,
+    /// Optional pool to bias random species selection toward.
+    species: []const Species = &.{},
+    /// Optional pool to bias random move selection toward.
+    moves: []const Move = &.{},
+
+    /// Returns whether `m` is permitted under these options.
+    pub fn allowed(self: Options, m: Move) bool {
+        return (!self.durations or !durations(m)) and (!self.block or !blocked(m));
+    }
 };
 
 /// Helpers to simplify initialization of a Generation I battle.
@@ -212,7 +221,10 @@ pub const Pokemon = struct {
 
     /// Returns a Generation I Pokémon that is randomly generated based on the `rand` and `opts`.
     pub fn random(rand: *PSRNG, opt: Options) Data {
-        const s: Species = @fromBackingInt(rand.range(u8, 1, Species.size + 1));
+        const s: Species = if (opt.species.len > 0 and rand.chance(u8, 3, 4))
+            opt.species[rand.range(usize, 0, opt.species.len)]
+        else
+            @fromBackingInt(rand.range(u8, 1, Species.size + 1));
         const species = Species.get(s);
         const lvl = if (rand.chance(u8, 1, 20)) rand.range(u8, 1, 99 + 1) else 100;
         var stats: Stats(u16) = .{};
@@ -235,10 +247,13 @@ pub const Pokemon = struct {
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 3 + 1) else 4;
         for (0..n) |i| {
             var m: Move = .None;
-            sample: while (true) {
-                m = @fromBackingInt(rand.range(u8, 1, Move.size - 1 + 1));
-                if (opt.durations and durations(m)) continue :sample;
-                if (opt.block and blocked(m)) continue :sample;
+            var attempts: usize = 0;
+            sample: while (true) : (attempts += 1) {
+                m = if (opt.moves.len > 0 and attempts < 8 and rand.chance(u8, 3, 4))
+                    opt.moves[rand.range(usize, 0, opt.moves.len)]
+                else
+                    @fromBackingInt(rand.range(u8, 1, Move.size - 1 + 1));
+                if (!opt.allowed(m)) continue :sample;
                 for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }

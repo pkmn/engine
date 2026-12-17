@@ -17,6 +17,12 @@ const Stats = data.Stats;
 
 pub const Options = struct {
     cleric: bool = showdown,
+    species: []const Species = &.{},
+    moves: []const Move = &.{},
+
+    pub fn allowed(_: Options, m: Move) bool {
+        return m != .Struggle;
+    }
 };
 
 pub const Battle = struct {
@@ -184,7 +190,10 @@ pub const Pokemon = struct {
     }
 
     pub fn random(rand: *PSRNG, opt: Options) Data {
-        const s: Species = @fromBackingInt(rand.range(u8, 1, Species.size + 1));
+        const s: Species = if (opt.species.len > 0 and rand.chance(u8, 3, 4))
+            opt.species[rand.range(usize, 0, opt.species.len)]
+        else
+            @fromBackingInt(rand.range(u8, 1, Species.size + 1));
         const species = Species.get(s);
         const lvl = if (rand.chance(u8, 1, 20)) rand.range(u8, 1, 99 + 1) else 100;
         // Pokémon Showdown does not support most items without in-battle held item effects
@@ -212,9 +221,13 @@ pub const Pokemon = struct {
         const n = if (rand.chance(u8, 1, 100)) rand.range(u4, 1, 3 + 1) else 4;
         for (0..n) |i| {
             var m: Move = .None;
-            sample: while (true) {
-                m = @fromBackingInt(rand.range(u8, 1, Move.size + 1));
-                if (m == .Struggle) continue :sample;
+            var attempts: usize = 0;
+            sample: while (true) : (attempts += 1) {
+                m = if (opt.moves.len > 0 and attempts < 8 and rand.chance(u8, 3, 4))
+                    opt.moves[rand.range(usize, 0, opt.moves.len)]
+                else
+                    @fromBackingInt(rand.range(u8, 1, Move.size + 1));
+                if (!opt.allowed(m)) continue :sample;
                 for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }

@@ -10,7 +10,13 @@ for (const gen of gens) {
   for (const showdown of [false, true]) {
     describe(`Gen ${gen.num} (${showdown ? 'showdown' : 'pkmn'})`, () => {
       test('run', () =>
-        expect(run(gens, gen.num, showdown, true, '1s', 123456789n)).resolves.toBe(true),
+        expect(run(gens, {
+          gen: gen.num,
+          showdown,
+          duration: '1s',
+          seed: 123456789n,
+          testing: true,
+        })).resolves.toBe(true),
       60 * 1000);
     });
   }

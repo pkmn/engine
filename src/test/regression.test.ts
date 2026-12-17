@@ -24,7 +24,8 @@ for (const gen of gens) {
           expect(await integration.run(gens, path.join(dir, file))).toBe(0);
         } else {
           const showdown = file.includes('showdown');
-          expect(await fuzz.run(gens, path.join(dir, file), showdown, true)).toBe(true);
+          expect(await fuzz.run(gens, {file: path.join(dir, file), showdown, testing: true}))
+            .toBe(true);
         }
       });
     }

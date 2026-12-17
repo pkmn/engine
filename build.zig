@@ -244,6 +244,7 @@ pub fn build(b: *std.Build) !void {
     fuzz_config.general.strip = false;
     fuzz_config.general.unwind_tables = null;
     fuzz_config.tool.name = "fuzz";
+    fuzz_config.tool.single_threaded = false;
     const fuzz = try tool(b, "src/test/fuzz.zig", fuzz_config);
 
     const analyze = try tool(b, "src/tools/analyze.zig", tools);
@@ -410,6 +411,7 @@ const ToolConfig = struct {
     tool: struct {
         tests: ?*std.Build.Step,
         name: ?[]const u8 = null,
+        single_threaded: bool = true,
         exes: *std.ArrayList(*std.Build.Step.Compile),
     },
 };
@@ -427,7 +429,7 @@ fn tool(b: *std.Build, path: []const u8, config: ToolConfig) !?*std.Build.Step.R
             .root_source_file = b.path(path),
             .target = config.general.target,
             .optimize = config.general.optimize,
-            .single_threaded = true,
+            .single_threaded = config.tool.single_threaded,
             .strip = config.general.strip,
             .unwind_tables = config.general.unwind_tables,
             .pic = config.general.pic,

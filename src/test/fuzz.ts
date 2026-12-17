@@ -6,35 +6,53 @@ import * as path from 'path';
 
 import {Generations} from '@pkmn/data';
 import {Dex} from '@pkmn/sim';
+import minimist from 'minimist';
 
 import {LE} from '../pkg/data';
 import * as debug from '../tools/debug';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
-const usage = (msg?: string): void => {
+const usage = (msg?: string): never => {
   if (msg) console.error(msg);
-  console.error('Usage: fuzz <pkmn|showdown> <GEN> <DURATION> <SEED?>');
+  console.error(
+    'Usage: fuzz [file] [--gen=<N>] [--duration=<T>] [--cycles=<N>] ' +
+      '[--seed=<u64>] [--threads=<N>] [--showdown]',
+  );
   process.exit(1);
 };
 
-export async function run(
-  gens: Generations,
-  gen: number | string,
-  showdown: boolean,
-  testing?: boolean,
-  duration?: string,
-  seed?: bigint
-) {
+export interface Options {
+  gen?: number;
+  showdown?: boolean;
+  duration?: string;
+  cycles?: number;
+  seed?: bigint | string;
+  threads?: number;
+  file?: string;
+  testing?: boolean;
+}
+
+export async function run(gens: Generations, options: Options) {
+  let input = undefined;
+  let showdown = !!options.showdown;
+  if (options.file) {
+    input = fs.readFileSync(options.file);
+    if (options.showdown === undefined && input.length > 0) {
+      showdown = !!(input[0] & 1);
+    }
+  }
+
   const args = ['build', '--summary', 'failures', 'fuzz', '-Dlog', '-Dchance', '-Dcalc'];
   if (showdown) args.push('-Dshowdown');
 
-  let input = undefined;
-  if (typeof duration !== 'undefined') {
-    args.push('--', gen.toString(), duration);
-    if (seed) args.push(seed.toString());
-  } else {
-    input = fs.readFileSync(gen);
+  if (!input) {
+    args.push('--');
+    if (options.gen !== undefined) args.push(`--gen=${options.gen}`);
+    if (options.duration !== undefined) args.push(`--duration=${options.duration}`);
+    if (options.cycles !== undefined) args.push(`--cycles=${options.cycles}`);
+    if (options.seed !== undefined) args.push(`--seed=${options.seed}`);
+    if (options.threads !== undefined) args.push(`--threads=${options.threads}`);
   }
 
   try {
@@ -53,7 +71,7 @@ export async function run(
     const {stdout, stderr} = err as {stdout: Buffer; stderr: Buffer};
     const raw = stderr.toString('utf8');
     const panic = raw.indexOf('panic: ');
-    if (testing || !stdout.length) throw new Error(raw, {cause: err});
+    if (options.testing || !stdout.length) throw new Error(raw, {cause: err});
 
     console.error(raw);
 
@@ -64,7 +82,7 @@ export async function run(
       if (e.code !== 'EEXIST') throw e;
     }
 
-    seed = LE ? stdout.readBigUInt64LE(0) : stdout.readBigUInt64BE(0);
+    const seed = LE ? stdout.readBigUInt64LE(0) : stdout.readBigUInt64BE(0);
     const hex = `0x${seed.toString(16).toUpperCase()}`;
     let file = path.join(dir, `${hex}.fuzz.html`);
     let link = path.join(dir, 'fuzz.html');
@@ -86,14 +104,36 @@ export async function run(
 
 if (require.main === module) {
   (async () => {
-    if (process.argv.length < 4 || process.argv.length > 6) usage(process.argv.length.toString());
-    const mode = process.argv[2];
-    if (mode !== 'pkmn' && mode !== 'showdown') {
-      usage(`Mode must be either 'pkmn' or 'showdown', received '${mode}'`);
-    }
+    const argv = minimist(process.argv.slice(2), {
+      boolean: ['showdown', 'help'],
+      string: ['duration', 'seed'],
+      alias: {h: 'help'},
+    });
+    if (argv.help) usage();
+
     const gens = new Generations(Dex as any);
-    const seed = process.argv.length > 5 ? BigInt(process.argv[5]) : undefined;
-    await run(gens, process.argv[3], mode === 'showdown', false, process.argv[4], seed);
+    if (argv._.length > 1) usage(`Unexpected arguments: ${argv._.join(' ')}`);
+    if (argv._.length === 1) {
+      const ok = await run(gens, {
+        file: argv._[0],
+        showdown: argv.showdown ? true : undefined,
+      });
+      process.exit(ok ? 0 : 1);
+    }
+
+    if (argv.duration === undefined && argv.cycles === undefined && argv.seed === undefined) {
+      usage('Must provide a replay file or one of --duration, --cycles, or --seed');
+    }
+
+    const ok = await run(gens, {
+      gen: argv.gen !== undefined ? Number(argv.gen) : 1,
+      showdown: !!argv.showdown,
+      duration: argv.duration,
+      cycles: argv.cycles !== undefined ? Number(argv.cycles) : undefined,
+      seed: argv.seed,
+      threads: argv.threads !== undefined ? Number(argv.threads) : undefined,
+    });
+    process.exit(ok ? 0 : 1);
   })().catch(err => {
     console.error(err);
     process.exit(1);
