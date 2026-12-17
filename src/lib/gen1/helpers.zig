@@ -1,3 +1,4 @@
+const chance = @import("chance.zig");
 const common = @import("../common/data.zig");
 const data = @import("data.zig");
 const options = @import("../common/options.zig");
@@ -31,7 +32,7 @@ pub const Options = struct {
 
     /// Returns whether `m` is permitted under these options.
     pub fn allowed(self: Options, m: Move) bool {
-        return (!self.durations or !durations(m)) and (!self.block or !blocked(m));
+        return (!self.durations or !hasDuration(m)) and (!self.block or !blocked(m));
     }
 };
 
@@ -213,6 +214,7 @@ pub const Pokemon = struct {
             pokemon.pp[j] = PP.init(max_pp, 3);
         }
         pokemon.hp = p.hp orelse set.stats.hp;
+        assert(!data.Status.is(p.status, .EXT));
         pokemon.status = p.status;
         set.types = species.types;
         set.level = p.level;
@@ -295,13 +297,29 @@ fn blocked(m: Move) bool {
     };
 }
 
-fn durations(m: Move) bool {
+fn hasDuration(m: Move) bool {
     // Any moves that have effects that result in duration tracking with -Dchance
     return switch (Move.get(m).effect) {
         .Metronome,
         => true,
         else => false,
     };
+}
+
+/// Initializes `chance.Durations` from `battle` (or `state`), setting initial observed sleep
+/// counters to 1 for any sleeping Pokémon (0 prior observed sleep checks).
+pub fn durations(battle: anytype) chance.Durations {
+    var ds: chance.Durations = .{};
+    inline for (.{ .P1, .P2 }) |player| {
+        var d = ds.get(player);
+        for (battle.side(player).pokemon, 0..) |p, i| {
+            assert(!data.Status.is(p.status, .EXT));
+            if (data.Status.is(p.status, .SLP)) {
+                d.sleeps = chance.Sleeps.set(d.sleeps, i, 1);
+            }
+        }
+    }
+    return ds;
 }
 
 /// Convenience helper to create a move-type choice for the provided move slot.

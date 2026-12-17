@@ -182,6 +182,7 @@ pub const Pokemon = struct {
         }
         pokemon.item = p.item;
         pokemon.hp = p.hp orelse set.stats.hp;
+        assert(!data.Status.is(p.status, .EXT));
         pokemon.status = p.status;
         set.types = species.types;
         set.level = p.level;

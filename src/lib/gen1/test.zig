@@ -483,8 +483,6 @@ test "turn order (switch residual)" {
         );
         defer t.deinit();
 
-        t.options.chance.durations.p2.sleeps = chance.Sleeps.set(0, 0, 1);
-
         try t.log.expected.switched(.{ P1.ident(2), t.expected.p1.get(2), t.set(.P1, 2) });
         if (!showdown) {
             try t.log.expected.curestatus(.{ P2.ident(1), t.expected.p2.get(1).status, .Message });
@@ -612,7 +610,7 @@ test "turn order (priority desync)" {
                 .{ .species = .Snorlax, .moves = &.{.Splash} },
                 .{
                     .species = .Rhyhorn,
-                    .status = Status.slf(2),
+                    .status = Status.slp(2),
                     .moves = &.{ .QuickAttack, .Splash },
                 },
             },
@@ -644,7 +642,7 @@ test "turn order (priority desync)" {
                 .{ .species = .Snorlax, .moves = &.{.Splash} },
                 .{
                     .species = .Electrode,
-                    .status = Status.slf(3),
+                    .status = Status.slp(3),
                     .moves = &.{ .QuickAttack, .Splash },
                 },
                 .{ .species = .Starmie, .moves = &.{.Splash} },
@@ -9491,7 +9489,7 @@ test "Counter glitches" {
                 .{ .species = .Snorlax, .moves = &.{.Tackle} },
                 .{
                     .species = .Chansey,
-                    .status = Status.slf(2),
+                    .status = Status.slp(2),
                     .moves = &.{ .Counter, .Splash },
                 },
             },
@@ -9530,7 +9528,12 @@ test "Counter glitches" {
 
         const result = if (!desyncs) Result.Default else Result.Error;
         try expectEqual(result, try t.update(forced, move(3)));
-        try if (showdown) t.expectProbability(255, 256) else t.expectProbability(1, 1);
+        try if (showdown)
+            t.expectProbability(765, 896) // (6/7) * (255/256)
+        else if (!desyncs)
+            t.expectProbability(6, 7)
+        else
+            t.expectProbability(1, 1);
         try t.verify();
     }
     // Faster sleeping switch-in with Counter in slot 1 agrees on turnOrder, desyncs in Counter
@@ -9540,7 +9543,7 @@ test "Counter glitches" {
                 .{ .species = .Snorlax, .moves = &.{.Tackle} },
                 .{
                     .species = .Electrode,
-                    .status = Status.slf(2),
+                    .status = Status.slp(2),
                     .moves = &.{ .Counter, .Splash },
                 },
             },
@@ -13800,7 +13803,14 @@ fn Test(comptime rolls: anytype) type {
             t.actual.p1 = t.battle.actual.side(.P1);
             t.actual.p2 = t.battle.actual.side(.P2);
 
-            t.options = .{ .log = t.log.actual, .chance = .{ .probability = .{} }, .calc = .{} };
+            t.options = .{
+                .log = t.log.actual,
+                .chance = .{
+                    .probability = .{},
+                    .durations = helpers.durations(&t.battle.actual),
+                },
+                .calc = .{},
+            };
             t.offset = 0;
 
             return t;

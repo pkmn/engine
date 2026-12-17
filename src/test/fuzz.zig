@@ -470,24 +470,9 @@ fn workerMain(shared: *SharedState) !void {
 
         switch (gen) {
             1 => {
-                var chance_ = if (chance) chance: {
-                    var durations = pkmn.gen1.chance.Durations{};
-                    // Pokémon which start the battle sleeping must have seen prior .started or
-                    // .continuing observations which would have set their counter >= 1
-                    if (!showdown) {
-                        inline for (.{ .P1, .P2 }) |player| {
-                            var d = durations.get(player);
-                            for (battle.side(player).pokemon, 0..) |p, i| {
-                                if (pkmn.gen1.Status.is(p.status, .SLP)) {
-                                    d.sleeps = pkmn.Array(6, u3).set(d.sleeps, i, 1);
-                                }
-                            }
-                        }
-                    }
-                    break :chance pkmn.gen1.Chance(pkmn.Rational(u128)){
-                        .probability = .{},
-                        .durations = durations,
-                    };
+                var chance_ = if (chance) pkmn.gen1.Chance(pkmn.Rational(u128)){
+                    .probability = .{},
+                    .durations = pkmn.gen1.helpers.durations(&battle),
                 } else pkmn.gen1.chance.NULL;
                 const options = pkmn.battle.options(
                     if (save) log.? else pkmn.protocol.NULL,

@@ -427,23 +427,6 @@ const LogBuf = struct {
     }
 };
 
-fn initChance(battle: *const Battle) if (pkmn.options.chance)
-    pkmn.gen1.Chance(pkmn.Rational(u128))
-else
-    @TypeOf(pkmn.gen1.chance.NULL) {
-    if (!pkmn.options.chance) return pkmn.gen1.chance.NULL;
-    var durations: pkmn.gen1.chance.Durations = .{};
-    inline for (.{ .P1, .P2 }) |player| {
-        var d = durations.get(player);
-        for (battle.side(player).pokemon, 0..) |p, i| {
-            if (Status.is(p.status, .SLP)) {
-                d.sleeps = pkmn.Array(6, u3).set(d.sleeps, i, 1);
-            }
-        }
-    }
-    return .{ .probability = .{}, .durations = durations };
-}
-
 const Expectation = enum {
     match,
     desync_or_freeze,
@@ -492,7 +475,10 @@ fn run(sc: Scenario) !void {
 
     var log_buf: LogBuf = .{};
     const log = if (pkmn.options.log) log_buf.init() else pkmn.protocol.NULL;
-    var chance_ = initChance(&battle);
+    var chance_ = if (pkmn.options.chance) pkmn.gen1.Chance(pkmn.Rational(u128)){
+        .probability = .{},
+        .durations = Helpers.durations(&battle),
+    } else pkmn.gen1.chance.NULL;
     var calc_ = if (pkmn.options.calc) pkmn.gen1.Calc{} else pkmn.gen1.calc.NULL;
     var battle_opts = pkmn.battle.options(log, &chance_, &calc_);
 
@@ -1330,7 +1316,7 @@ test "Sleeping Quick Attack switch-in turn-order desync" {
                 .{ .species = .Snorlax, .moves = &.{.Splash} },
                 .{
                     .species = .Rhyhorn,
-                    .status = Status.slf(2),
+                    .status = Status.slp(2),
                     .moves = &.{ .QuickAttack, .Splash },
                 },
             },
@@ -1353,7 +1339,7 @@ test "Sleeping Quick Attack speed-tie switch desync" {
                 .{ .species = .Snorlax, .moves = &.{.Splash} },
                 .{
                     .species = .Electrode,
-                    .status = Status.slf(3),
+                    .status = Status.slp(3),
                     .moves = &.{ .QuickAttack, .Splash },
                 },
                 .{ .species = .Starmie, .moves = &.{.Splash} },
