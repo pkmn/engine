@@ -8414,6 +8414,149 @@ test "Counter + sleep = Desync Clause Mod bug" {
     try t.verify();
 }
 
+test "Counter perceived move bug" {
+    // Pokémon Showdown's Side#commitChoices loads slot 1 as lastEnemySelectedMove while asleep
+    // even when lastSelectedMove is SKIP_TURN (Trapping sleep glitch) or Struggle
+
+    // Trapping sleep glitch (SKIP_TURN)
+    {
+        const MIN_WRAP = MIN;
+        const SLP_5 = if (showdown) comptime ranged(5, 8 - 1) else 5;
+
+        var t = Test((if (showdown)
+            .{
+                HIT, ~CRIT, MIN_DMG, HIT,   ~CRIT,   MIN_DMG, MIN_WRAP,
+                HIT, SLP_5, HIT,     ~CRIT, MIN_DMG, HIT,
+            }
+        else
+            .{
+                ~CRIT, MIN_DMG, HIT,   MIN_WRAP, ~CRIT, MIN_DMG, HIT,
+                HIT,   SLP_5,   ~CRIT, MIN_DMG,  HIT,   ~CRIT,   HIT,
+            })).init(
+            &.{.{ .species = .Weepinbell, .moves = &.{ .Wrap, .SleepPowder, .Pound, .Counter } }},
+            &.{
+                .{ .species = .Raticate, .moves = &.{.Pound} },
+                .{ .species = .Magnemite, .moves = &.{.Counter} },
+            },
+        );
+        defer t.deinit();
+
+        try t.log.expected.move(.{ P2.ident(1), Move.Pound, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 58;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 15;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(1), move(1)));
+        try t.expectProbability(175185, 436207616);
+
+        if (!showdown) try t.log.expected.cant(.{ P2.ident(1), .Bound });
+        try t.log.expected.move(.{ P1.ident(1), Move.Wrap, P2.ident(1), Move.Wrap });
+        t.expected.p2.get(1).hp -= 15;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, forced));
+        try t.expectProbability(3, 8);
+
+        try t.log.expected.switched(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2) });
+        try t.log.expected.move(.{ P1.ident(1), Move.SleepPowder, P2.ident(2) });
+        t.expected.p2.get(2).status = Status.slp(5);
+        try t.log.expected.status(.{
+            P2.ident(2),
+            t.expected.p2.get(2).status,
+            .From,
+            Move.SleepPowder,
+        });
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(move(2), swtch(2)));
+        try t.expectProbability(191, 256);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Pound, P2.ident(2) });
+        t.expected.p2.get(2).hp -= 34;
+        try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2), .None });
+        try t.log.expected.turn(.{5});
+
+        try expectEqual(Result.Default, try t.update(move(3), forced));
+        try t.expectProbability(19465, 851968);
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Counter, P2.ident(2) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P1.ident(1), .None });
+        } else {
+            t.expected.p2.get(2).hp -= 68;
+            try t.log.expected.damage(.{ P2.ident(2), t.expected.p2.get(2), t.set(.P2, 2), .None });
+        }
+        try t.log.expected.turn(.{6});
+
+        try expectEqual(Result.Default, try t.update(move(4), forced));
+        try t.expectProbability(255, 256);
+        try t.verify();
+    }
+
+    // Struggle + sleep
+    {
+        const SLP_4 = if (showdown) comptime ranged(4, 8 - 1) else 4;
+
+        var t = Test((if (showdown)
+            .{ HIT, ~CRIT, MIN_DMG, HIT, SLP_4, HIT, ~CRIT, MIN_DMG, HIT }
+        else
+            .{ ~CRIT, MIN_DMG, HIT, HIT, SLP_4, ~CRIT, MIN_DMG, HIT, ~CRIT, HIT })).init(
+            &.{.{ .species = .Jolteon, .moves = &.{.Counter} }},
+            &.{.{ .species = .Snorlax, .moves = &.{ .SleepPowder, .Pound, .Counter } }},
+        );
+        defer t.deinit();
+
+        t.actual.p1.get(1).pp[0] = 0;
+
+        try t.log.expected.move(.{ P1.ident(1), Move.Struggle, P2.ident(1) });
+        t.expected.p2.get(1).hp -= 37;
+        try t.log.expected.damage(.{ P2.ident(1), t.expected.p2.get(1), t.set(.P2, 1), .None });
+        t.expected.p1.get(1).hp -= 18;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .Recoil });
+        try t.log.expected.move(.{ P2.ident(1), Move.SleepPowder, P1.ident(1) });
+        t.expected.p1.get(1).status = Status.slp(4);
+        try t.log.expected.status(.{
+            P1.ident(1),
+            t.expected.p1.get(1).status,
+            .From,
+            Move.SleepPowder,
+        });
+        try t.log.expected.turn(.{2});
+
+        try expectEqual(Result.Default, try t.update(move(0), move(1)));
+        try t.expectProbability(3100885, 218103808);
+
+        try t.log.expected.cant(.{ P1.ident(1), .Sleep });
+        t.expected.p1.get(1).status -= 1;
+        try t.log.expected.move(.{ P2.ident(1), Move.Pound, P1.ident(1) });
+        t.expected.p1.get(1).hp -= 64;
+        try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        try t.log.expected.turn(.{3});
+
+        try expectEqual(Result.Default, try t.update(forced, move(2)));
+        try t.expectProbability(61455, 2981888);
+
+        try t.log.expected.cant(.{ P1.ident(1), .Sleep });
+        t.expected.p1.get(1).status -= 1;
+        try t.log.expected.move(.{ P2.ident(1), Move.Counter, P1.ident(1) });
+        if (showdown) {
+            try t.log.expected.fail(.{ P2.ident(1), .None });
+        } else {
+            t.expected.p1.get(1).hp -= 128;
+            try t.log.expected.damage(.{ P1.ident(1), t.expected.p1.get(1), t.set(.P1, 1), .None });
+        }
+        try t.log.expected.turn(.{4});
+
+        try expectEqual(Result.Default, try t.update(forced, move(3)));
+        try t.expectProbability(425, 512);
+        try t.verify();
+    }
+}
+
 // Fixed by smogon/pokemon-showdown#9156
 test "Counter via Metronome bug" {
     const counter = comptime metronome(.Counter);

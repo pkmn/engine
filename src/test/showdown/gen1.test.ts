@@ -5930,6 +5930,85 @@ describe('Gen 1', () => {
     ]);
   });
 
+  test('Counter perceived move bug', () => {
+    // Trapping sleep glitch (SKIP_TURN)
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, NO_CRIT, MIN_DMG, MIN_WRAP, HIT, SLP(5), HIT, NO_CRIT, MIN_DMG,
+        HIT,
+      ], [
+        {species: 'Weepinbell', evs, moves: ['Wrap', 'Sleep Powder', 'Pound', 'Counter']},
+      ], [
+        {species: 'Raticate', evs, moves: ['Pound']},
+        {species: 'Magnemite', evs, moves: ['Counter']},
+      ]);
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 2', 'switch 2');
+      battle.makeChoices('move 3', 'move 1');
+      battle.makeChoices('move 4', 'move 1');
+
+      verify(battle, [
+        '|move|p2a: Raticate|Pound|p1a: Weepinbell',
+        '|-damage|p1a: Weepinbell|275/333',
+        '|move|p1a: Weepinbell|Wrap|p2a: Raticate',
+        '|-damage|p2a: Raticate|298/313',
+        '|turn|2',
+        '|move|p1a: Weepinbell|Wrap|p2a: Raticate|[from] move: Wrap',
+        '|-damage|p2a: Raticate|283/313',
+        '|turn|3',
+        '|switch|p2a: Magnemite|Magnemite|253/253',
+        '|move|p1a: Weepinbell|Sleep Powder|p2a: Magnemite',
+        '|-status|p2a: Magnemite|slp|[from] move: Sleep Powder',
+        '|turn|4',
+        '|move|p1a: Weepinbell|Pound|p2a: Magnemite',
+        '|-damage|p2a: Magnemite|219/253 slp',
+        '|turn|5',
+        '|move|p1a: Weepinbell|Counter|p2a: Magnemite',
+        '|-fail|p1a: Weepinbell',
+        '|turn|6',
+      ]);
+    }
+
+    // Struggle + sleep
+    {
+      const battle = startBattle([
+        HIT, NO_CRIT, MIN_DMG, HIT, SLP(4), HIT, NO_CRIT, MIN_DMG, HIT,
+      ], [
+        {species: 'Jolteon', evs, moves: ['Counter']},
+      ], [
+        {species: 'Snorlax', evs, moves: ['Sleep Powder', 'Pound', 'Counter']},
+      ], b => {
+        b.p1.pokemon[0].moveSlots[0].pp = 0;
+      });
+
+      battle.makeChoices('move 1', 'move 1');
+      battle.makeChoices('move 1', 'move 2');
+      battle.makeChoices('move 1', 'move 3');
+
+      verify(battle, [
+        '|switch|p1a: Jolteon|Jolteon|333/333',
+        '|switch|p2a: Snorlax|Snorlax|523/523',
+        '|turn|1',
+        '|move|p1a: Jolteon|Struggle|p2a: Snorlax',
+        '|-damage|p2a: Snorlax|486/523',
+        '|-damage|p1a: Jolteon|315/333|[from] Recoil',
+        '|move|p2a: Snorlax|Sleep Powder|p1a: Jolteon',
+        '|-status|p1a: Jolteon|slp|[from] move: Sleep Powder',
+        '|turn|2',
+        '|cant|p1a: Jolteon|slp',
+        '|move|p2a: Snorlax|Pound|p1a: Jolteon',
+        '|-damage|p1a: Jolteon|251/333 slp',
+        '|turn|3',
+        '|cant|p1a: Jolteon|slp',
+        '|move|p2a: Snorlax|Counter|p1a: Jolteon',
+        '|-fail|p2a: Snorlax',
+        '|turn|4',
+      ]);
+    }
+  });
+
   test('Counter via Metronome bug', () => {
     // Counter first
     {

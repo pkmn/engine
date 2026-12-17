@@ -287,7 +287,10 @@ fn setPerceived(state: anytype, player: Player) void {
     const last = state.lastMove(player);
     // LinkBattleExchangeData sends STRUGGLE / NO_ACTION when wPlayerSelectedMove matches them,
     // and otherwise sends wPlayerMoveListIndex so the opponent loads wEnemyMonMoves[index - 1].
-    if (side.last_selected_move == .Struggle or side.last_selected_move == .SKIP_TURN) {
+    // Pokémon Showdown's Side#commitChoices omits this check when move selection is skipped.
+    if (!showdown and (side.last_selected_move == .Struggle or
+        side.last_selected_move == .SKIP_TURN))
+    {
         last.counter = false;
         if (pkmn.options.desyncs) last.quick_attack = false;
         return;
