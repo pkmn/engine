@@ -1150,20 +1150,24 @@ fn incrementPP(
 
     if (!volatiles.Transform) {
         stored_pp.* = if (showdown) (stored_pp.* +% 1) & PP.MASK else stored_pp.* +% 1;
-        if (pkmn.options.desyncs and options.chance.pp(player, n)) {
-            const d = state.desync(player);
-            d.active_pp[mslot - 1] +%= n;
-            d.party_pp[side.order[0] - 1][mslot - 1] +%= n;
+        if (pkmn.options.desyncs) {
+            const inc = options.chance.pp(player, n);
+            if (inc != 0) {
+                const d = state.desync(player);
+                d.active_pp[mslot - 1] +%= inc;
+                d.party_pp[side.order[0] - 1][mslot - 1] +%= inc;
+            }
         }
         return;
     }
 
-    if (!options.chance.pp(player, n)) return;
-    stored_pp.* = if (showdown) (stored_pp.* +% n) & PP.MASK else stored_pp.* +% n;
+    const inc = options.chance.pp(player, n);
+    if (inc == 0) return;
+    stored_pp.* = if (showdown) (stored_pp.* +% inc) & PP.MASK else stored_pp.* +% inc;
     if (pkmn.options.desyncs) {
         const d = state.desync(player);
-        d.active_pp[mslot - 1] +%= n;
-        d.party_pp[side.order[0] - 1][mslot - 1] +%= n;
+        d.active_pp[mslot - 1] +%= inc;
+        d.party_pp[side.order[0] - 1][mslot - 1] +%= inc;
     }
 }
 

@@ -14290,6 +14290,64 @@ test "transitions" {
     }
 }
 
+test "calc.update (Mirror Move Metronome)" {
+    if (!pkmn.options.calc or !pkmn.options.chance) return error.SkipZigTest;
+
+    const Random = extern struct {
+        i: u8 = 0,
+
+        pub fn metronome(self: *@This(), _: Player) Move {
+            defer self.i += 1;
+            return if (self.i == 0) .MirrorMove else .Splash;
+        }
+
+        pub fn advance(_: @This(), _: usize) void {}
+        pub fn next(_: @This()) u8 {
+            unreachable;
+        }
+        pub fn range(_: @This(), comptime T: type, _: T, _: anytype) T {
+            unreachable;
+        }
+        pub fn chance(_: @This(), comptime T: type, _: T, _: anytype) bool {
+            unreachable;
+        }
+    };
+
+    var battle = Battle.from(
+        Random{},
+        helpers.Side.init(&.{.{ .species = .Clefable, .moves = &.{.MirrorMove} }}),
+        helpers.Side.init(&.{.{ .species = .Slowpoke, .moves = &.{.Splash} }}),
+    );
+    try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+    battle.side(.P1).active.volatiles.Transform = true;
+    battle.side(.P1).active.volatiles.transform = battle.active(.P2).int();
+    battle.side(.P2).last_used_move = .Metronome;
+    const before = battle.side(.P1).pokemon[0].pp[0];
+
+    var opts = pkmn.battle.options(
+        protocol.NULL,
+        Chance(Rational(u128)){ .probability = .{} },
+        calc.NULL,
+    );
+    var discarding: std.Io.Writer.Discarding = .init(&.{});
+    const res = try calc.update(
+        &battle,
+        move(1),
+        .{},
+        &opts,
+        std.testing.allocator,
+        null,
+        &discarding.writer,
+        false,
+    );
+    try expectEqual(Result.Default, res);
+    try expectEqual(3, opts.chance.actions.p1.pp);
+    try expectEqual(
+        if (showdown) (before +% 4) & PP.MASK else before +% 4,
+        battle.side(.P1).pokemon[0].pp[0],
+    );
+}
+
 fn Test(comptime rolls: anytype) type {
     return struct {
         const Self = @This();

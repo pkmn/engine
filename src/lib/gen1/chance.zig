@@ -807,13 +807,14 @@ pub fn Chance(comptime Rational: type) type {
             self.actions.get(player).metronome = move;
         }
 
-        pub fn pp(self: *Self, player: Player, n: u4) bool {
-            if (!enabled) return true;
+        pub fn pp(self: *Self, player: Player, n: u4) u4 {
+            if (!enabled) return n;
 
             var a = self.actions.get(player);
-            if (n > 1 and a.pp == n) return false;
-            if (a.metronome != .None) a.pp += n;
-            return true;
+            if (a.metronome == .None) return 1;
+            if (n > 1 and a.pp == n) return 0;
+            a.pp += n;
+            return n;
         }
     };
 }
@@ -1215,6 +1216,22 @@ test "Chance.metronome" {
     try expectValue(Move.HornAttack, chance.actions.p1.metronome);
 }
 
+test "Chance.pp" {
+    var chance: Chance(rational.Rational(u64)) = .{ .probability = .{} };
+
+    // An opening Mirror Move before Metronome only adds 1 even when replaying a recursive n > 1
+    try expectEqual(if (enabled) 1 else 3, chance.pp(.P1, 3));
+    try expectValue(0, chance.actions.p1.pp);
+
+    try chance.metronome(.P1, Move.Tackle);
+    try expectEqual(3, chance.pp(.P1, 3));
+    try expectValue(3, chance.actions.p1.pp);
+
+    // Subsequent incrementPP calls in the same Metronome replay are suppressed once n is applied
+    try expectEqual(if (enabled) 0 else 3, chance.pp(.P1, 3));
+    try expectValue(3, chance.actions.p1.pp);
+}
+
 pub fn expectProbability(r: anytype, p: u64, q: u64) !void {
     if (!enabled) return;
 
@@ -1356,8 +1373,8 @@ const Null = struct {
         _ = .{ self, player, move };
     }
 
-    pub fn pp(self: Null, player: Player, n: u4) bool {
-        _ = .{ self, player, n };
-        return true;
+    pub fn pp(self: Null, player: Player, n: u4) u4 {
+        _ = .{ self, player };
+        return n;
     }
 };
