@@ -1,15 +1,72 @@
 import {table} from 'table';
 import {Stats} from 'trakr';
 
+export interface Summary {
+  name: string;
+  unit: string;
+  value: number;
+  range: string;
+  extra: string;
+}
+
+export interface Interval {
+  delta: number;
+  lo: number;
+  hi: number;
+}
+
+export interface TestResult {
+  stat: number;
+  z: number;
+  p: number;
+  significant: boolean;
+  direction: -1 | 0 | 1;
+}
+
+export interface SampleMeta {
+  turns?: number;
+  seed?: string;
+  textBytes?: number;
+}
+
+export interface ComparisonMeta {
+  before?: SampleMeta;
+  after?: SampleMeta;
+  matched?: number;
+  total?: number;
+}
+
+export interface ComparisonReport {
+  name: string;
+  paired: boolean;
+  before: Summary & {nsPerBattle: number};
+  after: Summary & {nsPerBattle: number};
+  timeDelta: number;
+  throughputDelta: number;
+  pairedDelta?: Interval & {significant: boolean; direction: -1 | 0 | 1};
+  percentiles: {d50: Interval; d90: Interval; d95: Interval; d99: Interval};
+  mannWhitney: TestResult;
+  wilcoxon?: TestResult;
+  meta?: ComparisonMeta;
+}
+
+export interface RegressionOptions {
+  paired?: boolean;
+  meta?: {[name: string]: ComparisonMeta};
+  json?: boolean;
+  md?: boolean;
+}
+
 // Separate outliers from clean samples using MAD outlier detection with what is
 // approximately a three-sigma cutoff (corresponding to roughly ~99.7% of values
-// assuming the data is normally distributed), as out forth in "Detecting
+// assuming the data is normally distributed), as set forth in "Detecting
 // outliers: Do not use standard deviation around the mean, use absolute
 // deviation around the median" - C. Leys et al
-const clean = (samples: number[], n = 3) => {
+export const clean = (samples: number[], n = 3): [number[], number[]] => {
   const stats = Stats.compute(samples);
   const deviations = samples.map(s => Math.abs(s - stats.p50));
   const mad = Stats.median(deviations);
+  if (mad === 0) return [samples.slice(), []];
   const b = n * 1.4826;
   const cleaned: number[] = [];
   const outliers: number[] = [];
@@ -19,14 +76,14 @@ const clean = (samples: number[], n = 3) => {
   return [cleaned, outliers];
 };
 
-export const summarize = (name: string, samples: number[], summary: 'text' | 'json') => {
+export const summarize = (name: string, samples: number[], summary: 'text' | 'json'): Summary => {
   const [cleaned, outliers] = clean(samples);
   const stats = Stats.compute(cleaned);
   let extra = `[${stats.min} .. ${stats.max}]`;
   if (outliers.length) {
     extra += summary === 'text'
       ? ` (${outliers.length})`
-      : ` (dropped: ${outliers.sort().join(', ')})`;
+      : ` (dropped: ${outliers.sort((a, b) => a - b).join(', ')})`;
   }
 
   return {
@@ -71,63 +128,173 @@ const TABLE = [
 ];
 /* eslint-enable */
 
-const utest = (control: number[], test: number[]) => {
-  if (control === test) return 0;
-
-  const cc = control.length;
-  const ct = test.length;
-  const max = Math.max(cc, ct);
-  const min = Math.min(cc, ct);
-
-  const score = (x: number, ys: number[]) =>
-    ys.reduce((sum, y) => sum + (y > x ? 0 : y < x ? 1 : 0.5), 0);
-  const U = (xs: number[], ys: number[]) =>
-    xs.reduce((sum, x) => sum + score(x, ys), 0);
-  const uc = U(control, test);
-  const ut = U(test, control);
-  const u = Math.min(uc, ut);
-
-  // Reject the null hypothesis the two samples come from the
-  // same population (i.e. have the same median) if...
-  if (cc + ct > 30) {
-    // ...the z-stat is greater than 1.96 or less than -1.96
-    // http://www.statisticslectures.com/topics/mannwhitneyu/
-    const Z = (v: number) =>
-      (v - ((cc * ct) / 2)) / Math.sqrt((cc * ct * (cc + ct + 1)) / 12);
-    return Math.abs(Z(u)) > 1.96 ? (u === uc ? 1 : -1) : 0;
-  }
-  // ...the U value is less than or equal the critical U value.
-  const critical = max < 5 || min < 3 ? 0 : TABLE[max - 5][min - 3];
-  return u <= critical ? (u === uc ? 1 : -1) : 0;
+// Two-sided p-value for standard normal Z via Abramowitz & Stegun 7.1.26 erfc approximation
+const erfc = (x: number) => {
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (
+    1.421413741 + t * (-1.453152027 + t * 1.061405429)
+  )));
+  return poly * Math.exp(-x * x);
 };
 
-// Percentile bootstrap confidence interval
-const bootstrap = (
-  control: number[], test: number[],
-  random?: (min: number, max: number) => number
-) => {
-  const N = 1000;
-  const d50 = new Array(N);
-  const d90 = new Array(N);
-  const d95 = new Array(N);
-  const d99 = new Array(N);
+const normalP = (z: number) => erfc(Math.abs(z) / Math.SQRT2);
 
-  if (!random) {
-    random = (min: number, max: number) => {
-      min = Math.ceil(min);
-      max = Math.floor(max);
-      return Math.floor(Math.random() * (max - min)) + min;
-    };
+const tieCorrection = (values: number[]) => {
+  const sorted = values.slice().sort((a, b) => a - b);
+  let term = 0;
+  let i = 0;
+  while (i < sorted.length) {
+    let j = i + 1;
+    while (j < sorted.length && sorted[j] === sorted[i]) j++;
+    const t = j - i;
+    if (t > 1) term += t * t * t - t;
+    i = j;
+  }
+  return term;
+};
+
+// Mann-Whitney U test on time-per-battle samples (lower is better).
+// Negative Z indicates `after` takes less time (faster); direction=1 is faster, -1 is slower.
+export const mannWhitney = (before: number[], after: number[]): TestResult => {
+  const n1 = before.length;
+  const n2 = after.length;
+  if (!n1 || !n2 || before === after) {
+    return {stat: 0, z: 0, p: 1, significant: false, direction: 0};
   }
 
-  const sample = (arr: number[], n: number) => {
-    const sampled = [];
-    const length = arr.length;
-    for (let i = 0; i < n; i++) {
-      sampled.push(arr[random(0, length)]);
+  let uAfter = 0;
+  for (const a of after) {
+    for (const b of before) {
+      if (a > b) uAfter += 1;
+      else if (a === b) uAfter += 0.5;
     }
-    return sampled;
+  }
+  const uBefore = n1 * n2 - uAfter;
+  const u = Math.min(uBefore, uAfter);
+
+  const total = n1 + n2;
+  const mean = (n1 * n2) / 2;
+  const ties = tieCorrection([...before, ...after]);
+  const variance = total > 1
+    ? ((n1 * n2) / 12) * ((total + 1) - ties / (total * (total - 1)))
+    : 0;
+  const z = variance > 0 ? (uAfter - mean) / Math.sqrt(variance) : 0;
+  const p = variance > 0 ? normalP(z) : 1;
+
+  let significant = false;
+  if (total > 30) {
+    significant = Math.abs(z) > 1.96;
+  } else {
+    const max = Math.max(n1, n2);
+    const min = Math.min(n1, n2);
+    const critical = max < 5 || min < 3 ? -1 : TABLE[max - 5][min - 3];
+    significant = u <= critical;
+  }
+
+  const direction: -1 | 0 | 1 = !significant || uAfter === uBefore
+    ? 0
+    : uAfter < uBefore ? 1 : -1;
+
+  return {stat: u, z, p, significant, direction};
+};
+
+// Exact two-sided p-value for Wilcoxon signed-rank W with no ties (valid up to n <= 25)
+const wilcoxonExactP = (n: number, w: number) => {
+  const maxSum = Math.floor(w);
+  const dp = new Float64Array(maxSum + 1);
+  dp[0] = 1;
+  for (let k = 1; k <= n; k++) {
+    for (let s = maxSum; s >= k; s--) {
+      dp[s] += dp[s - k];
+    }
+  }
+  let count = 0;
+  for (let s = 0; s <= maxSum; s++) count += dp[s];
+  return Math.min(1, (2 * count) / Math.pow(2, n));
+};
+
+// Wilcoxon signed-rank test on paired time-per-battle samples (lower is better).
+// Negative Z indicates `after` takes less time (faster); direction=1 is faster, -1 is slower.
+export const wilcoxon = (before: number[], after: number[]): TestResult => {
+  if (before.length !== after.length) {
+    throw new Error(`Paired samples must have equal length (${before.length} vs ${after.length})`);
+  }
+
+  const diffs: {abs: number; sign: number}[] = [];
+  for (let i = 0; i < before.length; i++) {
+    const d = after[i] - before[i];
+    if (d !== 0) diffs.push({abs: Math.abs(d), sign: d > 0 ? 1 : -1});
+  }
+
+  const n = diffs.length;
+  if (n === 0) return {stat: 0, z: 0, p: 1, significant: false, direction: 0};
+
+  diffs.sort((a, b) => a.abs - b.abs);
+  let wPlus = 0;
+  let wMinus = 0;
+  let ties = 0;
+  let i = 0;
+  while (i < n) {
+    let j = i + 1;
+    while (j < n && diffs[j].abs === diffs[i].abs) j++;
+    const rank = (i + 1 + j) / 2;
+    const t = j - i;
+    if (t > 1) ties += t * t * t - t;
+    for (let k = i; k < j; k++) {
+      if (diffs[k].sign > 0) wPlus += rank;
+      else wMinus += rank;
+    }
+    i = j;
+  }
+
+  const mean = (n * (n + 1)) / 4;
+  const variance = (n * (n + 1) * (2 * n + 1) - ties / 2) / 24;
+  const z = variance > 0 ? (wPlus - mean) / Math.sqrt(variance) : 0;
+  const w = Math.min(wPlus, wMinus);
+  const p = n <= 25 && ties === 0
+    ? wilcoxonExactP(n, w)
+    : (variance > 0 ? normalP(z) : 1);
+  const significant = p < 0.05;
+  const direction: -1 | 0 | 1 = !significant || wPlus === wMinus
+    ? 0
+    : wPlus < wMinus ? 1 : -1;
+
+  return {stat: w, z, p, significant, direction};
+};
+
+const defaultRandom = (min: number, max: number) => {
+  min = Math.ceil(min);
+  max = Math.floor(max);
+  return Math.floor(Math.random() * (max - min)) + min;
+};
+
+const resample = (arr: number[], rand: (min: number, max: number) => number) => {
+  const n = arr.length;
+  const out = new Array<number>(n);
+  for (let i = 0; i < n; i++) out[i] = arr[rand(0, n)];
+  return out;
+};
+
+const ciInterval = (delta: number, samples: number[]): Interval => {
+  samples.sort((a, b) => a - b);
+  return {
+    delta,
+    lo: Stats.ptile(samples, 0.025),
+    hi: Stats.ptile(samples, 0.975),
   };
+};
+
+// Percentile bootstrap 95% confidence intervals for relative time change (after - before) / before
+export const bootstrap = (
+  before: number[],
+  after: number[],
+  random: (min: number, max: number) => number = defaultRandom,
+  iterations = 2000,
+): {d50: Interval; d90: Interval; d95: Interval; d99: Interval} => {
+  const d50 = new Array<number>(iterations);
+  const d90 = new Array<number>(iterations);
+  const d95 = new Array<number>(iterations);
+  const d99 = new Array<number>(iterations);
 
   const percentiles = (arr: number[]) => {
     arr.sort((a, b) => a - b);
@@ -139,36 +306,96 @@ const bootstrap = (
     };
   };
 
-  const cc = Math.floor(control.length / 3);
-  const ct = Math.floor(test.length / 3);
-  for (let i = 0; i < N; i++) {
-    const qc = percentiles(sample(control, cc));
-    const qt = percentiles(sample(test, ct));
+  const qb = percentiles(before.slice());
+  const qa = percentiles(after.slice());
 
-    d50[i] = qc.p50 - qt.p50;
-    d90[i] = qc.p90 - qt.p90;
-    d95[i] = qc.p95 - qt.p95;
-    d99[i] = qc.p99 - qt.p99;
+  for (let i = 0; i < iterations; i++) {
+    const sb = percentiles(resample(before, random));
+    const sa = percentiles(resample(after, random));
+
+    d50[i] = (sa.p50 - sb.p50) / sb.p50;
+    d90[i] = (sa.p90 - sb.p90) / sb.p90;
+    d95[i] = (sa.p95 - sb.p95) / sb.p95;
+    d99[i] = (sa.p99 - sb.p99) / sb.p99;
   }
 
-  const md50 = Stats.mean(d50);
-  const md90 = Stats.mean(d90);
-  const md95 = Stats.mean(d95);
-  const md99 = Stats.mean(d99);
-
-  const ci = (d: number[], m: number) =>
-    1.96 * Stats.standardDeviation(d, false, m);
-
   return {
-    d50: md50,
-    d90: md90,
-    d95: md95,
-    d99: md99,
-    ci50: ci(d50, md50),
-    ci90: ci(d90, md90),
-    ci95: ci(d95, md95),
-    ci99: ci(d99, md99),
+    d50: ciInterval((qa.p50 - qb.p50) / qb.p50, d50),
+    d90: ciInterval((qa.p90 - qb.p90) / qb.p90, d90),
+    d95: ciInterval((qa.p95 - qb.p95) / qb.p95, d95),
+    d99: ciInterval((qa.p99 - qb.p99) / qb.p99, d99),
   };
+};
+
+// Paired percentile bootstrap 95% CI on median per-round relative time change:
+// (after_i - before_i) / before_i
+export const pairedBootstrap = (
+  before: number[],
+  after: number[],
+  random: (min: number, max: number) => number = defaultRandom,
+  iterations = 2000,
+): Interval & {significant: boolean; direction: -1 | 0 | 1} => {
+  if (before.length !== after.length) {
+    throw new Error(`Paired samples must have equal length (${before.length} vs ${after.length})`);
+  }
+  const ratios = before.map((b, i) => (after[i] - b) / b);
+  const delta = Stats.median(ratios);
+  const dist = new Array<number>(iterations);
+  for (let i = 0; i < iterations; i++) {
+    const s = resample(ratios, random);
+    s.sort((a, b) => a - b);
+    dist[i] = Stats.ptile(s, 0.50);
+  }
+  const ci = ciInterval(delta, dist);
+  const direction: -1 | 0 | 1 = ci.hi < 0 ? 1 : ci.lo > 0 ? -1 : 0;
+  return {...ci, significant: direction !== 0, direction};
+};
+
+export const analyze = (
+  name: string,
+  beforeBps: number[],
+  afterBps: number[],
+  random: (min: number, max: number) => number = defaultRandom,
+  paired = false,
+  meta?: ComparisonMeta,
+): ComparisonReport => {
+  if (!beforeBps.length || !afterBps.length) {
+    throw new Error(`Can't compare empty samples for '${name}'`);
+  }
+  if (paired && beforeBps.length !== afterBps.length) {
+    throw new Error(`Can't run paired comparison with mismatched sample counts for '${name}'`);
+  }
+
+  const beforeSummary = summarize(name, beforeBps, 'text');
+  const afterSummary = summarize(name, afterBps, 'text');
+  const beforeClean = Stats.compute(clean(beforeBps)[0]);
+  const afterClean = Stats.compute(clean(afterBps)[0]);
+
+  const beforeTime = beforeBps.map(s => 1e9 / s);
+  const afterTime = afterBps.map(s => 1e9 / s);
+
+  const beforeMedBps = Stats.median(beforeBps);
+  const afterMedBps = Stats.median(afterBps);
+  const beforeMedTime = Stats.median(beforeTime);
+  const afterMedTime = Stats.median(afterTime);
+
+  const report: ComparisonReport = {
+    name,
+    paired,
+    before: {...beforeSummary, nsPerBattle: 1e9 / beforeClean.avg},
+    after: {...afterSummary, nsPerBattle: 1e9 / afterClean.avg},
+    timeDelta: (afterMedTime - beforeMedTime) / beforeMedTime,
+    throughputDelta: (afterMedBps - beforeMedBps) / beforeMedBps,
+    percentiles: bootstrap(beforeTime, afterTime, random),
+    mannWhitney: mannWhitney(beforeTime, afterTime),
+    ...(paired ? {
+      pairedDelta: pairedBootstrap(beforeTime, afterTime, random),
+      wilcoxon: wilcoxon(beforeTime, afterTime),
+    } : {}),
+    ...(meta ? {meta} : {}),
+  };
+
+  return report;
 };
 
 const GFM = {
@@ -188,7 +415,7 @@ const THIN = {
   },
 };
 
-const toTable = (header: string[], data: string[][], md?: boolean, maxWidth = 20) => {
+const toTable = (header: string[], data: string[][], md?: boolean, maxWidth = 28) => {
   if (md) return table([header.map(s => `${BOLD}${s}${RESET}`), ...data], GFM);
 
   const maxes = (new Array(header.length)).fill(-Infinity);
@@ -217,13 +444,25 @@ export const decimal = (n: number, c = 100) => {
   return n.toFixed();
 };
 
-const percent = (n: number, d: number) => `${(n * 100 / d).toFixed(2)}%`;
-
-const diff = (num: number, ci: number, percentile: number, md?: boolean) => {
-  const diffp = percent(num, percentile);
-  const cip = percent(ci, percentile);
-  return color(num, ci, md)(`${diffp} ± ${cip}`);
+export const prettyTime = (ns: number) => {
+  if (ns < 1000) return `${decimal(ns)} ns`;
+  if (ns < 1_000_000) return `${decimal(ns / 1e3)} μs`;
+  if (ns < 1_000_000_000) return `${decimal(ns / 1e6)} ms`;
+  return `${decimal(ns / 1e9, 60)} s`;
 };
+
+const signedPercent = (ratio: number) => {
+  const pct = ratio * 100;
+  const clamped = Math.abs(pct) < 0.005 ? 0 : pct;
+  return `${clamped > 0 ? '+' : ''}${clamped.toFixed(2)}%`;
+};
+
+const signedZ = (z: number) => {
+  const clamped = Math.abs(z) < 0.005 ? 0 : z;
+  return `${clamped > 0 ? '+' : ''}${clamped.toFixed(2)}`;
+};
+
+const formatP = (p: number) => p < 0.0001 ? 'p < 0.0001' : `p = ${p.toFixed(4)}`;
 
 // eslint-disable-next-line
 const ESCAPE = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
@@ -234,62 +473,137 @@ const GREEN = '\x1b[32m';
 const BOLD = '\x1b[1m';
 const RESET = '\x1b[0m';
 
-const color = (num: number, ci: number, md?: boolean) => {
-  const red = (s: string) => md ? s : `${RED}${s}${RESET}`;
-  const green = (s: string) => md ? s : `${GREEN}${s}${RESET}`;
-  const none = (s: string) => s;
-  return ((num - ci < 0 && num + ci < 0)
-    ? green
-    : (num - ci > 0 && num + ci > 0) ? red : none);
+const paint = (direction: -1 | 0 | 1, md?: boolean) => (s: string) =>
+  (md || direction === 0) ? s : `${direction > 0 ? GREEN : RED}${s}${RESET}`;
+
+const formatInterval = (iv: Interval, md?: boolean) => {
+  const direction: -1 | 0 | 1 = iv.hi < 0 ? 1 : iv.lo > 0 ? -1 : 0;
+  return paint(direction, md)(
+    `${signedPercent(iv.delta)} [${signedPercent(iv.lo)}, ${signedPercent(iv.hi)}]`,
+  );
+};
+
+const formatSize = (before: number, after: number) => {
+  const delta = after - before;
+  const sign = delta > 0 ? '+' : '';
+  const pct = before > 0 ? `, ${signedPercent(delta / before)}` : '';
+  return (
+    `text ${before.toLocaleString()} → ${after.toLocaleString()} B ` +
+    `(${sign}${delta.toLocaleString()} B${pct})`
+  );
+};
+
+export const formatReport = (report: ComparisonReport, md = false): string => {
+  const lines: string[] = [];
+  const headlineDir = report.wilcoxon ? report.wilcoxon.direction : report.mannWhitney.direction;
+
+  const summaryLine = (when: string, s: Summary & {nsPerBattle: number}, dir: -1 | 0 | 1) => {
+    const r = s.range.startsWith('±') ? ` ± ${s.range.slice(1)}` : '';
+    const body = `${s.value.toLocaleString()}${r} ${s.unit} (${prettyTime(s.nsPerBattle)}/battle)`;
+    return `${BOLD}${when}${RESET} ${paint(dir, md)(body)} ${s.extra}`;
+  };
+
+  lines.push(` ${BOLD}${report.name}\n ${'─'.repeat(report.name.length)}${RESET}\n`);
+  lines.push(summaryLine(' Before:', report.before, 0));
+  lines.push(summaryLine(' After: ', report.after, headlineDir));
+
+  const deltaParts = [
+    `${paint(headlineDir, md)(`${signedPercent(report.timeDelta)} time`)} ` +
+      `(${signedPercent(report.throughputDelta)} throughput)`,
+  ];
+  if (report.pairedDelta) {
+    deltaParts.push(`paired median ${formatInterval(report.pairedDelta, md)}`);
+  }
+  lines.push(`${BOLD} Delta: ${RESET} ${deltaParts.join(' | ')}`);
+
+  const testParts: string[] = [];
+  if (report.wilcoxon) {
+    testParts.push(
+      `Wilcoxon Z = ${signedZ(report.wilcoxon.z)} (${formatP(report.wilcoxon.p)})`,
+    );
+  }
+  testParts.push(
+    `Mann-Whitney Z = ${signedZ(report.mannWhitney.z)} (${formatP(report.mannWhitney.p)})`,
+  );
+  lines.push(`${BOLD} Tests: ${RESET} ${testParts.join(' | ')}`);
+
+  if (report.meta) {
+    const checkParts: string[] = [];
+    const {before, after, matched, total} = report.meta;
+    if (matched !== undefined && total !== undefined) {
+      if (before?.turns !== undefined && after?.turns !== undefined &&
+          before.turns === after.turns && before.seed === after.seed) {
+        checkParts.push(
+          `${matched}/${total} matched ` +
+            `(${before.turns.toLocaleString()} turns, seed ${before.seed})`,
+        );
+      } else {
+        checkParts.push(
+          `${matched}/${total} matched (before: ${before?.turns} turns / ${before?.seed}, ` +
+            `after: ${after?.turns} turns / ${after?.seed})`,
+        );
+      }
+    }
+    if (before?.textBytes !== undefined && after?.textBytes !== undefined) {
+      checkParts.push(formatSize(before.textBytes, after.textBytes));
+    }
+    if (checkParts.length) {
+      lines.push(`${BOLD} Check: ${RESET} ${checkParts.join(' | ')}`);
+    }
+  }
+
+  lines.push('');
+  const {d50, d90, d95, d99} = report.percentiles;
+  lines.push(toTable(
+    ['d50 (time)', 'd90 (time)', 'd95 (time)', 'd99 (time)'],
+    [[
+      formatInterval(d50, md),
+      formatInterval(d90, md),
+      formatInterval(d95, md),
+      formatInterval(d99, md),
+    ]],
+    md,
+  ));
+
+  return lines.join('\n');
 };
 
 export const regression = (
   before: {[name: string]: number[]},
   after: {[name: string]: number[]},
-  random: (min: number, max: number) => number
-) => {
+  random: (min: number, max: number) => number,
+  options: RegressionOptions = {},
+): ComparisonReport[] => {
   if (Object.keys(before).length !== Object.keys(after).length) {
     throw new Error('Can\'t compare two incompatible samples');
   }
 
-  const print = (when: string, result: -1 | 0 | 1, summary: ReturnType<typeof summarize>) => {
-    const {range, value, unit, extra} = summary;
-    const r = range.startsWith('±') ? ` ± ${range.slice(1)}` : '';
-    const fmt = when.trim()[0] === 'A';
-    const [begin, end] = (result === 0 || !fmt) ? ['', ''] : [result < 0 ? RED : GREEN, RESET];
-    console.log(`${BOLD}${when}${RESET} ${begin}${value}${r} ${unit}${end} ${extra}`);
-  };
-
-  const display = (control: number[], test: number[]) => {
-    const stats = Stats.compute(control);
-    const result = bootstrap(control, test, random);
-
-    console.log(toTable(
-      ['d50', 'd90', 'd95', 'd99'], [[
-        diff(result.d50, result.ci50, stats.p50, false),
-        diff(result.d90, result.ci90, stats.p90, false),
-        diff(result.d95, result.ci95, stats.p95, false),
-        diff(result.d99, result.ci99, stats.p99, false),
-      ]],
-      false
-    ));
-  };
-
-  console.log();
+  const reports: ComparisonReport[] = [];
   for (const name in before) {
-    if (before[name].length !== after[name]?.length) {
+    if (!after[name]) {
       throw new Error(`Can't compare two incompatible samples for '${name}'`);
     }
-
-    // // TODO: consider outlier removal before testing for signficance?
-    // const cleaned = {before: clean(before[name])[0], after: clean(after[name])[0]};
-
-    console.log(` ${BOLD}${name}\n ${'─'.repeat(name.length)}${RESET}\n`);
-    const result = utest(before[name], after[name]);
-    print(' Before:', result, summarize(name, before[name], 'text'));
-    print(' After: ', result, summarize(name, after[name], 'text'));
-
-    console.log();
-    display(before[name], after[name]);
+    if (options.paired && before[name].length !== after[name].length) {
+      throw new Error(`Can't compare two incompatible samples for '${name}'`);
+    }
+    reports.push(analyze(
+      name,
+      before[name],
+      after[name],
+      random,
+      !!options.paired,
+      options.meta?.[name],
+    ));
   }
+
+  if (options.json) {
+    console.log(JSON.stringify(reports, null, 2));
+  } else {
+    console.log();
+    for (const report of reports) {
+      console.log(formatReport(report, options.md));
+    }
+  }
+
+  return reports;
 };
