@@ -3,6 +3,34 @@ const std = @import("std");
 
 const showdown = pkmn.options.showdown;
 
+const LogState = if (pkmn.options.log) struct {
+    buf: [pkmn.LOGS_SIZE]u8 = undefined,
+    writer: pkmn.protocol.Writer = .{ .buffer = &.{} },
+
+    fn init(self: *@This()) pkmn.protocol.FixedLog {
+        self.writer = .{ .buffer = &self.buf };
+        return .{ .writer = &self.writer };
+    }
+
+    fn consume(self: *@This()) void {
+        std.mem.doNotOptimizeAway(&self.buf);
+        std.mem.doNotOptimizeAway(self.writer.pos);
+    }
+
+    fn reset(self: *@This()) void {
+        self.consume();
+        self.writer.reset();
+    }
+} else struct {
+    fn init(_: *@This()) @TypeOf(pkmn.protocol.NULL) {
+        return pkmn.protocol.NULL;
+    }
+
+    fn consume(_: *@This()) void {}
+
+    fn reset(_: *@This()) void {}
+};
+
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
     const args = try init.minimal.args.toSlice(allocator);
@@ -43,6 +71,7 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
     std.debug.assert(gen >= 1 and gen <= 9);
 
     var choices: [pkmn.CHOICES_SIZE]pkmn.Choice = undefined;
+    var log: LogState = .{};
     var random = pkmn.PSRNG.init(seed);
 
     var time: u64 = 0;
@@ -59,7 +88,14 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
             else => unreachable,
         };
         var options = switch (gen) {
-            1 => pkmn.gen1.NULL,
+            1 => pkmn.battle.options(
+                log.init(),
+                if (pkmn.options.chance) pkmn.gen1.Chance(pkmn.Rational(f64)){
+                    .probability = .{},
+                    .durations = pkmn.gen1.helpers.durations(&battle),
+                } else pkmn.gen1.chance.NULL,
+                if (pkmn.options.calc) pkmn.gen1.Calc{} else pkmn.gen1.calc.NULL,
+            ),
             else => unreachable,
         };
 
@@ -76,6 +112,15 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
 
         var result = try battle.update(c1, c2, &options);
         while (result.type == .None) : (result = try battle.update(c1, c2, &options)) {
+            log.reset();
+            if (pkmn.options.chance) {
+                std.mem.doNotOptimizeAway(&options.chance);
+                options.chance.reset();
+            }
+            if (pkmn.options.calc) {
+                std.mem.doNotOptimizeAway(&options.calc);
+                options.calc = .{};
+            }
             var n = battle.choices(.P1, result.p1, &choices);
             if (n == 0) break;
             c1 = choices[p1.range(u8, 0, n)];
@@ -83,6 +128,9 @@ pub fn benchmark(io: std.Io, gen: u8, seed: u64, battles: usize, warmup: ?usize)
             if (n == 0) break;
             c2 = choices[p2.range(u8, 0, n)];
         }
+        log.consume();
+        if (pkmn.options.chance) std.mem.doNotOptimizeAway(&options.chance);
+        if (pkmn.options.calc) std.mem.doNotOptimizeAway(&options.calc);
 
         const t: u64 = @intCast(timer.untilNow(io, .awake).toNanoseconds());
         std.debug.assert(!pkmn.options.mod or result.type != .Error);

@@ -223,7 +223,7 @@ pub fn build(b: *std.Build) !void {
     // TODO: tests can be run multiple times due to @imports
     const tests = TestStep.create(b, options, config);
 
-    var exes: std.ArrayList(*std.Build.Step.Compile) = .empty;
+    var exes: std.ArrayList(*std.Build.Step) = .empty;
     const tools: ToolConfig = .{
         .showdown = showdown,
         .module = pkmn,
@@ -238,6 +238,7 @@ pub fn build(b: *std.Build) !void {
     benchmark_config.general.optimize = .fast;
     benchmark_config.general.strip = true;
     benchmark_config.general.unwind_tables = if (target.result.os.tag != .windows) .none else null;
+    benchmark_config.tool.install = true;
     const benchmark = try tool(b, "src/test/benchmark.zig", benchmark_config);
 
     var fuzz_config = tools;
@@ -252,14 +253,14 @@ pub fn build(b: *std.Build) !void {
     const serde = try tool(b, "src/tools/serde.zig", tools);
     const transitions = try tool(b, "src/tools/transitions.zig", tools);
 
-    if (analyze) |t| b.step("analyze", "Run LLVM analysis tool").dependOn(&t.step);
-    if (benchmark) |t| b.step("benchmark", "Run benchmark code").dependOn(&t.step);
-    if (dump) |t| b.step("dump", "Run protocol dump tool").dependOn(&t.step);
-    if (fuzz) |t| b.step("fuzz", "Run fuzz tester").dependOn(&t.step);
-    if (serde) |t| b.step("serde", "Run serialization/deserialization tool").dependOn(&t.step);
+    if (analyze) |t| b.step("analyze", "Run LLVM analysis tool").dependOn(t);
+    if (benchmark) |t| b.step("benchmark", "Install benchmark binary").dependOn(t);
+    if (dump) |t| b.step("dump", "Run protocol dump tool").dependOn(t);
+    if (fuzz) |t| b.step("fuzz", "Run fuzz tester").dependOn(t);
+    if (serde) |t| b.step("serde", "Run serialization/deserialization tool").dependOn(t);
     b.step("test", "Run all tests").dependOn(tests.step);
     const install_tools = b.step("tools", "Install tools");
-    for (exes.items) |t| install_tools.dependOn(&b.addInstallArtifact(t, .{}).step);
+    for (exes.items) |t| install_tools.dependOn(t);
     if (!showdown) {
         const has_gen1_test = try exists(b, "src/test/cartridge/gen1/test.zig");
         const has_cartridge = try exists(b, "src/test/cartridge.zig");
@@ -348,7 +349,7 @@ pub fn build(b: *std.Build) !void {
         }
     }
     if (transitions) |t| {
-        b.step("transitions", "Visualize transitions algorithm search").dependOn(&t.step);
+        b.step("transitions", "Visualize transitions algorithm search").dependOn(t);
     }
 }
 
@@ -500,11 +501,12 @@ const ToolConfig = struct {
         tests: ?*std.Build.Step,
         name: ?[]const u8 = null,
         single_threaded: bool = true,
-        exes: *std.ArrayList(*std.Build.Step.Compile),
+        install: bool = false,
+        exes: *std.ArrayList(*std.Build.Step),
     },
 };
 
-fn tool(b: *std.Build, path: []const u8, config: ToolConfig) !?*std.Build.Step.Run {
+fn tool(b: *std.Build, path: []const u8, config: ToolConfig) !?*std.Build.Step {
     if (!try exists(b, path)) return null;
     var name = config.tool.name orelse std.fs.path.basename(path);
     const index = std.mem.lastIndexOfScalar(u8, name, '.');
@@ -527,12 +529,14 @@ fn tool(b: *std.Build, path: []const u8, config: ToolConfig) !?*std.Build.Step.R
     exe.root_module.addImport("pkmn", config.module);
 
     if (config.tool.tests) |ts| ts.dependOn(&exe.step);
-    config.tool.exes.append(b.allocator, exe) catch @panic("OOM");
+    const install = b.addInstallArtifact(exe, .{});
+    config.tool.exes.append(b.allocator, &install.step) catch @panic("OOM");
+    if (config.tool.install) return &install.step;
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
 
-    return run;
+    return &run.step;
 }
 
 fn exists(b: *std.Build, path: []const u8) !bool {
