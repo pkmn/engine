@@ -44,13 +44,9 @@ pub const Coverage = struct {
         return m;
     }
 
-    pub fn minMoves(self: *const Coverage, opts: pkmn.gen1.helpers.Options) u32 {
+    pub fn minMoves(self: *const Coverage) u32 {
         var m: u32 = std.math.maxInt(u32);
-        for (self.moves, 0..) |c, i| {
-            const mv: pkmn.gen1.Move = @fromBackingInt(@intCast(i + 1));
-            if (!opts.allowed(mv)) continue;
-            m = @min(m, c);
-        }
+        for (self.moves) |c| m = @min(m, c);
         return m;
     }
 
@@ -62,22 +58,16 @@ pub const Coverage = struct {
         return n;
     }
 
-    pub fn coveredMoves(self: *const Coverage, target: u32, opts: pkmn.gen1.helpers.Options) usize {
+    pub fn coveredMoves(self: *const Coverage, target: u32) usize {
         var n: usize = 0;
-        for (self.moves, 0..) |c, i| {
-            const mv: pkmn.gen1.Move = @fromBackingInt(@intCast(i + 1));
-            if (!opts.allowed(mv)) continue;
+        for (self.moves) |c| {
             if (c >= target) n += 1;
         }
         return n;
     }
 
-    pub fn reachedCycles(
-        self: *const Coverage,
-        cycles: u32,
-        opts: pkmn.gen1.helpers.Options,
-    ) bool {
-        return self.minSpecies() >= cycles and self.minMoves(opts) >= cycles;
+    pub fn reachedCycles(self: *const Coverage, cycles: u32) bool {
+        return self.minSpecies() >= cycles and self.minMoves() >= cycles;
     }
 
     pub fn neededSpecies(
@@ -99,14 +89,11 @@ pub const Coverage = struct {
         self: *const Coverage,
         buf: *[NUM_MOVES]pkmn.gen1.Move,
         target: u32,
-        opts: pkmn.gen1.helpers.Options,
     ) []const pkmn.gen1.Move {
         var n: usize = 0;
         for (self.moves, 0..) |cnt, i| {
-            const mv: pkmn.gen1.Move = @fromBackingInt(@intCast(i + 1));
-            if (!opts.allowed(mv)) continue;
             if (cnt < target) {
-                buf[n] = mv;
+                buf[n] = @fromBackingInt(@intCast(i + 1));
                 n += 1;
             }
         }
@@ -196,7 +183,7 @@ pub fn generateBattle(
     if (cov) |c| {
         if (target_cycles > 0) {
             gen_opts.species = c.neededSpecies(&sp_buf, target_cycles);
-            gen_opts.moves = c.neededMoves(&mv_buf, target_cycles, opts);
+            gen_opts.moves = c.neededMoves(&mv_buf, target_cycles);
         }
     }
 
@@ -406,7 +393,6 @@ fn workerMain(shared: *SharedState) !void {
 
     const base_opts: pkmn.gen1.helpers.Options = .{
         .cleric = showdown,
-        .durations = chance,
     };
 
     while (!shared.stop.load(.acquire)) {
@@ -419,7 +405,7 @@ fn workerMain(shared: *SharedState) !void {
         var cov_snap: ?Coverage = null;
         if (shared.target_cycles) |target| {
             const snap = shared.coverage.snapshot();
-            if (snap.reachedCycles(target, base_opts)) {
+            if (snap.reachedCycles(target)) {
                 shared.stop.store(true, .release);
                 break;
             }

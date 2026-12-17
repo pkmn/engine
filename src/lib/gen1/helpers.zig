@@ -20,17 +20,10 @@ const Stats = data.Stats;
 pub const Options = struct {
     /// Whether to generate Pokémon adhering to "Cleric Clause".
     cleric: bool = showdown,
-    // FIXME: remove once durations work with -Dchance
-    durations: bool = false,
     /// Optional pool to bias random species selection toward.
     species: []const Species = &.{},
     /// Optional pool to bias random move selection toward.
     moves: []const Move = &.{},
-
-    /// Returns whether `m` is permitted under these options.
-    pub fn allowed(self: Options, m: Move) bool {
-        return !self.durations or !hasDuration(m);
-    }
 };
 
 /// Helpers to simplify initialization of a Generation I battle.
@@ -252,7 +245,6 @@ pub const Pokemon = struct {
                     opt.moves[rand.range(usize, 0, opt.moves.len)]
                 else
                     @fromBackingInt(rand.range(u8, 1, Move.size - 1 + 1));
-                if (!opt.allowed(m)) continue :sample;
                 for (0..i) |j| if (moves[j] == m) continue :sample;
                 break;
             }
@@ -285,15 +277,6 @@ pub const Pokemon = struct {
         };
     }
 };
-
-fn hasDuration(m: Move) bool {
-    // Any moves that have effects that result in duration tracking with -Dchance
-    return switch (Move.get(m).effect) {
-        .Metronome,
-        => true,
-        else => false,
-    };
-}
 
 /// Initializes `chance.Durations` from `battle` (or `state`), setting initial observed sleep
 /// counters to 1 for any sleeping Pokémon (0 prior observed sleep checks).

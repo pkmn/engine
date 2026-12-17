@@ -126,11 +126,6 @@ fn workerMain(shared: *SharedState, out: *WorkerResult, alloc: std.mem.Allocator
         .turn_budget = pokered.TURN_BUDGET,
     });
 
-    const base_opts: pkmn.gen1.helpers.Options = .{
-        .cleric = false,
-        .durations = pkmn.options.chance,
-    };
-
     while (!shared.stop.load(.acquire)) {
         if (shared.duration_ns) |dur| {
             if (shared.start_time.untilNow(shared.io, .awake).toNanoseconds() >= dur) {
@@ -141,7 +136,7 @@ fn workerMain(shared: *SharedState, out: *WorkerResult, alloc: std.mem.Allocator
         var cov_snap: ?fuzz.Coverage = null;
         if (shared.target_cycles) |target| {
             const snap = shared.coverage.snapshot();
-            if (snap.reachedCycles(target, base_opts)) {
+            if (snap.reachedCycles(target)) {
                 shared.stop.store(true, .release);
                 break;
             }
@@ -156,13 +151,11 @@ fn workerMain(shared: *SharedState, out: *WorkerResult, alloc: std.mem.Allocator
         const choice_seed = fuzz.splitmix64(battle_seed ^ 0xD1B54A32D192ED03);
         var rand = pkmn.PSRNG.init(battle_seed);
 
-        var gen_opts = base_opts;
-        gen_opts.cleric = rand.chance(u8, 1, 2);
         const initial = fuzz.generateBattle(
             &rand,
             if (cov_snap) |*c| c else null,
             shared.target_cycles orelse 0,
-            gen_opts,
+            .{ .cleric = rand.chance(u8, 1, 2) },
         );
         recorded.clearRetainingCapacity();
 
@@ -312,7 +305,6 @@ pub fn main(init: std.process.Init) !void {
         var rand = pkmn.PSRNG.init(battle_seed);
         const initial = fuzz.generateBattle(&rand, null, 0, .{
             .cleric = rand.chance(u8, 1, 2),
-            .durations = pkmn.options.chance,
         });
         var recorded: std.ArrayList([2]pkmn.Choice) = .empty;
         defer recorded.deinit(alloc);
@@ -404,10 +396,6 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    const cov_opts: pkmn.gen1.helpers.Options = .{
-        .cleric = false,
-        .durations = pkmn.options.chance,
-    };
     try out.print(
         "cartridge fuzz ({s}, threads={d}, seed=0x{X}): {d} battles, {d} turns " ++
             "({d} turns/s) in {d}ms | species={d}/{d} moves={d}/{d} | " ++
@@ -422,8 +410,8 @@ pub fn main(init: std.process.Init) !void {
             elapsed_ms,
             cov.coveredSpecies(cfg.cycles orelse 1),
             fuzz.Coverage.NUM_SPECIES,
-            cov.coveredMoves(cfg.cycles orelse 1, cov_opts),
-            if (pkmn.options.chance) fuzz.Coverage.NUM_MOVES - 1 else fuzz.Coverage.NUM_MOVES,
+            cov.coveredMoves(cfg.cycles orelse 1),
+            fuzz.Coverage.NUM_MOVES,
             shared.desyncs.load(.monotonic),
             shared.freezes.load(.monotonic),
             shared.softlocks.load(.monotonic),
