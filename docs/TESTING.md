@@ -307,15 +307,15 @@ as an exercise to the reader.
 ### Results
 
 The results for the table below come from running the benchmarks against
-[pkmn/engine@5c39e86b](https://github.com/pkmn/engine/commit/5c39e86b) on a `c4-standard-8` Google
+[pkmn/engine@ce83d2ce](https://github.com/pkmn/engine/commit/ce83d2ce) on a `c4-standard-8` Google
 Cloud Compute Engine machine with 30 GB of memory and an Intel Xeon 6985P-C CPU running 64-bit x86
-Linux (Ubuntu 26.04.1 LTS, Node v26.15.0) which has undergone the pre-benchmark tuning detailed below
-(that commit predates competitive `pkmn/teams` fixtures, so its row corresponds to `--random`;
-running `npm run benchmark -- --battles=10000 --all` reports both `RBY` and `RBY (random)`):
+Linux (Ubuntu 26.04.1 LTS, Node v26.15.1) which has undergone the pre-benchmark tuning detailed below
+via the command `npm run benchmark -- --battles=10000 --all`:
 
 | Generation       | `libpkmn` | `@pkmn/engine` | `DirectBattle` |
 | ---------------- | --------- | -------------- | -------------- |
-| **RBY (random)** | 99.6 ms   | 386 ms (3.87×) | 141 s (1414×)  |
+| **RBY**          | 81.9 ms   | 395 ms (4.82×) | 135 s (1653×)  |
+| **RBY (random)** | 89.3 ms   | 397 ms (4.44×) | 151 s (1685×)  |
 
 *It's important to note that the relative performance differences between the various
 configurations depend on the exact choice of machine used for testing (though the orders of
@@ -336,7 +336,7 @@ Thread(s) per core:                      2
 Core(s) per socket:                      4
 Socket(s):                               1
 Stepping:                                1
-CPU(s) scaling MHz:                      117%
+CPU(s) scaling MHz:                      123%
 CPU max MHz:                             2300.0000
 CPU min MHz:                             2300.0000
 BogoMIPS:                                4600.00
