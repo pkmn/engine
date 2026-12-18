@@ -167,8 +167,23 @@ fn workerMain(shared: *SharedState, out: *WorkerResult, alloc: std.mem.Allocator
             choice_seed,
             &recorded,
             alloc,
-        ) catch {
+        ) catch |e| {
             shared.stop.store(true, .release);
+            const last = if (recorded.items.len > 0)
+                recorded.items[recorded.items.len - 1]
+            else
+                [2]pkmn.Choice{ .{}, .{} };
+            out.failure = .{
+                .seed = battle_seed,
+                .turn = recorded.items.len,
+                .reason = pokered.Diff.format("UNEXPECTED error: {t}", .{e}),
+                .c1 = last[0],
+                .c2 = last[1],
+                .gb1_texts = lb.text1,
+                .gb2_texts = lb.text2,
+            };
+            out.initial = initial;
+            out.choices.appendSlice(alloc, recorded.items) catch {};
             return;
         };
 
