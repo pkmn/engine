@@ -2025,9 +2025,21 @@ fn checkFaint(
     cap: bool,
     options: anytype,
 ) @TypeOf(options.log).Error!?Result {
-    const side = state.side(player);
-    if (side.stored().hp > 0) return null;
+    if (state.side(player).stored().hp > 0) return null;
+    return handleFaint(state, teams, player, cap, options);
+}
 
+// Split out from checkFaint so its hp > 0 fast-path guard inlines into doTurn while faint
+// resolution stays out-of-line
+fn handleFaint(
+    state: anytype,
+    teams: *const Teams,
+    player: Player,
+    cap: bool,
+    options: anytype,
+) @TypeOf(options.log).Error!?Result {
+    @branchHint(.cold);
+    const side = state.side(player);
     const foe = state.foe(player);
     const foe_fainted = foe.stored().hp == 0;
 
@@ -2105,6 +2117,17 @@ fn faint(
 }
 
 fn handleResidual(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+    const side = state.side(player);
+    const status = side.stored().status;
+    if (!Status.is(status, .BRN) and !Status.is(status, .PSN) and
+        !side.active.volatiles.LeechSeed) return;
+    return applyResidual(state, teams, player, options);
+}
+
+// Split out from handleResidual so its BRN/PSN/LeechSeed guard inlines into doTurn while the
+// residual damage body stays out-of-line
+fn applyResidual(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+    @branchHint(.cold);
     var side = state.side(player);
     var stored = side.stored();
     const set = teams.get(player).stored(side);
@@ -2184,14 +2207,17 @@ fn endTurn(
     state.turn += 1;
 
     if (pkmn.options.mod and pkmn.options.ebc and checkEBC(state, teams)) {
+        @branchHint(.cold);
         try options.log.tie(.{});
         return .Tie;
     }
 
     if (pkmn.options.mod and state.turn > 1000) {
+        @branchHint(.cold);
         try options.log.tie(.{});
         return .Tie;
     } else if (state.turn >= 65535) {
+        @branchHint(.cold);
         return .Error;
     }
 
@@ -2201,6 +2227,24 @@ fn endTurn(
 }
 
 fn checkEBC(state: anytype, teams: *const Teams) bool {
+    const p1 = state.side(.P1);
+    const id = p1.order[0];
+    if (id != 0) {
+        const pokemon = &p1.pokemon[id - 1];
+        const m = p1.active.moves[0];
+        if (pokemon.hp > 0 and !Status.is(pokemon.status, .FRZ) and
+            m.id != .None and m.id != .Transform and PP.value(m.pp) != 0)
+        {
+            return false;
+        }
+    }
+    return checkEBCSlow(state, teams);
+}
+
+// Split out from checkEBC so the common fast path (P1 active alive, unfrozen, non-Transform move
+// with PP > 0) inlines into endTurn/update while the full party scan stays out-of-line
+fn checkEBCSlow(state: anytype, teams: *const Teams) bool {
+    @branchHint(.cold);
     for (&state.sides, 0..) |*side, i| {
         const player: Player = @fromBackingInt(@intCast(i));
         const team = teams.get(player);
@@ -2301,8 +2345,15 @@ fn disabled(side: *Side, perceived: Move, ident: ID, options: anytype) !?BeforeM
 fn buildRage(state: anytype, teams: *const Teams, who: Player, options: anytype) !void {
     const side = state.side(who);
     if (side.active.volatiles.Rage and side.active.boosts.atk() < 6) {
-        try Effects.boost(state, teams, who, Move.get(.Rage), options);
+        return applyRageBoost(state, teams, who, options);
     }
+}
+
+// Split out from buildRage so the Rage/boost guard inlines into executeMove while the boost call
+// stays out-of-line
+fn applyRageBoost(state: anytype, teams: *const Teams, who: Player, options: anytype) !void {
+    @branchHint(.cold);
+    return Effects.boost(state, teams, who, Move.get(.Rage), options);
 }
 
 fn onBegin(
