@@ -50,22 +50,6 @@ pub const Coverage = struct {
         return m;
     }
 
-    pub fn coveredSpecies(self: *const Coverage, target: u32) usize {
-        var n: usize = 0;
-        for (self.species) |c| {
-            if (c >= target) n += 1;
-        }
-        return n;
-    }
-
-    pub fn coveredMoves(self: *const Coverage, target: u32) usize {
-        var n: usize = 0;
-        for (self.moves) |c| {
-            if (c >= target) n += 1;
-        }
-        return n;
-    }
-
     pub fn reachedCycles(self: *const Coverage, cycles: u32) bool {
         return self.minSpecies() >= cycles and self.minMoves() >= cycles;
     }

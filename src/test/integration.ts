@@ -41,7 +41,8 @@ interface Frame {
   };
 }
 
-type RunnerOptions = sim.RunnerOptions & {errors?: Errors};
+interface Stats {battles: number; turns: number}
+type RunnerOptions = sim.RunnerOptions & {errors?: Errors; stats?: Stats};
 
 class Runner {
   private readonly gen: Generation;
@@ -50,6 +51,7 @@ class Runner {
   private readonly p1options: sim.AIOptions & {team: string};
   private readonly p2options: sim.AIOptions & {team: string};
   private readonly errors?: Errors;
+  private readonly stats?: Stats;
 
   private readonly debug: boolean;
 
@@ -62,6 +64,7 @@ class Runner {
     this.p1options = fixTeam(gen, options.p1options!);
     this.p2options = fixTeam(gen, options.p2options!);
     this.errors = options.errors;
+    this.stats = options.stats;
 
     this.debug = !!debug;
   }
@@ -72,7 +75,7 @@ class Runner {
       o.createAI(s, {seed: newSeed(this.prng).join(',') as PRNGSeed, move: 0.7, mega: 0.6, ...o});
 
     try {
-      const lines = play(
+      const battle = play(
         this.gen, {
           formatid: this.format,
           seed: seed.split(',').map(n => +n) as [number, number, number, number],
@@ -82,7 +85,12 @@ class Runner {
         undefined,
         this.debug,
         this.errors,
-      ).inputLog;
+      );
+      if (this.stats) {
+        this.stats.battles++;
+        this.stats.turns += battle.turn;
+      }
+      const lines = battle.inputLog;
       if (!repeat) return Promise.resolve();
 
       const replayed = replay(this.gen, lines);
@@ -693,12 +701,18 @@ interface WorkerData {
 
 interface WorkerResult {
   failures: number;
+  stats: Stats;
   seeds?: bigint[];
   stacks?: string[];
   commands?: string[];
 }
 
-export async function run(gens: Generations, options: string | Flags, errors?: Errors) {
+export async function run(
+  gens: Generations,
+  options: string | Flags,
+  errors?: Errors,
+  stats?: Stats,
+) {
   if (!addon.supports(true, true)) throw new Error('engine must be built with -Dshowdown -Dlog');
   if (typeof options === 'string') {
     const log = fs.readFileSync(path.resolve(CWD, options), 'utf8');
@@ -709,7 +723,7 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
   }
 
   if (threads.isMainThread && options.threads && options.threads > 1) {
-    return runParallel(options, errors);
+    return runParallel(options, errors, stats);
   }
 
   const opts: sim.ExhaustiveRunnerOptions = {
@@ -730,7 +744,7 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
       opts.format = formatFor(gen);
       const d = (options).debug;
       failures += await (new sim.ExhaustiveRunner({...opts, runner: o =>
-        new Runner(gen, {...o, errors}, d).run(!!options.replay),
+        new Runner(gen, {...o, errors, stats}, d).run(!!options.replay),
       }).run());
       if (failures >= opts.maxFailures!) return failures;
     }
@@ -739,7 +753,7 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
   return failures;
 }
 
-function runParallel(options: Flags, errors?: Errors) {
+function runParallel(options: Flags, errors?: Errors, stats?: Stats) {
   const maxFailures = options.maxFailures ?? 1;
   const totalCycles = options.cycles ?? 1;
   const count = options.duration
@@ -791,6 +805,10 @@ function runParallel(options: Flags, errors?: Errors) {
 
       worker.on('message', (res: WorkerResult) => {
         failures += res.failures;
+        if (stats) {
+          stats.battles += res.stats.battles;
+          stats.turns += res.stats.turns;
+        }
         if (errors && res.seeds && res.stacks && res.commands) {
           errors.seeds.push(...res.seeds);
           errors.stacks.push(...res.stacks);
@@ -861,10 +879,11 @@ if (!threads.isMainThread) {
     const {options, summary} = threads.workerData as WorkerData;
     const gens = new Generations(Dex as any);
     const errors = summary ? new Errors() : undefined;
-    const failures = await run(gens, options, errors);
+    const stats: Stats = {battles: 0, turns: 0};
+    const failures = await run(gens, options, errors, stats);
     const result: WorkerResult = errors
-      ? {failures, seeds: errors.seeds, stacks: errors.stacks, commands: errors.commands}
-      : {failures};
+      ? {failures, stats, seeds: errors.seeds, stacks: errors.stacks, commands: errors.commands}
+      : {failures, stats};
     threads.parentPort!.postMessage(result);
   })().catch(err => {
     console.error(err);
@@ -896,13 +915,20 @@ if (!threads.isMainThread) {
       Math.floor(Math.random() * 0x10000),
       Math.floor(Math.random() * 0x10000),
     ].join(','));
-    if (!argv.seed) console.error('Seed:', prng.getSeed());
+    const seed = prng.getSeed();
+    const count = duration ? argv.threads : Math.min(argv.threads, Math.max(1, argv.cycles));
+    console.log(`gen=${argv.gen ?? 1}, threads=${count}, seed=${seed}`);
     const options = {prng, log: process.stdout.isTTY, ...argv, duration};
 
     const errors = argv.summary ? new Errors() : undefined;
-    const code = await run(gens, options, errors);
+    const stats: Stats = {battles: 0, turns: 0};
+    const start = Date.now();
+    const code = await run(gens, options, errors, stats);
+    const elapsed = Math.max(Date.now() - start, 1);
+    const tps = Math.trunc((stats.turns * 1000) / elapsed);
+    console.log(`${stats.battles} battles, ${stats.turns} turns (${tps} turns/s) in ${elapsed}ms`);
     if (code && errors) {
-      const file = path.join(ROOT, 'logs', `${prng.getSeed().replaceAll(',', '-')}.html`);
+      const file = path.join(ROOT, 'logs', `${seed.replaceAll(',', '-')}.html`);
       const link = path.join(ROOT, 'logs', 'summary.html');
       fs.writeFileSync(file, errors.toString());
       symlink(file, link);

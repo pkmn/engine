@@ -307,7 +307,7 @@ pub fn main(init: std.process.Init) !void {
             std.process.exit(1);
         }
         try out.print(
-            "replay OK (seed=0x{X}, {d} turns, desync={}, freeze={}, softlock={})\n",
+            "seed=0x{X}, {d} turns, desync={}, freeze={}, softlock={}\n",
             .{ loaded.seed, res.turns, res.desync, res.freeze, res.softlock },
         );
         return;
@@ -378,6 +378,11 @@ pub fn main(init: std.process.Init) !void {
     };
 
     const n_threads = cfg.threads;
+    try out.print(
+        "cartridge (gen={d}, {s}, threads={d}, seed=0x{X})\n",
+        .{ cfg.gen, if (cfg.skip_gfx) "skip-gfx" else "strict", n_threads, master_seed },
+    );
+
     const results = try alloc.alloc(WorkerResult, n_threads);
     defer {
         for (results) |*r| r.choices.deinit(alloc);
@@ -398,7 +403,6 @@ pub fn main(init: std.process.Init) !void {
 
     const elapsed_ns = shared.start_time.untilNow(io, .awake).toNanoseconds();
     const elapsed_ms = @max(@divTrunc(elapsed_ns, std.time.ns_per_ms), 1);
-    const cov = shared.coverage.snapshot();
     const battles = shared.battles.load(.monotonic);
     const turns = shared.turns.load(.monotonic);
     const tps = @divTrunc(turns * 1000, @as(u64, @intCast(elapsed_ms)));
@@ -412,21 +416,13 @@ pub fn main(init: std.process.Init) !void {
     }
 
     try out.print(
-        "cartridge fuzz ({s}, threads={d}, seed=0x{X}): {d} battles, {d} turns " ++
-            "({d} turns/s) in {d}ms | species={d}/{d} moves={d}/{d} | " ++
+        "{d} battles, {d} turns ({d} turns/s) in {d}ms | " ++
             "desyncs={d} freezes={d} softlocks={d}\n",
         .{
-            if (cfg.skip_gfx) "skip-gfx" else "strict",
-            n_threads,
-            master_seed,
             battles,
             turns,
             tps,
             elapsed_ms,
-            cov.coveredSpecies(cfg.cycles orelse 1),
-            fuzz.Coverage.NUM_SPECIES,
-            cov.coveredMoves(cfg.cycles orelse 1),
-            fuzz.Coverage.NUM_MOVES,
             shared.desyncs.load(.monotonic),
             shared.freezes.load(.monotonic),
             shared.softlocks.load(.monotonic),
