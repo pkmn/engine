@@ -212,7 +212,7 @@ tool like [`hyperfine`](https://github.com/sharkdp/hyperfine) due to the need to
 runtime overhead and warmup period required by V8 (`hyperfine --warmup` is intended to help with
 disk caching, not JIT warmup). As such, a [custom benchmark tool](../src/test/benchmark.ts) exists
 which can be used to run the benchmark. The benchmark measures how long it takes to play out N
-randomly generated battles, excluding any set up time and time spent warming up the JS
+battles with uniformly random choices, excluding any set up time and time spent warming up the JS
 configurations. This benchmark scenario is useful for approximating the [Monte Carlo tree
 search](https://en.wikipedia.org/wiki/Monte_Carlo_tree_search) use case where various battles are
 played out each turn to the end numerous times to determine the best course of action.
@@ -264,11 +264,13 @@ period to ensure the measured duration is representative of the actual best case
 
 In order to ensure all configurations are testing the same thing, one must ensure that the exact
 same battles are generated, the same sequence of moves are chosen, and the battle results are match.
-As such, all benchmarks are run with the same PRNGs that have been initialized with the same seeds,
-and the logic for generating battles/randomly choosing moves is duplicated across  both the Zig and
-TypeScript implementations. Finally, in addition to total duration, the benchmarking tool tracks and
-compares the total number of turns across all battles and the final RNG seed to serve as a
-"checksum" and verify that all of the configurations are in agreement - Pokémon Showdown requires
+As such, all benchmarks are run with the same PRNGs that have been initialized with the same seeds:
+the TypeScript and Zig implementations load the same generated competitive team fixtures
+([`src/test/fixtures/teams/`](../src/test/fixtures/teams/), packed canonicalized `.txt` for
+TypeScript and precomputed binary `Team` structs `.bin` for Zig) and duplicate the random team
+generation and move selection logic. Finally, in addition to total duration, the benchmarking tool
+tracks and compares the total number of turns across all battles and the final RNG seed to serve as
+a "checksum" and verify that all of the configurations are in agreement - Pokémon Showdown requires
 that one:
 
 - serialize the player's teams passed to the `Battle` constructor, as Pokémon Showdown mutates
@@ -277,13 +279,21 @@ that one:
   guarantee around the order of operations (Pokémon Showdown has numerous races and
   [unpleasantries](https://github.com/smogon/pokemon-showdown/issues/8546))
 
-Note that how long a given battle takes is heavily dependent on the teams in question. The benchmark
-runs on teams that have effectively been generated using ["Challenge
-Cup"](https://bulbapedia.bulbagarden.net/wiki/Challenge_Cup) semantics, and because this includes
-numerous sub-optimal moves (e.g. Thunder Shock in addition to Thunderbolt, instead of just the
-latter) it's expected to take substantially longer than more traditional ["Random Battle"
-sets](https://github.com/pkmn/randbats) or handcrafted teams. **Experimentally the random sets used
-by the benchmark are expected to be roughly 2-3× slower than what would be typical in practice.**
+Note that how long a given battle takes is heavily dependent on the teams in question. By default,
+the benchmark samples teams uniformly from checked-in fixtures of competitive teams (102 valid
+`[Gen 1] OU` teams in [`gen1ou.txt`](../src/test/fixtures/teams/gen1ou.txt) and
+[`gen1ou.bin`](../src/test/fixtures/teams/gen1ou.bin), fetched from
+[`pkmn/teams@c15035cf`](https://github.com/pkmn/teams/tree/c15035cf) via
+`npm run generate -- teams`). Passing `--random` instead generates teams using ["Challenge
+Cup"](https://bulbapedia.bulbagarden.net/wiki/Challenge_Cup) semantics (or `--all` runs and reports
+both competitive and random numbers). Competitive teams exercise realistic metagame mechanics
+(recovery, status, partial trapping, Explosion/Self-Destruct, Substitute, Counter, full level-100
+stats), while `--random` covers all species and moves at the cost of including sub-optimal moves
+(e.g. Thunder Shock alongside Thunderbolt), which lengthens battles (especially in cartridge mode,
+where random teams average ~164 turns/battle vs. ~102 turns/battle for competitive OU). Even with
+competitive teams, uniform-random playouts switch and use recovery/status moves indiscriminately, so
+real playouts guided by a non-random policy will finish faster still (**experimentally, Challenge
+Cup sets are roughly 2-3× slower than what would be typical in practice**).
 
 [^2]: It's possible to remain in sync between configurations which can inspect `Battle` and those
 that can't by always saving the raw result returned by the last RNG call and reapplying it to the
@@ -300,11 +310,12 @@ The results for the table below come from running the benchmarks against
 [pkmn/engine@5c39e86b](https://github.com/pkmn/engine/commit/5c39e86b) on a `c4-standard-8` Google
 Cloud Compute Engine machine with 30 GB of memory and an Intel Xeon 6985P-C CPU running 64-bit x86
 Linux (Ubuntu 26.04.1 LTS, Node v26.15.0) which has undergone the pre-benchmark tuning detailed below
-via the command `npm run benchmark -- --battles=10000`:
+(that commit predates competitive `pkmn/teams` fixtures, so its row corresponds to `--random`;
+running `npm run benchmark -- --battles=10000 --all` reports both `RBY` and `RBY (random)`):
 
-| Generation | `libpkmn` | `@pkmn/engine` | `DirectBattle` |
-| ---------- | --------- | -------------- | -------------- |
-| **RBY**    | 99.6 ms   | 386 ms (3.87×) | 141 s (1414×)  |
+| Generation       | `libpkmn` | `@pkmn/engine` | `DirectBattle` |
+| ---------------- | --------- | -------------- | -------------- |
+| **RBY (random)** | 99.6 ms   | 386 ms (3.87×) | 141 s (1414×)  |
 
 *It's important to note that the relative performance differences between the various
 configurations depend on the exact choice of machine used for testing (though the orders of
@@ -471,8 +482,11 @@ directly against `libpkmn`:
   `--allow-diff` is passed), and `__TEXT`/`.text` code-size delta:
 
 ```sh
-# Compare working tree against HEAD (both cartridge and -Dshowdown)
+# Compare working tree against HEAD on competitive OU teams (both cartridge and -Dshowdown)
 npm --silent run benchmark -- --compare=HEAD
+
+# Report both competitive OU and random Challenge Cup teams in one run (or --random for random only)
+npm --silent run benchmark -- --compare=HEAD --all
 
 # Compare two refs across the full 4-config matrix (bare + -Dlog -Dchance -Dcalc)
 npm --silent run benchmark -- --compare=main..HEAD --matrix
@@ -480,7 +494,7 @@ npm --silent run benchmark -- --compare=main..HEAD --matrix
 # Target specific build options (--cartridge, --showdown, --log, --chance, --calc, --no-desyncs, --zig-opt)
 npm --silent run benchmark -- --compare=HEAD --cartridge --log --chance --battles=200000
 
-# Compare two pre-built binaries directly (with optional --json)
+# Compare two pre-built binaries directly (with optional --json, --random, or --all)
 npm --silent run benchmark -- --baseline=/path/to/before --candidate=/path/to/after
 ```
 
