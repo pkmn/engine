@@ -713,7 +713,7 @@ export async function run(gens: Generations, options: string | Flags, errors?: E
   }
 
   const opts: sim.ExhaustiveRunnerOptions = {
-    cycles: 1, maxFailures: 1, log: false, ...options, format: '',
+    cycles: 1, maxFailures: 1, log: false, ...options, prng: PRNG.get(options.prng), format: '',
     cmd: (cycles: number, format: string, seed: string) => {
       const c = `npm run integration -- --cycles=${cycles} --gen=${format[3]} --seed=${seed}`;
       errors?.commands.push(c);
