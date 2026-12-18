@@ -1275,7 +1275,7 @@ fn doCartridgeDamage(
     try randomizeDamage(state, player, options);
 
     const zero = state.last_damage == 0;
-    const hit_result = try moveHit(state, player, move, options);
+    const hit_result = try moveHit(state, player, move, true, options);
     assert(hit_result != .mist);
 
     if (hit_result != .hit or zero) {
@@ -1364,7 +1364,8 @@ fn doShowdownDamage(
         if (move.effect == .OHKO and side.active.stats.spe < foe.active.stats.spe) {
             break :outcome .ohko;
         }
-        break :outcome switch (try moveHit(state, player, move, options)) {
+        if (move.effect == .Swift) break :outcome .hit;
+        break :outcome switch (try moveHit(state, player, move, true, options)) {
             .hit => .hit,
             .miss => .miss,
             .immune => .immune,
@@ -1550,7 +1551,7 @@ fn doStatusMove(
     assert(move.bp == 0);
 
     if (showdown and move.target != .Self) {
-        switch (try moveHit(state, player, move, options)) {
+        switch (try moveHit(state, player, move, false, options)) {
             .hit => {},
             .mist => {
                 @branchHint(.unlikely);
@@ -1926,7 +1927,7 @@ fn metronome(
 const Hit = enum(u8) { hit, miss, immune, mist };
 
 fn checkHit(state: anytype, player: Player, move: Move.Data, options: anytype) !bool {
-    switch (try moveHit(state, player, move, options)) {
+    switch (try moveHit(state, player, move, false, options)) {
         .hit => {
             if (!showdown) try options.chance.commit(player, .hit);
             return true;
@@ -1948,42 +1949,52 @@ fn checkHit(state: anytype, player: Player, move: Move.Data, options: anytype) !
     return false;
 }
 
-fn moveHit(state: anytype, player: Player, move: Move.Data, options: anytype) !Hit {
+// Parameterized on comptime `damage` (true from doCartridgeDamage / doShowdownDamage, false from
+// doStatusMove / checkHit) so damage-only checks (Swift, DreamEater, Rage/Thrashing) and
+// status-only checks (Sleep + Recharging, Mist + isStatDown, plus Showdown's Invulnerable check
+// already performed in doShowdownDamage) are elided at comptime and moveHit inlines cleanly into
+// executeMove without duplicating MoveHitTest
+fn moveHit(
+    state: anytype,
+    player: Player,
+    move: Move.Data,
+    comptime damage: bool,
+    options: anytype,
+) !Hit {
     var side = state.side(player);
     const foe = state.foe(player);
 
     const result: Hit = result: {
         assert(!side.active.volatiles.Bide);
 
-        // Invulnerability trumps everything on Pokémon Showdown
-        if (showdown) {
-            if (move.effect == .Swift) return .hit;
-            if (foe.active.volatiles.Invulnerable) break :result .miss;
-        }
-        if (move.effect == .DreamEater and (!Status.is(foe.stored().status, .SLP) or
+        // Invulnerability trumps everything on Pokémon Showdown (checked in doShowdownDamage)
+        if (showdown and !damage and foe.active.volatiles.Invulnerable) break :result .miss;
+        if (damage and move.effect == .DreamEater and (!Status.is(foe.stored().status, .SLP) or
             (showdown and foe.active.volatiles.Substitute)))
         {
             if (showdown) return .immune;
             break :result .immune;
         }
         if (!showdown) {
-            if (move.effect == .Swift) return .hit;
+            if (damage and move.effect == .Swift) return .hit;
             if (foe.active.volatiles.Invulnerable) break :result .miss;
         }
 
         // Hyper Beam + Sleep glitch needs to be special cased here due to control flow differences
-        if (showdown and move.effect == .Sleep and foe.active.volatiles.Recharging) return .hit;
+        if (showdown and !damage and move.effect == .Sleep and foe.active.volatiles.Recharging) {
+            return .hit;
+        }
 
         // Conversion / Haze / Light Screen / Reflect qualify but do not call moveHit
         var mist = false;
-        if (foe.active.volatiles.Mist and move.effect.isStatDown()) {
+        if (!damage and foe.active.volatiles.Mist and move.effect.isStatDown()) {
             if (!showdown) break :result .mist;
             mist = true;
         }
 
         // GLITCH: Thrash / Petal Dance / Rage get their accuracy overwritten on subsequent hits
         const acc = side.active.volatiles.state;
-        var overwrite = move.effect == .Rage or move.effect == .Thrashing;
+        var overwrite = damage and (move.effect == .Rage or move.effect == .Thrashing);
         const overwritten = overwrite and acc > 0;
         assert(!overwritten or (0 < acc and acc <= 255 and !side.active.volatiles.Bide));
 
@@ -2010,7 +2021,7 @@ fn moveHit(state: anytype, player: Player, move: Move.Data, options: anytype) !H
         break :result .miss;
     };
 
-    if (!showdown or !foe.active.volatiles.Invulnerable) state.last_damage = 0;
+    if (!showdown or damage or !foe.active.volatiles.Invulnerable) state.last_damage = 0;
 
     side.active.volatiles.Binding = false;
     options.chance.observe(.binding, player, .None);
