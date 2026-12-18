@@ -8,11 +8,13 @@ import {
   Generation, GenerationNum, Generations, ItemName,
   MoveTarget, Specie, StatsTable, TypeName,
 } from '@pkmn/data';
+import {Team, Teams} from '@pkmn/sets';
 import {Dex, toID} from '@pkmn/sim';
 import stringify from 'json-stringify-pretty-compact';
 import * as mustache from 'mustache';
 
-import type {IDs} from '../pkg/data';
+import {IDs, LAYOUT, LE, Lookup} from '../pkg/data';
+import * as gen1 from '../pkg/gen1';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TEMPLATES = path.join(ROOT, 'src', 'lib', 'common', 'data');
@@ -1525,8 +1527,94 @@ const GEN: {[gen in GenerationNum]?: GenerateFn} = {
   },
 };
 
+const TEAMS_COMMIT = 'c15035cfa8ea914e7f31cbe1553c410f61c67687';
+const TEAMS_FORMATS: {[gen: number]: string} = {1: 'gen1ou'};
+const TEAMS_CONCURRENCY = 16;
+
+const generateTeams = async (gens: Generations) => {
+  if (!LE) throw new Error('Generating binary team fixtures requires a little-endian host');
+  const read = (rel: string) =>
+    fetch(`https://raw.githubusercontent.com/pkmn/teams/${TEAMS_COMMIT}/${rel}`);
+
+  const outDir = path.join(ROOT, 'src', 'test', 'fixtures', 'teams');
+  fs.mkdirSync(outDir, {recursive: true});
+
+  for (const [num, format] of Object.entries(TEAMS_FORMATS)) {
+    const gen = gens.get(+num);
+    const dex = Dex.forGen(gen.num);
+    const lookup = Lookup.get(gen);
+    const readme = await read(`${format}/README.md`);
+    const ids: string[] = [];
+    for (const line of readme.split('\n')) {
+      const match = /\]\(([0-9a-f]{12})\)\s*\|\s*[^|]*\|\s*✓\s*\|/.exec(line);
+      if (match) ids.push(match[1]);
+    }
+    if (!ids.length) throw new Error(`No valid teams found for ${format}`);
+    ids.sort();
+
+    const raws = new Array<string>(ids.length);
+    for (let i = 0; i < ids.length; i += TEAMS_CONCURRENCY) {
+      const batch = ids.slice(i, i + TEAMS_CONCURRENCY);
+      const fetched = await Promise.all(batch.map(id => read(`${format}/${id}`)));
+      for (let j = 0; j < fetched.length; j++) raws[i + j] = fetched[j];
+    }
+
+    const packed: string[] = [];
+    const teamSize = LAYOUT[gen.num - 1].sizes.Team;
+    const teamOffset = LAYOUT[gen.num - 1].offsets.Battle.teams;
+    const bin = Buffer.alloc(ids.length * teamSize);
+
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const imported = Teams.importTeam(raws[i], dex as any);
+      if (!imported || imported.team.length === 0 || imported.team.length > 6) {
+        throw new Error(`Invalid team ${format}/${id}`);
+      }
+      // pkmn/teams exports omit default Gen 1 EVs (252), which packed format unpacks as 0;
+      // canonicalize restores explicit EVs so Teams.unpack matches Gen 1 stat experience.
+      const canonical = Team.canonicalize(imported.team, dex as any);
+      for (const set of canonical) {
+        if (!set.species || !gen.species.get(set.species)) {
+          throw new Error(`Unknown species '${set.species}' in ${format}/${id}`);
+        }
+        if (!set.moves?.length || set.moves.length > 4) {
+          throw new Error(`Invalid moves for '${set.species}' in ${format}/${id}`);
+        }
+        for (const move of set.moves) {
+          if (!gen.moves.get(move)) {
+            throw new Error(`Unknown move '${move}' in ${format}/${id}`);
+          }
+        }
+      }
+      const line = new Team(canonical).pack();
+      if (!line || line.includes('\n') || line.includes('\r')) {
+        throw new Error(`Unexpected packed format for ${format}/${id}`);
+      }
+      packed.push(line);
+
+      const battle = gen1.Battle.create(gen, lookup, {
+        seed: [0, 0, 0, 0],
+        p1: {team: canonical},
+        p2: {team: canonical},
+        showdown: true,
+        inert: true,
+      });
+      const bytes = battle.bytes();
+      Buffer.from(bytes.buffer, bytes.byteOffset + teamOffset, teamSize).copy(bin, i * teamSize);
+    }
+
+    fs.writeFileSync(path.join(outDir, `${format}.txt`), `${packed.join('\n')}\n`);
+    fs.writeFileSync(path.join(outDir, `${format}.bin`), bin);
+  }
+};
+
 (async () => {
   const gens = new Generations(Dex as any);
+
+  if (process.argv[2] === 'teams') {
+    await generateTeams(gens);
+    return;
+  }
 
   const tests = process.argv[2] === 'tests' && +process.argv[3];
 
