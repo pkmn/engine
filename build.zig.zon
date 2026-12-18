@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.18.0-dev.1708+99ab0934a",
     .dependencies = .{
         .emu = .{
-            .url = "git+https://github.com/pkmn/emu#e4948553a7a0b730bc79743d76460ef0beb21ba7",
-            .hash = "emu-0.1.0-dev-TTvtAermAwCpAEScYib67DBIV0VxmUeysS5DDh1AcS2u",
+            .url = "git+https://github.com/pkmn/emu#06eb33e38a703fc2edbf77d99ffbd1de680a56a2",
+            .hash = "emu-0.1.0-dev-TTvtAX4aBACJMwNOoJg2GjGQ6Kz-d3Ko46oG98_vy58I",
             .lazy = true,
         },
     },
