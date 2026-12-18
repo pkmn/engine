@@ -1181,31 +1181,50 @@ fn doMove(
     residual: *bool,
     options: anytype,
 ) !?Result {
-    const side = state.side(player);
-    const glitch = side.last_selected_move == .None;
-    const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
+    // Loop instead of recursing through mirrorMove/metronome: avoids unbounded stack growth on
+    // Mirror Move <-> Metronome chains (LLVM cannot tail-call error-union sret returns, and
+    // @call(.always_tail, ...) is unavailable on WASM/stage2_x86_64), drops anyerror annotations,
+    // and lets LLVM inline doMove into executeMove.
+    while (true) {
+        const side = state.side(player);
+        const glitch = side.last_selected_move == .None;
+        const move = if (glitch) GLITCH_MOVE else Move.get(side.last_selected_move);
 
-    // Counter reads state.last_damage before clearing it
-    if (side.last_selected_move == .Counter) {
-        return counterDamage(state, teams, player, move, options);
+        // Counter reads state.last_damage before clearing it
+        if (side.last_selected_move == .Counter) {
+            return counterDamage(state, teams, player, move, options);
+        }
+
+        // Due to control flow shenanigans we need to clear last_damage for Pokémon Showdown
+        if (showdown) state.last_damage = 0;
+
+        // The cartridge handles set damage moves in applyDamage, short-circuited here to simplify
+        if (move.effect == .SuperFang or move.effect == .SpecialDamage) {
+            return specialDamage(state, teams, player, move, options);
+        }
+        if (move.bp == 0) {
+            // Clear last_damage before Mirror Move / Metronome re-enter (e.g. if calling Counter)
+            state.last_damage = 0;
+            if (move.effect == .MirrorMove or move.effect == .Metronome) {
+                const next = if (move.effect == .MirrorMove)
+                    try mirrorMove(state, teams, player, mslot, auto, residual, options)
+                else
+                    try metronome(state, teams, player, mslot, auto, residual, options);
+                switch (next) {
+                    .done => return null,
+                    .ok => continue,
+                    .err => return .Error,
+                }
+            }
+            return doStatusMove(state, teams, player, move, options);
+        }
+
+        assert(move.target != .Self);
+        return if (showdown)
+            doShowdownDamage(state, teams, player, move, glitch, options)
+        else
+            doCartridgeDamage(state, teams, player, move, glitch, options);
     }
-
-    // Due to control flow shenanigans we need to clear last_damage for Pokémon Showdown
-    if (showdown) state.last_damage = 0;
-
-    // The cartridge handles set damage moves in applyDamage but we short circuit to simplify things
-    if (move.effect == .SuperFang or move.effect == .SpecialDamage) {
-        return specialDamage(state, teams, player, move, options);
-    }
-    if (move.bp == 0) {
-        return doStatusMove(state, teams, player, mslot, auto, move, residual, options);
-    }
-
-    assert(move.target != .Self);
-    return if (showdown)
-        doShowdownDamage(state, teams, player, move, glitch, options)
-    else
-        doCartridgeDamage(state, teams, player, move, glitch, options);
 }
 
 fn doCartridgeDamage(
@@ -1519,20 +1538,10 @@ fn doStatusMove(
     state: anytype,
     teams: *const Teams,
     player: Player,
-    mslot: u4,
-    auto: bool,
     move: Move.Data,
-    residual: *bool,
     options: anytype,
-) anyerror!?Result {
+) !?Result {
     assert(move.bp == 0);
-    state.last_damage = 0;
-
-    if (move.effect == .MirrorMove) {
-        return mirrorMove(state, teams, player, mslot, auto, residual, options);
-    } else if (move.effect == .Metronome) {
-        return metronome(state, teams, player, mslot, auto, residual, options);
-    }
 
     if (showdown and move.target != .Self) {
         switch (try moveHit(state, player, move, options)) {
@@ -1869,7 +1878,7 @@ fn mirrorMove(
     auto: bool,
     residual: *bool,
     options: anytype,
-) anyerror!?Result {
+) !CanMove {
     const side = state.side(player);
     const foe = state.foe(player);
 
@@ -1879,17 +1888,13 @@ fn mirrorMove(
 
     if (foe.last_used_move == .None or foe.last_used_move == .MirrorMove) {
         try options.log.fail(.{ state.active(player), .None });
-        return null;
+        return .done;
     }
 
     if (showdown) setSelectedMove(state, player, foe.last_used_move);
     incrementPP(state, teams.get(player).stored(side), player, mslot, options);
 
-    switch (try canMove(state, teams, player, mslot, auto, false, .MirrorMove, residual, options)) {
-        .done => return null,
-        .ok => return doMove(state, teams, player, mslot, auto, residual, options),
-        .err => return .Error,
-    }
+    return canMove(state, teams, player, mslot, auto, false, .MirrorMove, residual, options);
 }
 
 fn metronome(
@@ -1900,17 +1905,13 @@ fn metronome(
     auto: bool,
     residual: *bool,
     options: anytype,
-) anyerror!?Result {
+) !CanMove {
     const side = state.side(player);
 
     setSelectedMove(state, player, try Rolls.metronome(state, player, options));
     incrementPP(state, teams.get(player).stored(side), player, mslot, options);
 
-    switch (try canMove(state, teams, player, mslot, auto, false, .Metronome, residual, options)) {
-        .done => return null,
-        .ok => return doMove(state, teams, player, mslot, auto, residual, options),
-        .err => return .Error,
-    }
+    return canMove(state, teams, player, mslot, auto, false, .Metronome, residual, options);
 }
 
 const Hit = enum(u8) { hit, miss, immune, mist };
