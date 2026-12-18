@@ -168,10 +168,10 @@ bridges `pkmn.gen1.Battle` to [`pkmn/emu`](https://github.com/pkmn/emu) (fetched
   `zig-pkg/`, assembles `pokered.gbc` + `pokered.sym` (using `zig cc` for `pokered/tools`),
   verifies the retail Pokémon Red US Rev 0 SHA-1 (`ea9bcae617fdf159b045185467ae58b2e4a48b9a`), and
   caches the outputs in `.zig-cache/`. No copyrighted ROM files are checked into either repository.
-- **Harness tests & scenarios (`zig build -Doptimize=ReleaseFast -Dlog test-emu`):** verifies the
-  `pkmn/engine` ↔ `emu.pokered` bridge (type bijections, PRNG normalization, state roundtrips,
-  lockstep parity, `-Dlog` ↔ `PrintText` event alignment) plus curated Generation I mechanics,
-  desync, freeze, and softlock test blocks (supports standard `-Dtest-filter="..."`).
+- **Harness tests & scenarios (`zig build -Dlog test-emu`, or `-Doptimize=ReleaseFast` in CI):**
+  verifies the `pkmn/engine` ↔ `emu.pokered` bridge (type bijections, PRNG normalization, state
+  roundtrips, lockstep parity, `-Dlog` ↔ `PrintText` event alignment) plus curated Generation I
+  mechanics, desync, freeze, and softlock test blocks (supports standard `-Dtest-filter="..."`).
 - **Strict mode vs. `--skip-gfx`:** By default `emu.pokered.LinkBattle` executes `pokered.gbc` in
   **strict mode** with real hardware serial cable emulation and only minimal mandatory hooks (VBlank
   frame delays, audio silence, menu choice injection, and a read-only `PrintText` observer). An

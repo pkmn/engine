@@ -113,7 +113,7 @@ addon:
 
 .PHONY: integration
 integration: build test example lint addon
-	zig build --summary all -Doptimize=ReleaseFast -Dlog test-emu
+	zig build --summary all -Dlog test-emu
 	npm run test:integration
 
 .PHONY: benchmark
