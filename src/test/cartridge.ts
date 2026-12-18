@@ -13,11 +13,14 @@ import {render} from '../tools/debug';
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOGS = path.join(ROOT, 'logs');
 
+const OPTIMIZE = ['Debug', 'ReleaseSafe', 'ReleaseFast', 'ReleaseSmall'] as const;
+export type Optimize = typeof OPTIMIZE[number];
+
 const usage = (msg?: string): never => {
   if (msg) console.error(msg);
   console.error(
     'Usage: cartridge [file] [--gen=<N>] [--cycles=<N>] [--duration=<T>] ' +
-      '[--seed=<u64>] [--threads=<N>] [--skip-gfx]',
+      '[--seed=<u64>] [--threads=<N>] [--skip-gfx] [--optimize=<mode>]',
   );
   process.exit(1);
 };
@@ -29,6 +32,7 @@ export interface Options {
   seed?: bigint | string;
   threads?: number;
   skipGfx?: boolean;
+  optimize?: Optimize;
   file?: string;
   silent?: boolean;
 }
@@ -53,7 +57,10 @@ function renderDebugDumps() {
 }
 
 export function run(options: Options = {}): number {
-  const args = ['build', '-Doptimize=ReleaseFast', '-Dlog', 'cartridge', '--'];
+  const optimize = options.optimize ?? 'ReleaseFast';
+  const args = ['build'];
+  if (optimize !== 'Debug') args.push(`-Doptimize=${optimize}`);
+  args.push('-Dlog', 'cartridge', '--');
   if (options.file !== undefined) {
     args.push(options.file);
   } else {
@@ -81,14 +88,19 @@ export function run(options: Options = {}): number {
 if (require.main === module) {
   const argv = minimist(process.argv.slice(2), {
     boolean: ['skip-gfx', 'help'],
-    string: ['duration', 'seed'],
+    string: ['duration', 'seed', 'optimize'],
     alias: {h: 'help'},
   });
   if (argv.help) usage();
 
+  const optimize = argv.optimize as Optimize | undefined;
+  if (optimize !== undefined && !OPTIMIZE.includes(optimize)) {
+    usage(`Invalid --optimize mode: ${optimize} (expected ${OPTIMIZE.join(' | ')})`);
+  }
+
   if (argv._.length > 1) usage(`Unexpected arguments: ${argv._.join(' ')}`);
   if (argv._.length === 1) {
-    process.exit(run({file: argv._[0]}));
+    process.exit(run({file: argv._[0], optimize}));
   }
 
   if (argv.cycles === undefined && argv.duration === undefined && argv.seed === undefined) {
@@ -102,6 +114,7 @@ if (require.main === module) {
     seed: argv.seed,
     threads: argv.threads !== undefined ? Number(argv.threads) : undefined,
     skipGfx: !!argv['skip-gfx'],
+    optimize,
   });
   process.exit(code);
 }
