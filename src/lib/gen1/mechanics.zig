@@ -670,6 +670,7 @@ fn executeMove(
 }
 
 fn sameChargeGroup(a: Move, b: Move) bool {
+    @branchHint(.cold);
     if (a == .None or a == .SKIP_TURN or b == .None or b == .SKIP_TURN) return false;
     if (Move.get(a).effect != .Charge or Move.get(b).effect != .Charge) return false;
     return (a == .Fly or a == .Dig) == (b == .Fly or b == .Dig);
@@ -786,6 +787,7 @@ fn handleSleep(side: *Side, player: Player, ident: ID, options: anytype) !void {
 }
 
 fn handleDisable(side: *Side, player: Player, ident: ID, options: anytype) !void {
+    @branchHint(.cold);
     var volatiles = &side.active.volatiles;
     volatiles.disable_duration = decrement(.disable, player, options, volatiles.disable_duration);
     try options.chance.disable(
@@ -806,6 +808,7 @@ fn handleConfusion(
     player: Player,
     options: anytype,
 ) !BeforeMove {
+    @branchHint(.cold);
     const side = state.side(player);
     const foe = state.foe(player);
     const ident = state.active(player);
@@ -888,6 +891,7 @@ fn handleBide(
     residual: *bool,
     options: anytype,
 ) !void {
+    @branchHint(.cold);
     const side = state.side(player);
     const foe = state.foe(player);
     const ident = state.active(player);
@@ -943,6 +947,7 @@ fn handleBide(
 }
 
 fn handleThrashing(state: anytype, player: Player, options: anytype) !void {
+    @branchHint(.cold);
     var side = state.side(player);
     var volatiles = &side.active.volatiles;
     const ident = state.active(player);
@@ -1128,6 +1133,7 @@ fn incrementPP(
     mslot: u4,
     options: anytype,
 ) void {
+    @branchHint(.cold);
     const side = state.side(player);
     var active = &side.active;
     const volatiles = &active.volatiles;
@@ -1776,6 +1782,7 @@ fn counterDamage(
     move: Move.Data,
     options: anytype,
 ) !?Result {
+    @branchHint(.cold);
     const foe = state.foe(player);
 
     if (showdown) {
@@ -1879,6 +1886,7 @@ fn mirrorMove(
     residual: *bool,
     options: anytype,
 ) !CanMove {
+    @branchHint(.cold);
     const side = state.side(player);
     const foe = state.foe(player);
 
@@ -1906,6 +1914,7 @@ fn metronome(
     residual: *bool,
     options: anytype,
 ) !CanMove {
+    @branchHint(.cold);
     const side = state.side(player);
 
     setSelectedMove(state, player, try Rolls.metronome(state, player, options));
@@ -2056,6 +2065,7 @@ fn faint(
     cap: bool,
     options: anytype,
 ) !?Result {
+    @branchHint(.cold);
     var side = state.side(player);
     var foe = state.foe(player);
     assert(side.stored().hp == 0);
@@ -2403,6 +2413,7 @@ fn moveEffect(
 
 pub const Effects = struct {
     fn bide(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
 
         side.active.volatiles.Bide = true;
@@ -2448,6 +2459,7 @@ pub const Effects = struct {
     }
 
     fn charge(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
         var volatiles = &side.active.volatiles;
 
@@ -2459,6 +2471,7 @@ pub const Effects = struct {
     }
 
     fn confusion(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        @branchHint(.cold);
         var foe = state.foe(player);
         const sub = foe.active.volatiles.Substitute;
 
@@ -2490,6 +2503,7 @@ pub const Effects = struct {
     }
 
     fn conversion(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         const foe = state.foe(player);
 
         if (foe.active.volatiles.Invulnerable) {
@@ -2507,6 +2521,7 @@ pub const Effects = struct {
     }
 
     fn disable(state: anytype, player: Player, move: Move.Data, options: anytype) !?Result {
+        @branchHint(.cold);
         var foe = state.foe(player);
         var volatiles = &foe.active.volatiles;
         const foe_ident = state.active(player.foe());
@@ -2627,6 +2642,7 @@ pub const Effects = struct {
     }
 
     fn flinchChance(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        @branchHint(.cold);
         var volatiles = &state.foe(player).active.volatiles;
 
         if (volatiles.Substitute) return;
@@ -2639,6 +2655,7 @@ pub const Effects = struct {
     }
 
     fn focusEnergy(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
         const ident = state.active(player);
 
@@ -2681,6 +2698,7 @@ pub const Effects = struct {
     }
 
     fn haze(state: anytype, teams: *const Teams, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var log = options.log;
         var side = state.side(player);
         var foe = state.foe(player);
@@ -2784,6 +2802,7 @@ pub const Effects = struct {
     }
 
     fn lightScreen(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
         const ident = state.active(player);
 
@@ -2794,6 +2813,7 @@ pub const Effects = struct {
     }
 
     fn mimic(state: anytype, player: Player, move: Move.Data, mslot: u8, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
         var foe = state.foe(player);
 
@@ -2811,6 +2831,7 @@ pub const Effects = struct {
     }
 
     fn mist(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         var side = state.side(player);
         const ident = state.active(player);
 
@@ -2890,6 +2911,7 @@ pub const Effects = struct {
     }
 
     fn payDay(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         if (!showdown or !state.foe(player).active.volatiles.Substitute) {
             try options.log.fieldactivate(.{});
         }
@@ -2944,6 +2966,7 @@ pub const Effects = struct {
     }
 
     fn rage(state: anytype, player: Player) !void {
+        @branchHint(.cold);
         var volatiles = &state.side(player).active.volatiles;
         assert(!volatiles.Bide);
         volatiles.Rage = true;
@@ -3010,6 +3033,7 @@ pub const Effects = struct {
     }
 
     fn splash(state: anytype, player: Player, options: anytype) !void {
+        @branchHint(.cold);
         try options.log.activate(.{ state.active(player), .Splash });
     }
 
@@ -3050,6 +3074,7 @@ pub const Effects = struct {
     }
 
     fn switchAndTeleport(state: anytype, player: Player, move: Move.Data, options: anytype) !void {
+        @branchHint(.cold);
         // Whirlwind/Roar should not roll to hit/reset damage but Pokémon Showdown does anyway
         if (showdown) {
             if (state.side(player).last_selected_move == .Teleport) return;
@@ -3062,6 +3087,7 @@ pub const Effects = struct {
     }
 
     fn thrashing(state: anytype, player: Player, options: anytype) void {
+        @branchHint(.cold);
         var volatiles = &state.side(player).active.volatiles;
         assert(!volatiles.Thrashing);
         assert(!volatiles.Bide);
@@ -3073,6 +3099,7 @@ pub const Effects = struct {
     }
 
     fn transform(state: anytype, player: Player, options: anytype) !?Result {
+        @branchHint(.cold);
         var side = state.side(player);
         const foe = state.foe(player);
         const foe_ident = state.active(player.foe());
@@ -3310,6 +3337,7 @@ fn isForced(active: anytype) bool {
 }
 
 fn clearVolatiles(state: anytype, who: Player, options: anytype) !void {
+    @branchHint(.cold);
     var log = options.log;
     var side = state.side(who);
     var volatiles = &side.active.volatiles;
