@@ -20,12 +20,27 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const serialize = (seed: [number, number, number, number]) => toBigInt(seed).toString();
 const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, {encoding: 'utf8'});
 
+export const loadTeams = (genNum: number): PokemonSet[][] => {
+  const file = path.resolve(ROOT, 'src', 'test', 'fixtures', 'teams', `gen${genNum}ou.txt`);
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const teams: PokemonSet[][] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const team = Teams.unpack(line);
+    if (!team?.length) throw new Error(`Invalid packed team in ${file}`);
+    teams.push(team);
+  }
+  if (!teams.length) throw new Error(`No teams found in ${file}`);
+  return teams;
+};
+
 export const Options = new class {
-  get(this: void, gen: Generation, prng: PRNG): engine.CreateOptions {
+  get(this: void, gen: Generation, prng: PRNG, teams?: PokemonSet[][]): engine.CreateOptions {
     return {
       seed: newSeed(prng),
-      p1: Options.player(gen, prng),
-      p2: Options.player(gen, prng),
+      p1: teams ? {team: teams[prng.random(teams.length)]} : Options.player(gen, prng),
+      p2: teams ? {team: teams[prng.random(teams.length)]} : Options.player(gen, prng),
       showdown: true,
       log: false,
     };
@@ -122,7 +137,7 @@ export const Options = new class {
 interface Configuration {
   warmup?: boolean;
   run(
-    gen: Generation, format: ID, prng: PRNG, battles: number
+    gen: Generation, format: ID, prng: PRNG, battles: number, teams?: PokemonSet[][],
   ): Promise<readonly [bigint, number, string]>;
 }
 
@@ -177,14 +192,14 @@ class DirectBattle extends Battle {
 const CONFIGURATIONS: {[name: string]: Configuration} = {
   'DirectBattle': {
     warmup: true,
-    run(gen, format, prng, battles) {
+    run(gen, format, prng, battles, teams) {
       const choices = Choices.get(gen);
 
       let duration = 0n;
       let turns = 0;
 
       for (let i = 0; i < battles; i++) {
-        const options = Options.get(gen, prng);
+        const options = Options.get(gen, prng, teams);
         const config = {formatid: format as any, seed: options.seed.join(',') as PRNGSeed};
         const battle = new DirectBattle(config);
         patch.battle(battle);
@@ -219,12 +234,12 @@ const CONFIGURATIONS: {[name: string]: Configuration} = {
   },
   '@pkmn/engine': {
     warmup: true,
-    run(gen, _, prng, battles) {
+    run(gen, _, prng, battles, teams) {
       let duration = 0n;
       let turns = 0;
 
       for (let i = 0; i < battles; i++) {
-        const options = Options.get(gen, prng);
+        const options = Options.get(gen, prng, teams);
         const battle = engine.Battle.create(gen, options);
 
         // The function passed to choose should usually account for the
@@ -258,8 +273,8 @@ const CONFIGURATIONS: {[name: string]: Configuration} = {
     },
   },
   'libpkmn': {
-    run(_, format, prng, battles) {
-      const [duration, turn, seed] = libpkmn(format, prng, battles);
+    run(_, format, prng, battles, teams) {
+      const [duration, turn, seed] = libpkmn(format, prng, battles, true, !teams);
       return Promise.resolve([duration, turn, seed]);
     },
   },
@@ -281,7 +296,19 @@ export interface RunResult {
   seed: string;
 }
 
-export interface IterationsOptions {
+export interface TeamFlags {
+  random?: boolean;
+  all?: boolean;
+}
+
+export const resolveTeamModes = (flags: TeamFlags): boolean[] => {
+  if (flags.random && flags.all) {
+    throw new Error('Cannot combine --random with --all');
+  }
+  return flags.all ? [false, true] : [!!flags.random];
+};
+
+export interface IterationsOptions extends TeamFlags {
   configs?: BuildConfig[];
   gen?: number;
   warmup?: number;
@@ -296,6 +323,7 @@ export interface InterleaveOptions {
   battles: number;
   seed: number[];
   warmup?: number;
+  random?: boolean;
   allowDiff?: boolean;
 }
 
@@ -380,34 +408,39 @@ const runExe = (
   battles: number,
   seed: number[],
   warmup = defaultWarmup(battles),
+  random = false,
 ): RunResult => {
   const count = warmup > 0 ? `${warmup}/${battles}` : `${battles}`;
   const tuple = seed as [number, number, number, number];
-  const stdout = sh(exe, [genNum.toString(), count, serialize(tuple)]);
+  const args = [genNum.toString(), count, serialize(tuple)];
+  if (random) args.push('--random');
+  const stdout = sh(exe, args);
   const [durationStr, turnsStr, finalSeed] = stdout.split(',');
   const duration = BigInt(durationStr);
   const bps = Math.round(1e9 / (Number(duration) / battles));
   return {duration, bps, turns: Number(turnsStr), seed: finalSeed.trim()};
 };
 
-const libpkmn = (format: ID, prng: PRNG, battles: number, showdown = true) => {
+const libpkmn = (format: ID, prng: PRNG, battles: number, showdown = true, random = false) => {
   const exe = path.resolve(ROOT, 'build', 'bin', `benchmark${showdown ? '-showdown' : ''}`);
   const orig = prng.getSeed().split(',').map(n => +n) as [number, number, number, number];
-  const res = runExe(exe, +format[3], battles, orig);
+  const res = runExe(exe, +format[3], battles, orig, undefined, random);
   return [res.duration, res.turns, res.seed] as const;
 };
 
 const NAMES = ['RBY', 'GSC', 'ADV', 'DPP', 'BW', 'XY', 'SM', 'SS', 'SV'];
-const generationName = (format: ID, showdown?: boolean) => {
+const generationName = (format: ID, showdown?: boolean, random?: boolean) => {
   const tags = showdown ? ['showdown'] : [];
   if (format.includes('doubles')) tags.push('doubles');
+  if (random) tags.push('random');
   return `${NAMES[+format[3] - 1]}${tags.length ? ` (${tags.join(', ')})` : ''}`;
 };
 
-export const configName = (format: ID, config: BuildConfig) => {
+export const configName = (format: ID, config: BuildConfig, random = false) => {
   const tags: string[] = [];
   if (config.showdown) tags.push('showdown');
   if (format.includes('doubles')) tags.push('doubles');
+  if (random) tags.push('random');
   if (config.log) tags.push('log');
   if (config.chance) tags.push('chance');
   if (config.calc) tags.push('calc');
@@ -436,15 +469,17 @@ export const interleave = (opts: InterleaveOptions): InterleaveResult => {
   const candControl = {turns: 0, seed: ''};
   let matched = 0;
 
+  const random = !!opts.random;
+
   for (let i = 0; i < opts.iterations; i++) {
     let base: RunResult;
     let cand: RunResult;
     if (i % 2 === 0) {
-      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup);
-      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup);
+      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup, random);
+      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup, random);
     } else {
-      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup);
-      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup);
+      cand = runExe(opts.candidate, opts.gen, opts.battles, opts.seed, opts.warmup, random);
+      base = runExe(opts.baseline, opts.gen, opts.battles, opts.seed, opts.warmup, random);
     }
     compare(`${opts.name} (baseline)`, baseControl, base.turns, base.seed);
     compare(`${opts.name} (candidate)`, candControl, cand.turns, cand.seed);
@@ -491,6 +526,7 @@ export const iterations = (
 ) => {
   const data: {[name: string]: number[]} = {};
   const configs = options.configs ?? [{showdown: true}, {showdown: false}];
+  const teamModes = resolveTeamModes(options);
   const targetGen = options.gen ?? 1;
   const prefix = path.resolve(ROOT, 'build');
 
@@ -501,16 +537,18 @@ export const iterations = (
       patch.generation(gen);
       const format = formatFor(gen);
 
-      const name = configName(format, config);
-      const control = {turns: 0, seed: ''};
-      const samples = new Array<number>(num);
-      for (let i = 0; i < num; i++) {
-        const res = runExe(exe, gen.num, battles, seed, options.warmup);
-        samples[i] = res.bps;
-        compare(name, control, res.turns, res.seed);
-      }
+      for (const random of teamModes) {
+        const name = configName(format, config, random);
+        const control = {turns: 0, seed: ''};
+        const samples = new Array<number>(num);
+        for (let i = 0; i < num; i++) {
+          const res = runExe(exe, gen.num, battles, seed, options.warmup, random);
+          samples[i] = res.bps;
+          compare(name, control, res.turns, res.seed);
+        }
 
-      data[name] = samples;
+        data[name] = samples;
+      }
     }
   }
 
@@ -527,36 +565,46 @@ const parse = (file: string) => {
   return data;
 };
 
-export const comparison = async (gens: Generations, battles: number, seed: number[]) => {
+export const comparison = async (
+  gens: Generations,
+  battles: number,
+  seed: number[],
+  options: TeamFlags = {},
+) => {
   const results: {[format: string]: {[config: string]: bigint}} = {};
+  const teamModes = resolveTeamModes(options);
   buildBenchmark(ROOT, path.resolve(ROOT, 'build'), {showdown: true});
 
   for (const gen of gens) {
     if (gen.num > 1) break;
     patch.generation(gen);
     const format = formatFor(gen);
-
-    const name = generationName(format);
-    results[name] = {};
-    const control = {turns: 0, seed: ''};
+    const competitiveTeams = teamModes.includes(false) ? loadTeams(gen.num) : undefined;
 
     const warmup = defaultWarmup(battles);
-    for (const config in CONFIGURATIONS) {
-      const code = CONFIGURATIONS[config];
+    for (const random of teamModes) {
+      const teams = random ? undefined : competitiveTeams;
+      const name = generationName(format, false, random);
+      results[name] = {};
+      const control = {turns: 0, seed: ''};
 
-      if (code.warmup) {
-        // Must use a different PRNG than the one used for the actual test
+      for (const config in CONFIGURATIONS) {
+        const code = CONFIGURATIONS[config];
+
+        if (code.warmup) {
+          // Must use a different PRNG than the one used for the actual test
+          const prng = PRNG.get(seed.join(',') as PRNGSeed);
+          // We ignore the result - only the data from the actual test matters
+          await code.run(gen, format, prng, warmup, teams);
+          // @ts-ignore
+          if (global.gc) global.gc();
+        }
+
         const prng = PRNG.get(seed.join(',') as PRNGSeed);
-        // We ignore the result - only the data from the actual test matters
-        await code.run(gen, format, prng, warmup);
-        // @ts-ignore
-        if (global.gc) global.gc();
+        const [duration, turns, final] = await code.run(gen, format, prng, battles, teams);
+        compare(config, control, turns, final);
+        results[name][config] = duration;
       }
-
-      const prng = PRNG.get(seed.join(',') as PRNGSeed);
-      const [duration, turns, final] = await code.run(gen, format, prng, battles);
-      compare(config, control, turns, final);
-      results[name][config] = duration;
     }
   }
 
@@ -601,7 +649,7 @@ export const resolveConfigs = (flags: ConfigFlags): BuildConfig[] => {
   return configs;
 };
 
-export interface CompareOptions {
+export interface CompareOptions extends TeamFlags {
   baselineRef: string;
   candidateRef?: string;
   configs: BuildConfig[];
@@ -684,26 +732,30 @@ export const compareRefs = (
     const gen = gens.get(opts.gen);
     patch.generation(gen);
     const format = formatFor(gen);
+    const teamModes = resolveTeamModes(opts);
 
     for (let i = 0; i < opts.configs.length; i++) {
       const config = opts.configs[i];
-      const name = configName(format, config);
       const baseExe = buildBenchmark(baseDir, path.join(tmp, `base-${i}`), config);
       const candExe = buildBenchmark(candDir, path.join(tmp, `cand-${i}`), config);
-      const res = interleave({
-        name,
-        baseline: baseExe,
-        candidate: candExe,
-        gen: opts.gen,
-        iterations: opts.iterations,
-        battles: opts.battles,
-        seed: opts.seed,
-        warmup: opts.warmup,
-        allowDiff: opts.allowDiff,
-      });
-      before[name] = res.before;
-      after[name] = res.after;
-      meta[name] = res.meta;
+      for (const random of teamModes) {
+        const name = configName(format, config, random);
+        const res = interleave({
+          name,
+          baseline: baseExe,
+          candidate: candExe,
+          gen: opts.gen,
+          iterations: opts.iterations,
+          battles: opts.battles,
+          seed: opts.seed,
+          warmup: opts.warmup,
+          random,
+          allowDiff: opts.allowDiff,
+        });
+        before[name] = res.before;
+        after[name] = res.after;
+        meta[name] = res.meta;
+      }
     }
 
     return {before, after, meta};
@@ -732,6 +784,8 @@ const usage = (msg?: string): never => {
     '  --warmup=<N>                        Warmup battles per run\n' +
     '  --gen=<N>                           Generation number (default: 1)\n' +
     '  --seed=<seed>                       PRNG seed as a,b,c,d or u64/0x... (default: 1,2,3,4)\n' +
+    '  --random                            Use random Challenge Cup teams\n' +
+    '  --all                               Run both competitive and random team benchmarks\n' +
     '  --cartridge                         Run cartridge mode (-Dshowdown=false)\n' +
     '  --showdown                          Run Pokémon Showdown mode (-Dshowdown=true)\n' +
     '  --log, --chance, --calc             Enable Zig build feature flags\n' +
@@ -752,7 +806,7 @@ if (require.main === module) {
     const argv = minimist(process.argv.slice(2), {
       boolean: [
         'help', 'cartridge', 'showdown', 'log', 'chance', 'calc',
-        'desyncs', 'matrix', 'json', 'allow-diff',
+        'desyncs', 'matrix', 'json', 'allow-diff', 'random', 'all',
       ],
       string: ['seed', 'summary', 'baseline', 'candidate', 'compare', 'zig-opt', 'name'],
       default: {desyncs: true},
@@ -783,6 +837,8 @@ if (require.main === module) {
       usage('Must provide both --baseline and --candidate');
     } else if (isAB && (previous || argv.summary)) {
       usage('Cannot combine --compare or --baseline/--candidate with a file or --summary');
+    } else if (argv.random && argv.all) {
+      usage('Cannot combine --random with --all');
     }
 
     const battles = argv.battles !== undefined
@@ -812,6 +868,8 @@ if (require.main === module) {
       zigOpts: toStringArray(argv['zig-opt']),
     });
 
+    const teamFlags: TeamFlags = {random: !!argv.random, all: !!argv.all};
+
     if (isRefCompare) {
       const {baselineRef, candidateRef} = parseCompare(argv.compare);
       const num = argv.iterations !== undefined ? Number(argv.iterations) : 30;
@@ -824,6 +882,7 @@ if (require.main === module) {
         battles,
         seed,
         warmup,
+        ...teamFlags,
         allowDiff: !!argv['allow-diff'],
       });
       const prng = PRNG.get(seed.join(',') as PRNGSeed);
@@ -835,30 +894,42 @@ if (require.main === module) {
       );
     } else if (isBinaryCompare) {
       const num = argv.iterations !== undefined ? Number(argv.iterations) : 30;
-      const name = argv.name || NAMES[genNum - 1] || `Gen ${genNum}`;
-      const res = interleave({
-        name,
-        baseline: path.resolve(argv.baseline),
-        candidate: path.resolve(argv.candidate),
-        gen: genNum,
-        iterations: num,
-        battles,
-        seed,
-        warmup,
-        allowDiff: !!argv['allow-diff'],
-      });
+      const baseName = argv.name || NAMES[genNum - 1] || `Gen ${genNum}`;
+      const teamModes = resolveTeamModes(teamFlags);
+      const before: {[name: string]: number[]} = {};
+      const after: {[name: string]: number[]} = {};
+      const meta: {[name: string]: ComparisonMeta} = {};
+      for (const random of teamModes) {
+        const name = random ? `${baseName} (random)` : baseName;
+        const res = interleave({
+          name,
+          baseline: path.resolve(argv.baseline),
+          candidate: path.resolve(argv.candidate),
+          gen: genNum,
+          iterations: num,
+          battles,
+          seed,
+          warmup,
+          random,
+          allowDiff: !!argv['allow-diff'],
+        });
+        before[name] = res.before;
+        after[name] = res.after;
+        meta[name] = res.meta;
+      }
       const prng = PRNG.get(seed.join(',') as PRNGSeed);
       regression(
-        {[name]: res.before},
-        {[name]: res.after},
+        before,
+        after,
         (min, max) => prng.random(min, max),
-        {paired: true, meta: {[name]: res.meta}, json: !!argv.json},
+        {paired: true, meta, json: !!argv.json},
       );
     } else if (argv.iterations) {
       const data = iterations(gens, Number(argv.iterations), battles, seed, {
         configs: resolveSelectedConfigs(),
         gen: genNum,
         warmup,
+        ...teamFlags,
       });
       if (argv.summary) {
         summary(data);
@@ -873,7 +944,7 @@ if (require.main === module) {
     } else if (previous) {
       summary(previous);
     } else {
-      const results = await comparison(gens, battles, seed);
+      const results = await comparison(gens, battles, seed, teamFlags);
 
       const display = (durations: {[config: string]: bigint}) => {
         const out = {} as {[config: string]: string};

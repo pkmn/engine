@@ -80,7 +80,8 @@ fn initDesyncs(s1: data.Side, s2: data.Side) [if (options.desyncs) 2 else 0]data
     return desyncs;
 }
 
-fn prng(rand: *PSRNG) data.PRNG {
+/// Returns a Generation I PRNG initialized from `rand`.
+pub fn prng(rand: *PSRNG) data.PRNG {
     return .{
         .src = .{
             .seed = if (showdown)

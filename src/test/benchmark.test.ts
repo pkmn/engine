@@ -1,10 +1,12 @@
 import {execFileSync} from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import {Generations, ID} from '@pkmn/data';
 import {Dex} from '@pkmn/sim';
 
 import * as addon from '../pkg/addon';
+import {LAYOUT} from '../pkg/data';
 
 import {
   buildBenchmark,
@@ -13,9 +15,11 @@ import {
   configName,
   interleave,
   iterations,
+  loadTeams,
   parseCompare,
   parseSeed,
   resolveConfigs,
+  resolveTeamModes,
   zigBuildArgs,
 } from './benchmark';
 
@@ -101,14 +105,78 @@ describe('benchmark', () => {
         'RBY (log, chance)',
       );
     });
+
+    test('includes random tag when random mode is enabled', () => {
+      const format = 'gen1ou' as ID;
+      expect(configName(format, {showdown: false}, true)).toBe('RBY (random)');
+      expect(configName(format, {showdown: true}, true)).toBe('RBY (showdown, random)');
+      expect(configName(format, {showdown: false, log: true}, true)).toBe('RBY (random, log)');
+    });
+  });
+
+  describe('resolveTeamModes', () => {
+    test('defaults to competitive teams', () => {
+      expect(resolveTeamModes({})).toEqual([false]);
+    });
+
+    test('selects random teams when random is set', () => {
+      expect(resolveTeamModes({random: true})).toEqual([true]);
+    });
+
+    test('expands all into competitive plus random', () => {
+      expect(resolveTeamModes({all: true})).toEqual([false, true]);
+    });
+
+    test('rejects combining random with all', () => {
+      expect(() => resolveTeamModes({random: true, all: true})).toThrow(/Cannot combine --random/);
+    });
+  });
+
+  describe('loadTeams', () => {
+    test('loads all canonicalized gen1ou teams', () => {
+      const teams = loadTeams(1);
+      expect(teams).toHaveLength(102);
+      for (const team of teams) {
+        expect(team).toHaveLength(6);
+        for (const set of team) {
+          expect(set.species).toBeTruthy();
+          expect(set.moves).toHaveLength(4);
+          expect(set.evs).toEqual({hp: 252, atk: 252, def: 252, spa: 252, spd: 252, spe: 252});
+        }
+      }
+    });
+
+    test('matches precomputed gen1ou binary fixture size', () => {
+      const teams = loadTeams(1);
+      const bin = path.resolve(ROOT, 'src', 'test', 'fixtures', 'teams', 'gen1ou.bin');
+      expect(fs.statSync(bin).size).toBe(teams.length * LAYOUT[0].sizes.Team);
+    });
   });
 
   test('iterations', () => {
-    expect(() => iterations(gens, 10, 10, [1, 2, 3, 4])).not.toThrow();
+    const data = iterations(gens, 10, 10, [1, 2, 3, 4]);
+    expect(Object.keys(data)).toEqual(['RBY (showdown)', 'RBY']);
   });
 
-  (addon.supports(true) ? test : test.skip)('comparison', () =>
-    expect(comparison(gens, 10, [1, 2, 3, 4])).resolves.toBeDefined());
+  test('iterations reports both modes with all', () => {
+    const data = iterations(gens, 2, 10, [1, 2, 3, 4], {all: true});
+    expect(Object.keys(data)).toEqual([
+      'RBY (showdown)',
+      'RBY (showdown, random)',
+      'RBY',
+      'RBY (random)',
+    ]);
+  });
+
+  (addon.supports(true) ? test : test.skip)('comparison', async () => {
+    const results = await comparison(gens, 10, [1, 2, 3, 4]);
+    expect(Object.keys(results)).toEqual(['RBY']);
+  });
+
+  (addon.supports(true) ? test : test.skip)('comparison reports both modes with all', async () => {
+    const results = await comparison(gens, 10, [1, 2, 3, 4], {all: true});
+    expect(Object.keys(results)).toEqual(['RBY', 'RBY (random)']);
+  });
 
   test('interleave verifies matching checksums', () => {
     const prefix = path.resolve(ROOT, 'build');
@@ -127,6 +195,32 @@ describe('benchmark', () => {
     expect(res.meta.matched).toBe(2);
     expect(res.meta.total).toBe(2);
     expect(res.meta.before?.turns).toBe(res.meta.after?.turns);
+  });
+
+  test('interleave supports random mode with distinct checksums from competitive mode', () => {
+    const prefix = path.resolve(ROOT, 'build');
+    const exe = buildBenchmark(ROOT, prefix, {showdown: false});
+    const competitive = interleave({
+      name: 'RBY',
+      baseline: exe,
+      candidate: exe,
+      gen: 1,
+      iterations: 2,
+      battles: 10,
+      seed: [1, 2, 3, 4],
+    });
+    const random = interleave({
+      name: 'RBY (random)',
+      baseline: exe,
+      candidate: exe,
+      gen: 1,
+      iterations: 2,
+      battles: 10,
+      seed: [1, 2, 3, 4],
+      random: true,
+    });
+    expect(random.meta.matched).toBe(2);
+    expect(random.meta.before?.seed).not.toBe(competitive.meta.before?.seed);
   });
 
   test('interleave rejects checksum mismatch unless allowDiff is set', () => {
@@ -154,6 +248,7 @@ describe('benchmark', () => {
     });
     const res = compareRefs(gens, {
       baselineRef: 'HEAD',
+      candidateRef: 'HEAD',
       configs: [{showdown: false}],
       gen: 1,
       iterations: 2,
