@@ -14288,6 +14288,50 @@ test "transitions" {
             },
         );
     }
+    // Re-applying sleep on the turn a target wakes up (without a hit roll when !options.miss)
+    {
+        var battle = Battle.init(
+            seed,
+            &.{.{ .species = .Magneton, .moves = &.{.Spore} }},
+            &.{.{ .species = .Electrode, .status = Status.slp(1), .moves = &.{.Splash} }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        var d: Durations = .{};
+        d.p2.sleeps = chance.Sleeps.set(0, 0, 5);
+        _ = try calc.transitions(
+            battle.state,
+            &battle.teams,
+            move(1),
+            move(@intFromBool(showdown)),
+            allocator,
+            null,
+            drop,
+            .{ .durations = d, .seed = seed, .cap = true },
+        );
+    }
+    // Re-applying confusion on the turn a target snaps out (without a hit roll when !options.miss)
+    {
+        var battle = Battle.init(
+            seed,
+            &.{.{ .species = .Magneton, .moves = &.{.ConfuseRay} }},
+            &.{.{ .species = .Electrode, .moves = &.{.Splash} }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        battle.side(.P2).active.volatiles.Confusion = true;
+        battle.side(.P2).active.volatiles.confusion = 1;
+        var d: Durations = .{};
+        d.p2.confusion = 4;
+        _ = try calc.transitions(
+            battle.state,
+            &battle.teams,
+            move(1),
+            move(1),
+            allocator,
+            null,
+            drop,
+            .{ .durations = d, .seed = seed, .cap = true },
+        );
+    }
     // Metronome returns null even when discovered on a later frontier branch (deferred past probe)
     {
         var checked_immediate = false;

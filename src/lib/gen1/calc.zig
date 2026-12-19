@@ -593,11 +593,15 @@ pub const Rolls = struct {
     /// `durations`.
     pub fn sleep(action: Action, duration: Duration) []const Optional(Observation(.sleep)) {
         if (action.sleep == .None) return &SLP_NONE;
-        return if (Sleeps.get(duration.sleeps, 0) == 0 and action.speed_tie != .None)
+        const slp = Sleeps.get(duration.sleeps, 0);
+        // Without the 1/256 miss glitch, 100%-accurate Spore has no hit roll to discover the
+        // stay-asleep branch when a sleeping target wakes up and is immediately re-slept.
+        return if ((slp == 0 and action.speed_tie != .None) or
+            (!pkmn.options.miss and slp > 0 and slp < 7 and action.sleep == .started))
             &SLP_ALL
         else switch (chance.unhazed(action.sleep)) {
             .started => &SLP_STARTED,
-            else => if (Sleeps.get(duration.sleeps, 0) >= 7) &SLP_ENDED else &SLP,
+            else => if (slp >= 7) &SLP_ENDED else &SLP,
         };
     }
 
@@ -680,6 +684,11 @@ pub const Rolls = struct {
                 &CFZ_OVERWRITTEN
             else if (tie != .None and awake and duration.confusion >= 2)
                 if (duration.confusion >= 5) &CFZ_TIE_END else &CFZ_TIE
+            else if (!pkmn.options.miss and awake and
+                duration.confusion >= 2 and duration.confusion < 5)
+                // Without the 1/256 miss glitch, 100%-accurate Confuse Ray has no hit roll to
+                // discover the stay-confused branch when a target snaps out and is re-confused.
+                &CFZ_TIE
             else
                 &CFZ_STARTED,
             else => if (duration.confusion >= 5)
@@ -851,6 +860,16 @@ test "Rolls.sleep" {
     );
     try expectEqualSlices(
         Optional(Observation(.sleep)),
+        if (pkmn.options.miss) &.{.started} else &.{ .started, .continuing, .ended },
+        Rolls.sleep(.{ .sleep = .started }, d1),
+    );
+    try expectEqualSlices(
+        Optional(Observation(.sleep)),
+        &.{.started},
+        Rolls.sleep(.{ .sleep = .started }, d7),
+    );
+    try expectEqualSlices(
+        Optional(Observation(.sleep)),
         &.{.started},
         Rolls.sleep(.{ .sleep = .haze_started, .speed_tie = .P1 }, d1),
     );
@@ -937,7 +956,7 @@ test "Rolls.confusion" {
     );
     try expectEqualSlices(
         Optional(Observation(.confusion)),
-        &.{.started},
+        if (pkmn.options.miss) &.{.started} else &.{ .started, .continuing, .ended },
         Rolls.confusion(.{ .confusion = .started }, .{ .confusion = 2 }, .None, .continuing, .None),
     );
     try expectEqualSlices(
