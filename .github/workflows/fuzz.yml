@@ -24,12 +24,43 @@ jobs:
         with:
           version: master
       - run: npm install --ignore-scripts
-      - run: zig build -Doptimize=ReleaseSafe -Dlog -Dchance -Dcalc ${{matrix.options}} fuzz -- --gen=${{matrix.gen}} --duration=15m --threads=4 | tee seed.txt
+      - id: fuzz
         shell: bash
+        run: |
+          run_fuzz() {
+            local duration=$1
+            local opts=$2
+            echo "=== Fuzz (${duration}): ${opts:-default} ==="
+            printf '%s' "$opts" > options.txt
+            zig build -Doptimize=ReleaseSafe $opts fuzz -- --gen=${{matrix.gen}} --duration="$duration" --threads=4 | tee seed.txt
+          }
+          if [[ "${{matrix.options}}" == "" ]]; then
+            run_fuzz 3m "-Dlog -Dchance -Dcalc"
+            run_fuzz 2m "-Ddesyncs=false -Dlog -Dchance -Dcalc"
+            run_fuzz 2m "-Doption=mod -Dlog -Dchance -Dcalc"
+            run_fuzz 2m "-Dlog -Dchance -Dcalc -Doption=miss=false"
+            run_fuzz 1m ""
+            run_fuzz 1m "-Ddesyncs=false"
+            run_fuzz 1m "-Dlog"
+            run_fuzz 1m "-Dchance"
+            run_fuzz 1m "-Dcalc"
+            run_fuzz 1m "-Dlog -Dchance -Dcalc -Doption=ebc=false -Doption=overwrite=false -Doption=key=true -Doption=advance=false"
+          else
+            run_fuzz 5m "-Dshowdown -Dlog -Dchance -Dcalc"
+            run_fuzz 3m "-Dshowdown -Dlog -Dchance -Dcalc -Doption=ebc=false -Doption=overwrite=false -Doption=key=true -Doption=advance=false"
+            run_fuzz 2m "-Dshowdown"
+            run_fuzz 2m "-Dshowdown -Dlog -Dchance -Dcalc -Doption=miss=false"
+            run_fuzz 1m "-Dshowdown -Dlog"
+            run_fuzz 1m "-Dshowdown -Dchance"
+            run_fuzz 1m "-Dshowdown -Dcalc"
+          fi
       - run: |
-          node src/bin/install-pkmn-engine
-          npm run --silent fuzz -- --gen=${{matrix.gen}} --duration=1s --seed=$(cat seed.txt) ${{ matrix.options != '' && '--showdown' || '' }}
-        if: failure()
+          if [[ -s seed.txt ]]; then
+            node src/bin/install-pkmn-engine
+            npm run --silent fuzz -- --gen=${{matrix.gen}} --seed="$(tr -d '\r\n' < seed.txt)" --options="$(cat options.txt)"
+          fi
+        if: failure() && steps.fuzz.outcome == 'failure'
+        shell: bash
       - run: |
           node src/bin/install-pkmn-engine --options="-Dshowdown -Dlog -Dchance -Dcalc"
           npm run integration -- --gen=${{matrix.gen}} --duration=15m --maxFailures=5 --debug=false --threads=4
@@ -44,6 +75,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: logs
+          name: logs-gen${{matrix.gen}}-${{ matrix.options != '' && 'showdown' || 'cartridge' }}
           path: logs
           if-no-files-found: error
