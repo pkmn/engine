@@ -14332,6 +14332,34 @@ test "transitions" {
             .{ .durations = d, .seed = seed, .cap = true },
         );
     }
+    // Thrashing ending on the turn confusion snaps out (including when !options.overwrite)
+    {
+        var battle = Battle.init(
+            seed,
+            &.{.{ .species = .Electrode, .moves = &.{.Splash} }},
+            &.{.{ .species = .Dragonair, .moves = &.{.PetalDance} }},
+        );
+        try expectEqual(Result.Default, try battle.update(.{}, .{}, &data.NULL));
+        const p2 = battle.side(.P2);
+        p2.last_selected_move = .PetalDance;
+        p2.active.volatiles.Thrashing = true;
+        p2.active.volatiles.attacks = 1;
+        p2.active.volatiles.Confusion = true;
+        p2.active.volatiles.confusion = 1;
+        var d: Durations = .{};
+        d.p2.confusion = 4;
+        d.p2.attacking = 3;
+        _ = try calc.transitions(
+            battle.state,
+            &battle.teams,
+            move(1),
+            move(@intFromBool(showdown)),
+            allocator,
+            null,
+            drop,
+            .{ .durations = d, .seed = seed, .cap = true },
+        );
+    }
     // Metronome returns null even when discovered on a later frontier branch (deferred past probe)
     {
         var checked_immediate = false;

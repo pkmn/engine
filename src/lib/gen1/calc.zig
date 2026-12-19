@@ -662,7 +662,10 @@ pub const Rolls = struct {
 
     const CFZ_NONE = [_]Optional(Observation(.confusion)){.None};
     const CFZ_STARTED = [_]Optional(Observation(.confusion)){.started};
-    const CFZ_OVERWRITTEN = [_]Optional(Observation(.confusion)){ .started, .overwritten };
+    const CFZ_OVERWRITTEN = [_]Optional(Observation(.confusion)){
+        .started,
+        if (pkmn.options.overwrite) .overwritten else .continuing,
+    };
     const CFZ_CONTINUING = [_]Optional(Observation(.confusion)){.continuing};
     const CFZ_ENDED = [_]Optional(Observation(.confusion)){.ended};
     const CFZ = [_]Optional(Observation(.confusion)){ .continuing, .ended };
@@ -680,7 +683,7 @@ pub const Rolls = struct {
         const awake = parent == .None or parent == .started;
         return switch (chance.unhazed(action.confusion)) {
             .None => &CFZ_NONE,
-            .started => if (pkmn.options.overwrite and sibling == .ended and duration.confusion < 5)
+            .started => if (sibling == .ended and duration.confusion < 5)
                 &CFZ_OVERWRITTEN
             else if (tie != .None and awake and duration.confusion >= 2)
                 if (duration.confusion >= 5) &CFZ_TIE_END else &CFZ_TIE
@@ -946,7 +949,7 @@ test "Rolls.confusion" {
     );
     try expectEqualSlices(
         Optional(Observation(.confusion)),
-        if (pkmn.options.overwrite) &.{ .started, .overwritten } else &.{.started},
+        if (pkmn.options.overwrite) &.{ .started, .overwritten } else &.{ .started, .continuing },
         Rolls.confusion(.{ .confusion = .haze_started }, .{ .confusion = 4 }, .None, .ended, .None),
     );
     try expectEqualSlices(
