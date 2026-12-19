@@ -17,7 +17,7 @@ const usage = (msg?: string): never => {
   if (msg) console.error(msg);
   console.error(
     'Usage: fuzz [file] [--gen=<N>] [--duration=<T>] [--cycles=<N>] ' +
-      '[--seed=<u64>] [--threads=<N>] [--showdown]',
+      '[--seed=<u64>] [--threads=<N>] [--showdown] [--options=<flags>]',
   );
   process.exit(1);
 };
@@ -25,6 +25,7 @@ const usage = (msg?: string): never => {
 export interface Options {
   gen?: number;
   showdown?: boolean;
+  options?: string | string[];
   duration?: string;
   cycles?: number;
   seed?: bigint | string;
@@ -43,8 +44,16 @@ export async function run(gens: Generations, options: Options) {
     }
   }
 
-  const args = ['build', '--summary', 'failures', 'fuzz', '-Dlog', '-Dchance', '-Dcalc'];
-  if (showdown) args.push('-Dshowdown');
+  const args = ['build', '--summary', 'failures', 'fuzz'];
+  const opts = options.options !== undefined
+    ? (Array.isArray(options.options) ? options.options : [options.options])
+      .flatMap(o => o.trim().split(/\s+/))
+      .filter(Boolean)
+    : ['-Dlog', '-Dchance', '-Dcalc'];
+  args.push(...opts);
+  if (showdown && !opts.includes('-Dshowdown') && !opts.includes('-Dshowdown=true')) {
+    args.push('-Dshowdown');
+  }
 
   if (!input) {
     args.push('--');
@@ -74,6 +83,9 @@ export async function run(gens: Generations, options: Options) {
     if (options.testing || !stdout.length) throw new Error(raw, {cause: err});
 
     console.error(raw);
+
+    // Without -Dlog (or on early crashes), fuzz.zig writes only the 8-byte seed + 8-byte header
+    if (stdout.length <= 16) return false;
 
     const dir = path.join(ROOT, 'logs');
     try {
@@ -106,7 +118,7 @@ if (require.main === module) {
   (async () => {
     const argv = minimist(process.argv.slice(2), {
       boolean: ['showdown', 'help'],
-      string: ['duration', 'seed'],
+      string: ['duration', 'seed', 'options'],
       alias: {h: 'help'},
     });
     if (argv.help) usage();
@@ -117,6 +129,7 @@ if (require.main === module) {
       const ok = await run(gens, {
         file: argv._[0],
         showdown: argv.showdown ? true : undefined,
+        options: argv.options,
       });
       process.exit(ok ? 0 : 1);
     }
@@ -128,6 +141,7 @@ if (require.main === module) {
     const ok = await run(gens, {
       gen: argv.gen !== undefined ? Number(argv.gen) : 1,
       showdown: !!argv.showdown,
+      options: argv.options,
       duration: argv.duration,
       cycles: argv.cycles !== undefined ? Number(argv.cycles) : undefined,
       seed: argv.seed,
