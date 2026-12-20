@@ -368,7 +368,9 @@ export const zigBuildArgs = (config: BuildConfig): string[] => {
 
 export const buildBenchmark = (cwd: string, prefix: string, config: BuildConfig): string => {
   const exe = path.resolve(prefix, 'bin', `benchmark${config.showdown ? '-showdown' : ''}`);
-  const opts = zigBuildArgs(config);
+  // Zig's compilation cache is keyed on content rather than path, so sharing the main checkout's
+  // cache lets temporary `--compare` worktrees reuse prior builds instead of starting cold.
+  const opts = [...zigBuildArgs(config), '--cache-dir', path.join(ROOT, '.zig-cache')];
   try {
     execFileSync('zig', ['build', ...opts, 'benchmark', '-p', prefix], {
       cwd,
