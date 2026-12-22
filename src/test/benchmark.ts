@@ -366,8 +366,18 @@ export const zigBuildArgs = (config: BuildConfig): string[] => {
   return args;
 };
 
+export const benchmarkExe = (
+  prefix: string,
+  showdown: boolean,
+  platform: NodeJS.Platform = process.platform,
+) => path.resolve(
+  prefix,
+  'bin',
+  `benchmark${showdown ? '-showdown' : ''}${platform === 'win32' ? '.exe' : ''}`,
+);
+
 export const buildBenchmark = (cwd: string, prefix: string, config: BuildConfig): string => {
-  const exe = path.resolve(prefix, 'bin', `benchmark${config.showdown ? '-showdown' : ''}`);
+  const exe = benchmarkExe(prefix, config.showdown);
   // Zig's compilation cache is keyed on content rather than path, so sharing the main checkout's
   // cache lets temporary `--compare` worktrees reuse prior builds instead of starting cold.
   const opts = [...zigBuildArgs(config), '--cache-dir', path.join(ROOT, '.zig-cache')];
@@ -394,7 +404,10 @@ export const buildBenchmark = (cwd: string, prefix: string, config: BuildConfig)
 
 const textSize = (exe: string): number | undefined => {
   try {
-    const out = sh('size', [exe]);
+    const out = execFileSync('size', [exe], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     const lines = out.trim().split('\n');
     if (lines.length < 2) return undefined;
     const val = Number(lines[1].trim().split(/\s+/)[0]);
@@ -424,7 +437,7 @@ const runExe = (
 };
 
 const libpkmn = (format: ID, prng: PRNG, battles: number, showdown = true, random = false) => {
-  const exe = path.resolve(ROOT, 'build', 'bin', `benchmark${showdown ? '-showdown' : ''}`);
+  const exe = benchmarkExe(path.resolve(ROOT, 'build'), showdown);
   const orig = prng.getSeed().split(',').map(n => +n) as [number, number, number, number];
   const res = runExe(exe, +format[3], battles, orig, undefined, random);
   return [res.duration, res.turns, res.seed] as const;

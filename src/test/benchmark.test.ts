@@ -1,5 +1,6 @@
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import {Generations, ID} from '@pkmn/data';
@@ -9,6 +10,7 @@ import * as addon from '../pkg/addon';
 import {LAYOUT} from '../pkg/data';
 
 import {
+  benchmarkExe,
   buildBenchmark,
   compareRefs,
   comparison,
@@ -151,6 +153,38 @@ describe('benchmark', () => {
       const bin = path.resolve(ROOT, 'src', 'test', 'fixtures', 'teams', 'gen1ou.bin');
       expect(fs.statSync(bin).size).toBe(teams.length * LAYOUT[0].sizes.Team);
     });
+  });
+
+  describe('benchmarkExe', () => {
+    test('omits executable extension on POSIX platforms', () => {
+      expect(benchmarkExe('/tmp/out', false, 'linux')).toBe(
+        path.resolve('/tmp/out', 'bin', 'benchmark'),
+      );
+      expect(benchmarkExe('/tmp/out', true, 'darwin')).toBe(
+        path.resolve('/tmp/out', 'bin', 'benchmark-showdown'),
+      );
+    });
+
+    test('appends .exe extension on Windows', () => {
+      expect(benchmarkExe('/tmp/out', false, 'win32')).toBe(
+        path.resolve('/tmp/out', 'bin', 'benchmark.exe'),
+      );
+      expect(benchmarkExe('/tmp/out', true, 'win32')).toBe(
+        path.resolve('/tmp/out', 'bin', 'benchmark-showdown.exe'),
+      );
+    });
+  });
+
+  test('buildBenchmark installs only the benchmark binary', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkmn-bench-test-'));
+    try {
+      const exe = buildBenchmark(ROOT, tmp, {showdown: false});
+      expect(fs.existsSync(exe)).toBe(true);
+      const bins = fs.readdirSync(path.join(tmp, 'bin')).filter(f => !f.endsWith('.pdb'));
+      expect(bins).toEqual([path.basename(exe)]);
+    } finally {
+      fs.rmSync(tmp, {recursive: true, force: true});
+    }
   });
 
   test('iterations', () => {
